@@ -1,5 +1,5 @@
 // Sound, comfort, updates and resetting.
-import { h, clear, bar } from '../dom.js';
+import { h, clear, bar, icon } from '../dom.js';
 import { app, register, header, rerender, save, toast, confirmBox, flushSave } from '../app.js';
 import { appInfo, checkUpdate, installUpdate, toggleFullScreen, isNative } from '../../platform.js';
 import { setVolumes, play } from '../../audio/sound.js';
@@ -78,32 +78,39 @@ function updatePanel() {
 register('settings', (root, params) => {
   const p = app.profile;
   const s = p.settings;
-  const slider = (label, key) => h('label', null, label, h('input', {
-    type: 'range', min: '0', max: '1', step: '0.05', value: String(s[key]),
-    oninput: (e) => {
-      s[key] = Number(e.target.value);
-      setVolumes(s.sfx, s.music);
-      save();
-    },
-    onchange: () => play('coin'),
-  }));
-  const toggle = (label, key) => h('label', { class: 'check' }, h('input', {
-    type: 'checkbox', checked: s[key],
-    onchange: (e) => {
-      s[key] = e.target.checked;
-      save();
-    },
-  }), label);
+  const slider = (label, art, key, sample) => h('label', { class: 'setting slider' },
+    h('span', { class: 'row' }, icon(art, 22), label),
+    h('input', {
+      type: 'range', min: '0', max: '1', step: '0.05', value: String(s[key]), style: `--at:${s[key] * 100}%`,
+      oninput: (e) => {
+        s[key] = Number(e.target.value);
+        e.target.style.setProperty('--at', `${s[key] * 100}%`);
+        setVolumes(s.sfx, s.music);
+        save();
+      },
+      onchange: () => sample && play(sample),
+    }));
+  const toggle = (label, art, key) => h('label', { class: 'setting' },
+    h('span', { class: 'row' }, icon(art, 22), label),
+    h('input', {
+      type: 'checkbox', class: 'switch', checked: s[key],
+      onchange: (e) => {
+        s[key] = e.target.checked;
+        play('click');
+        save();
+      },
+    }));
 
   root.append(
     header('Settings', params.back),
-    h('div', { class: 'columns' },
-      h('section', { class: 'panel narrow' },
-        h('h2', null, 'Comfort'),
-        slider('Sound effects', 'sfx'),
-        slider('Music', 'music'),
-        toggle('Screen shake', 'shake'),
+    h('div', { class: 'columns settings' },
+      h('section', { class: 'panel narrow scroll' },
+        h('h2', null, 'Sound and comfort'),
+        slider('Sound effects', 'sound', 'sfx', 'coin'),
+        slider('Music', 'music', 'music'),
+        toggle('Screen shake', 'flame', 'shake'),
         h('div', { class: 'row wrap' },
+          h('button', { class: 'btn small plain', onclick: () => play('cannon') }, 'Test a shot'),
           h('button', { class: 'btn small plain', onclick: toggleFullScreen }, 'Full screen'),
           h('button', { class: 'btn small plain', onclick: howToPlay }, 'How to play'),
           h('button', {
@@ -111,7 +118,7 @@ register('settings', (root, params) => {
             onclick: () => {
               s.tutorialDone = false;
               save();
-              toast('Battle tips will show again.');
+              toast('Your next battle will show the tips again.', 'good');
             },
           }, 'Replay tips')),
         h('h2', null, 'Danger zone'),

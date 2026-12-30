@@ -1,5 +1,24 @@
 # Release notes
 
+## 1.1.0
+
+Fixed
+- Dragging with the mouse works. An invisible layer on the battle screen was catching the clicks and drags meant for the battlefield.
+
+Aiming
+- Press on or near your hero, drag back and let go. How far you pull sets the power, and a plain click no longer fires.
+- A slingshot band shows power and angle, and a faint marker shows your last shot.
+- On a trackpad, swipe sideways to pan and pinch to zoom. P pauses.
+
+A new look
+- Redesigned lobby, War room, workshop, heroes, chests, quests, season pass and results screens.
+- A new battle screen with health bars, a wind gauge, a fuel ring and hero cards.
+- Chests rattle and burst open, and victories get a proper celebration.
+- Your first battle shows you how to aim.
+
+Sound
+- Softer sound effects without the harsh hiss, and calmer music.
+
 ## 1.0.2
 
 - Updates are now signed. The game only installs a download that was signed with the developer's own key.

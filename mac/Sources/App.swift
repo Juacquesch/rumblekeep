@@ -28,6 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "bridge")
 
+        if options.selfTest != nil || options.tour != nil { configuration.userContentController.addUserScript(Self.quietScript) }
+        if options.tour != nil { configuration.userContentController.addUserScript(Self.tourScript) }
+
         let frame = NSRect(x: 0, y: 0, width: 1280, height: 820)
         web = WKWebView(frame: frame, configuration: configuration)
         web.navigationDelegate = self
@@ -43,12 +46,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window.delegate = self
         window.contentView = web
         window.center()
-        window.setFrameAutosaveName("main")
+        // Test runs must not move or resize the window the player left behind.
+        if options.selfTest == nil && options.tour == nil { window.setFrameAutosaveName("main") }
+        if let size = options.size { window.setContentSize(size) }
 
         NSApp.mainMenu = makeMenu()
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(web)
         NSApp.activate(ignoringOtherApps: true)
+        // A buried window draws nothing and receives no mouse, so test runs stay on top.
+        if options.selfTest != nil || options.tour != nil {
+            window.level = .floating
+            window.orderFrontRegardless()
+        }
         web.load(URLRequest(url: GameFiles.start))
 
         if options.selfUpdate { rehearseUpdate() }
@@ -221,9 +231,163 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if let out = options.selfTest { selfTest(picture: out) }
         if options.pressUpdate { pressUpdateButton() }
+        if let folder = options.tour, options.relaunchArguments.contains("--data-dir") { Task { @MainActor in await tour(into: folder) } }
     }
 
     // MARK: Automated checks
+
+    @MainActor
+    private func run(_ script: String) async throws -> Any? {
+        try await web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
+    }
+
+    @MainActor
+    private func pause(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// A mouse event at a point in the page, delivered through AppKit like the player's own.
+    @MainActor
+    private func mouse(_ type: NSEvent.EventType, _ at: CGPoint) {
+        let event = NSEvent.mouseEvent(with: type, location: web.convert(at, to: nil), modifierFlags: [],
+                                       timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                       context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+        guard let event else { return }
+        // Handed to the game view itself: the window would drop it while the screen is locked.
+        switch type {
+        case .leftMouseDown: web.mouseDown(with: event)
+        case .leftMouseDragged: web.mouseDragged(with: event)
+        default: web.mouseUp(with: event)
+        }
+    }
+
+    @MainActor
+    private func drag(from: CGPoint, to: CGPoint) async {
+        mouse(.leftMouseDown, from)
+        for step in 1...8 {
+            await pause(0.04)
+            let k = CGFloat(step) / 8
+            mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k))
+        }
+        await pause(0.1)
+    }
+
+    /// Where the hero who would fire is on screen.
+    @MainActor
+    private func aimPoint() async throws -> CGPoint? {
+        guard let at = try await run("return globalThis.__app.battle.aimPoint();") as? [String: Double],
+              let x = at["x"], let y = at["y"] else { return nil }
+        return CGPoint(x: x, y: y)
+    }
+
+    /// Starts a practice battle and aims with the mouse: a click must not fire, a drag must.
+    @MainActor
+    private func mouseTest() async throws -> String {
+        _ = try await run("""
+        globalThis.__show('battle', { mode: 'local' });
+        const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+        for (let i = 0; i < 100 && document.querySelector('.curtain')?.style.display !== ''; i++) await pause(100);
+        document.querySelector('.curtain button').click();
+        await pause(1500);
+        """)
+        guard let hero = try await aimPoint() else { return "no hero to aim" }
+        _ = try await run("""
+        globalThis.__clicks = 0;
+        document.getElementById('game').addEventListener('pointerup', () => { globalThis.__clicks += 1; });
+        """)
+        let shots = "return globalThis.__app.battle.state.sides.reduce((n, s) => n + s.tally.shots, 0);"
+        let beside = CGPoint(x: hero.x + 40, y: hero.y)
+        mouse(.leftMouseDown, beside)
+        await pause(0.1)
+        mouse(.leftMouseUp, beside)
+        await pause(0.6)
+        let afterClick = try await run(shots) as? Int
+        let heard = try await run("return globalThis.__clicks;") as? Int
+        let pulled = CGPoint(x: hero.x - 90, y: hero.y + 55)
+        await drag(from: hero, to: pulled)
+        mouse(.leftMouseUp, pulled)
+        await pause(0.9)
+        let afterDrag = try await run(shots) as? Int
+        return "clickHolds=\(heard == 1 && afterClick == 0) dragFires=\(afterDrag == 1)"
+    }
+
+    /// Test runs play every sound into a muted output, so nobody hears them.
+    private static let quietScript = WKUserScript(source: """
+    window.AudioContext = class extends window.AudioContext {
+      constructor() {
+        super();
+        const mute = this.createGain();
+        mute.gain.value = 0;
+        mute.connect(super.destination);
+        Object.defineProperty(this, 'destination', { value: mute });
+      }
+    };
+    """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page)
+
+    /// A locked or buried window draws no frames. For the tour the app calls them itself,
+    /// and animations jump straight to where they end.
+    private static let tourScript = WKUserScript(source: """
+    const due = new Map();
+    let next = 1;
+    window.requestAnimationFrame = (fn) => { due.set(next, fn); return next++; };
+    window.cancelAnimationFrame = (id) => { due.delete(id); };
+    window.__pump = () => { const now = performance.now(); const run = [...due.values()]; due.clear(); run.forEach((fn) => fn(now)); };
+    document.addEventListener('DOMContentLoaded', () => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync('*, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }');
+      document.adoptedStyleSheets = [sheet];
+    });
+    """, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page)
+
+    /// Visits every screen and saves a picture of each, to review the look in the real app.
+    @MainActor
+    private func tour(into folder: String) async {
+        let out = URL(fileURLWithPath: folder)
+        try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let frames = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            self?.web.evaluateJavaScript("window.__pump && window.__pump(); void 0")
+        }
+        RunLoop.main.add(frames, forMode: .common)
+        func picture(_ name: String, after seconds: Double = 1.5) async {
+            await pause(seconds)
+            if let image = try? await web.takeSnapshot(configuration: nil), let tiff = image.tiffRepresentation,
+               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                try? png.write(to: out.appendingPathComponent("\(name).png"))
+            }
+        }
+        let myTurn = """
+        const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+        const mine = () => { const b = globalThis.__app.battle; return b.state.phase === 'aim' && b.state.active === 0 && b.controller.turnDelay <= 0; };
+        for (let i = 0; i < 200 && !mine(); i++) await pause(100);
+        await pause(1800);
+        """
+        do {
+            await picture("menu", after: 3)
+            for screen in ["warroom", "workshop", "barracks", "chests", "quests", "season", "profile", "settings", "online"] {
+                _ = try await run("globalThis.__show('\(screen)');")
+                await picture(screen)
+            }
+            _ = try await run("globalThis.__show('battle', { mode: 'ai' });")
+            _ = try await run(myTurn)
+            await picture("battle", after: 0.4)
+            if let hero = try await aimPoint() {
+                let pulled = CGPoint(x: hero.x - 100, y: hero.y + 70)
+                await drag(from: hero, to: pulled)
+                await picture("battle-aim", after: 0.5)
+                mouse(.leftMouseUp, pulled)
+                await picture("battle-shot", after: 0.7)
+            }
+            _ = try await run(myTurn)
+            _ = try await run("const b = globalThis.__app.battle; b.state.sides[1].crew.forEach((m) => { m.alive = false; m.hp = 0; }); b.shoot(-1.1, 0.5);")
+            _ = try await run("for (let i = 0; i < 200 && !document.querySelector('.spoils'); i++) await new Promise((done) => setTimeout(done, 100));")
+            await picture("results", after: 3)
+            print("TOUR done")
+        } catch {
+            print("TOUR failed: \(error)")
+        }
+        fflush(stdout)
+        NSApp.terminate(nil)
+    }
 
     private func selfTest(picture: String) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
@@ -260,18 +424,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                     Log.write("SELFTEST \(value)")
                 case .failure(let error): print("SELFTEST-FAILED \(error)")
                 }
-                self.web.takeSnapshot(with: nil) { image, error in
-                    if let tiff = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
-                       let png = bitmap.representation(using: .png, properties: [:]) {
-                        try? png.write(to: URL(fileURLWithPath: picture))
-                    } else {
-                        print("SELFTEST-NO-PICTURE \(String(describing: error))")
-                    }
-                    fflush(stdout)
-                    // From a timer, like a Quit chosen in the menu, so that path is checked too.
-                    RunLoop.main.add(Timer(timeInterval: 0.1, repeats: false) { _ in NSApp.terminate(nil) }, forMode: .common)
+                Task { @MainActor in
+                    let verdict = (try? await self.mouseTest()) ?? "mouse test did not run"
+                    print("SELFTEST-MOUSE \(verdict)")
+                    Log.write("SELFTEST-MOUSE \(verdict)")
+                    self.finishSelfTest(picture: picture)
                 }
             }
+        }
+    }
+
+    private func finishSelfTest(picture: String) {
+        self.web.takeSnapshot(with: nil) { image, error in
+            if let tiff = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+               let png = bitmap.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: picture))
+            } else {
+                print("SELFTEST-NO-PICTURE \(String(describing: error))")
+            }
+            fflush(stdout)
+            // From a timer, like a Quit chosen in the menu, so that path is checked too.
+            RunLoop.main.add(Timer(timeInterval: 0.1, repeats: false) { _ in NSApp.terminate(nil) }, forMode: .common)
         }
     }
 

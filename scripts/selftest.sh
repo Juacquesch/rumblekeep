@@ -12,3 +12,5 @@ if kill -0 "$PID" 2>/dev/null; then kill "$PID"; echo "Self-test timed out"; fi
 wait "$PID" 2>/dev/null || true
 cat "$DATA/out"
 grep -q '^SELFTEST .*"booted":true' "$DATA/out"
+# Aiming with a real mouse: a click must not fire and a drag must.
+grep -q '^SELFTEST-MOUSE clickHolds=true dragFires=true$' "$DATA/out"

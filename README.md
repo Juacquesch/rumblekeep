@@ -14,13 +14,14 @@ Needs macOS 13 or later, Apple silicon or Intel.
 
 | Do this | Like this |
 | --- | --- |
-| Aim and fire | Drag backwards from a hero, like a slingshot, then let go |
+| Aim and fire | Press on or near your hero, drag back like a slingshot, then let go. A plain click does not fire |
 | Cancel a shot | Right-click or Esc |
-| Pick a hero | Click them, or press 1 to 6 |
+| Pick a hero | Click them or their card, or press 1 to 6 or Tab |
 | Drive your keep | Arrow buttons, or A and D, before you shoot |
-| Look around | Drag to pan, scroll to zoom, C shows both keeps |
+| Look around | Drag the sky or ground (or right-drag) to pan, scroll or pinch to zoom, C shows both keeps |
 | Royal Fury | F, when the meter is full |
 | Aim by keyboard | ↑ ↓ angle, ← → power, Space fires |
+| Pause | P or Esc |
 
 You win by knocking out every enemy hero or bringing their castle to 0%. After 28 rounds the healthier castle wins.
 
@@ -86,6 +87,8 @@ npm run serve          # play in a browser at http://localhost:5178
 npm test               # rules, economy and 300 random battles
 bash scripts/install.sh  # build and put it in Applications
 ```
+
+`bash scripts/selftest.sh` starts the built app, fires a shot with a mouse drag and saves a picture. For a picture of every screen, run the app with `--data-dir <empty folder> --tour <folder>`, adding `--size 1040x680` to check the smallest window.
 
 To try changes in the installed app without rebuilding, quit it and point it at your `web` folder:
 

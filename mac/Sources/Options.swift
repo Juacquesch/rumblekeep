@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Command line switches. Everything has a sensible default when launched normally.
 struct Options {
@@ -11,6 +11,10 @@ struct Options {
     var updateFeed = URL(string: "https://api.github.com/repos/Juacquesch/rumblekeep/releases/latest")!
     /// `--selftest OUT.png`: load the game, report on it, save a picture and quit.
     var selfTest: String?
+    /// `--tour DIR`: save a picture of every screen. Needs `--data-dir`, as it plays a battle.
+    var tour: String?
+    /// `--size 1040x680`: open the window this big, for checking layouts.
+    var size: NSSize?
     /// `--selftest-update`: check for an update, install it and relaunch without clicks.
     var selfUpdate = false
     /// `--selftest-update-ui`: open Settings and press its update button, as a player would.
@@ -44,6 +48,11 @@ struct Options {
                 }
             case "--selftest":
                 options.selfTest = rest.popFirst()
+            case "--tour":
+                options.tour = rest.popFirst()
+            case "--size":
+                let parts = (rest.popFirst() ?? "").split(separator: "x").compactMap { Double($0) }
+                if parts.count == 2 { options.size = NSSize(width: parts[0], height: parts[1]) }
             case "--selftest-update":
                 options.selfUpdate = true
             case "--selftest-update-ui":

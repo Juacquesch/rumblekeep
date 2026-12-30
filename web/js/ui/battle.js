@@ -6,22 +6,26 @@ import { showResults, showLocalResults } from './results.js';
 import { leaveRoom } from './screens/online.js';
 import { DT, MAX_ROUNDS, FURY_MAX, SUDDEN_DEATH_ROUND, clamp } from '../core/config.js';
 import {
-  createBattle, step, fire, skip, drive, forfeit, previewPath, muzzle, OMENS,
+  createBattle, step, fire, skip, drive, forfeit, previewPath, OMENS,
 } from '../core/battle.js';
 import { planShot, planDrive, aiLoadout, aiSkill, aiNextSeed } from '../core/ai.js';
 import { castleHealth, heroPos } from '../core/castle.js';
 import { HERO_BY_ID } from '../core/data/heroes.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
+import { BANNER_BY_ID } from '../core/data/cosmetics.js';
 import { loadoutOf } from '../core/profile.js';
 import { recordMatch } from '../core/progression.js';
 import { createScene, drawScene, overview, focus, screenToWorld, worldToScreen, zoomLimits } from '../render/scene.js';
+import { drawEmblem } from '../render/castleart.js';
 import { handleEvent, trail, floatText } from '../render/effects.js';
 import { play, playEvent, startMusic } from '../audio/sound.js';
 import { packState, applyState } from '../net/snapshot.js';
 
 const AIM_PIXELS = 190; // drag length for full power
+const MIN_POWER = 0.15; // a shorter pull is a change of mind, not a shot
 const DRIVE_SPEED = 130;
 const ONLINE_TURN_SECONDS = 75;
+const FUEL_RING = 2 * Math.PI * 29;
 
 /** A summary of the player, used to size the computer opponent. */
 export function playerSummary(p) {
@@ -57,6 +61,77 @@ function newMatch(params) {
   });
 }
 
+/** A side's coat of arms. */
+function crest(banner) {
+  const def = BANNER_BY_ID[banner] || BANNER_BY_ID.lion;
+  const canvas = h('canvas', { class: 'crest', width: 104, height: 116 });
+  const ctx = canvas.getContext('2d');
+  ctx.scale(2, 2);
+  ctx.beginPath();
+  ctx.moveTo(4, 4);
+  ctx.lineTo(48, 4);
+  ctx.lineTo(48, 30);
+  ctx.quadraticCurveTo(46, 47, 26, 55);
+  ctx.quadraticCurveTo(6, 47, 4, 30);
+  ctx.closePath();
+  ctx.fillStyle = def.color;
+  ctx.fill();
+  const shine = ctx.createLinearGradient(0, 4, 0, 55);
+  shine.addColorStop(0, 'rgba(255,255,255,0.35)');
+  shine.addColorStop(0.45, 'rgba(255,255,255,0)');
+  shine.addColorStop(1, 'rgba(0,0,0,0.3)');
+  ctx.fillStyle = shine;
+  ctx.fill();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#1a1233';
+  ctx.stroke();
+  ctx.translate(26, 26);
+  ctx.scale(1.9, 1.9);
+  drawEmblem(ctx, def.symbol, 0, 0);
+  return canvas;
+}
+
+/** One commander's corner of the screen. Built once so its bars can glide. */
+function fighterPanel(side, i, mine) {
+  const ghost = h('div', { class: 'ghost' });
+  const fill = h('div', { class: 'fill' });
+  const text = h('span', null);
+  const hp = h('div', { class: 'bar hp' }, ghost, fill, text);
+  const faces = side.crew.map((m) => h('div', { class: 'face', title: HERO_BY_ID[m.type].name }, heroPortrait(m.type, 26)));
+  const fury = bar(0, '', 'fury');
+  const el = h('div', { class: `fighter${i ? ' right' : ''}` },
+    crest(side.castle.banner),
+    h('div', { class: 'body' },
+      h('div', { class: 'name' }, h('b', null, side.name), mine ? h('em', null, 'YOU') : null),
+      hp,
+      h('div', { class: 'under' }, faces, fury)));
+  let last = null;
+  return {
+    el,
+    update(s, active) {
+      el.classList.toggle('on', active);
+      const health = castleHealth(s.castle);
+      const pct = `${Math.ceil(health * 100)}%`;
+      fill.style.width = `${health * 100}%`;
+      ghost.style.width = `${health * 100}%`;
+      text.textContent = pct;
+      hp.className = `bar hp ${health > 0.55 ? 'good' : health > 0.25 ? 'mid' : 'low'}`;
+      if (last !== null && health < last - 0.001) {
+        el.classList.remove('hurt');
+        void el.offsetWidth; // restart the shake
+        el.classList.add('hurt');
+      }
+      last = health;
+      s.crew.forEach((m, k) => faces[k]?.classList.toggle('down', !m.alive));
+      const full = s.fury >= FURY_MAX;
+      fury.className = `bar fury${full ? ' ready' : ''}`;
+      fury.firstChild.style.width = `${clamp(s.fury / FURY_MAX, 0, 1) * 100}%`;
+      fury.lastChild.textContent = full ? 'FURY READY' : '';
+    },
+  };
+}
+
 register('battle', (root, params) => {
   const canvas = document.getElementById('game');
   const ctx = canvas.getContext('2d');
@@ -72,13 +147,15 @@ register('battle', (root, params) => {
 
   const c = {
     selected: [0, 0],
-    aim: null, // { angle, power, drag }
+    aim: null, // { angle, power }
+    lastAim: [null, null],
     pointer: null, // { mode: 'aim'|'pan', x, y }
     keyAim: null,
     driving: 0,
     fury: false,
     ai: null,
     turnDelay: 0,
+    hitStop: 0,
     handover: false,
     paused: false,
     finished: false,
@@ -90,19 +167,12 @@ register('battle', (root, params) => {
     lostModal: null,
     lostSnooze: 0,
     frame: 0,
+    clock: 0,
     last: performance.now(),
     hudKey: '',
+    creakAt: 0,
     hintStep: settings.tutorialDone || mode === 'local' ? 99 : 0,
   };
-
-  const hud = h('div', { class: 'hud' });
-  const top = h('div', { class: 'hud-top' });
-  const bottom = h('div', { class: 'hud-bottom' });
-  const banner = h('div', { class: 'banner' });
-  const hint = h('div', { class: 'bubble' });
-  const curtain = h('div', { class: 'curtain', style: 'display:none' });
-  hud.append(top, bottom, banner, hint, curtain);
-  root.append(hud);
 
   const controlsSide = (side) => mode === 'local' || side === mySide;
   const myTurn = () => state.phase === 'aim' && controlsSide(state.active)
@@ -111,6 +181,64 @@ register('battle', (root, params) => {
     ? state.active : null);
   const hero = () => state.sides[state.active].crew[c.selected[state.active]];
   const viewport = () => ({ W: canvas.clientWidth, H: canvas.clientHeight });
+  const showAll = () => {
+    const { W, H } = viewport();
+    overview(scene, state, W, H);
+    c.userCamera = false;
+  };
+
+  // ---- HUD scaffolding (contents are filled in by updateHud) ----
+
+  const fighters = state.sides.map((s, i) => fighterPanel(s, i, mode !== 'local' && i === mySide));
+  const roundNumber = h('b', null);
+  const gauge = h('i', null);
+  const windText = h('span', null);
+  const chips = h('div', { class: 'omens' });
+  const clock = h('div', { class: 'clock' });
+  const medallion = h('div', { class: 'medallion' },
+    h('div', { class: 'round-box' }, h('small', null, 'ROUND'), roundNumber),
+    h('div', { class: 'wind', title: 'Wind pushes your shots' }, h('div', { class: 'gauge' }, gauge), windText),
+    h('div', { class: 'world' }, BIOME_BY_ID[state.biomeId].name),
+    chips, clock);
+
+  const driveButton = (dir) => h('button', {
+    class: 'round-btn',
+    title: dir < 0 ? 'Drive left (A)' : 'Drive right (D)',
+    'aria-label': dir < 0 ? 'Drive left' : 'Drive right',
+    onpointerdown: () => {
+      c.driving = dir;
+      c.lastBlocked = null;
+    },
+  }, icon(dir < 0 ? 'left' : 'right', 24));
+  const drives = [driveButton(-1), driveButton(1)];
+  const ring = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  ring.setAttribute('viewBox', '0 0 68 68');
+  ring.setAttribute('class', 'ring');
+  ring.innerHTML = `<circle class="track-c" cx="34" cy="34" r="29"/><circle class="fill-c" cx="34" cy="34" r="29" stroke-dasharray="${FUEL_RING}"/>`;
+  const fuelText = h('small', null, 'FUEL');
+  const drivePad = h('div', { class: 'drive-pad' }, drives[0], h('div', { class: 'fuel-ring' }, ring, icon('wheel', 36), fuelText), drives[1]);
+
+  const hand = h('div', { class: 'hand' });
+
+  const action = (cls, art, label, run, title) => {
+    const button = h('button', { class: 'round-btn', title, 'aria-label': label, onclick: run }, icon(art, 28));
+    return { button, el: h('div', { class: `action ${cls}` }, button, h('span', null, label)) };
+  };
+  const furyAction = action('fury', 'flame', 'FURY', () => toggleFury(), 'Royal Fury (F)');
+  const skipAction = action('', 'skip', 'SKIP', () => skipTurn(), 'Skip your turn');
+  const viewAction = action('', 'eye', 'VIEW', showAll, 'Show both castles (C)');
+  const pauseAction = action('', 'pause', 'MENU', () => pause(), 'Pause (Esc)');
+  const actions = h('div', { class: 'actions' }, furyAction.el, skipAction.el, viewAction.el, pauseAction.el);
+
+  const banner = h('div', { class: 'banner' });
+  const coach = h('div', { class: 'coach' });
+  const curtain = h('div', { class: 'curtain', style: 'display:none' });
+  const hud = h('div', { class: 'hud' },
+    h('div', { class: 'hud-top' }, fighters[0].el, medallion, fighters[1].el),
+    banner, coach,
+    h('div', { class: 'hud-bottom' }, drivePad, hand, actions),
+    curtain);
+  root.append(hud);
 
   function selectUsable(side) {
     const crew = state.sides[side].crew;
@@ -120,12 +248,16 @@ register('battle', (root, params) => {
     if (next >= 0) c.selected[side] = next;
   }
 
-  let bannerTimer = 0;
+  let bannerTimers = [];
   function showBanner(title, sub = '', cls = '', ms = 1600) {
+    bannerTimers.forEach(clearTimeout);
     clear(banner);
-    banner.append(h('div', { class: `ribbon ${cls}` }, h('b', null, title), sub ? h('small', null, sub) : null));
-    clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => clear(banner), ms);
+    const ribbon = h('div', { class: `ribbon ${cls}` }, h('b', null, title), sub ? h('small', null, sub) : null);
+    banner.append(ribbon);
+    bannerTimers = [
+      setTimeout(() => ribbon.classList.add('leaving'), ms),
+      setTimeout(() => ribbon.remove(), ms + 320),
+    ];
   }
 
   function beginTurn(side) {
@@ -137,8 +269,7 @@ register('battle', (root, params) => {
     c.ai = null;
     c.turnClock = ONLINE_TURN_SECONDS;
     selectUsable(side);
-    const { W, H } = viewport();
-    overview(scene, state, W, H);
+    showAll();
     const name = state.sides[side].name;
     if (mode === 'local') {
       c.handover = true;
@@ -147,7 +278,8 @@ register('battle', (root, params) => {
         h('h2', null, `${name}, you're up`),
         h('p', null, 'Only your own walls turn see-through, so no peeking by the other player.'),
         h('button', {
-          class: 'btn big',
+          class: 'btn big gold',
+          style: 'margin-top:14px',
           onclick: () => {
             c.handover = false;
             curtain.style.display = 'none';
@@ -158,9 +290,9 @@ register('battle', (root, params) => {
       curtain.style.display = '';
     } else if (side === mySide) {
       play('turn');
-      showBanner('Your turn', `Round ${state.round} of ${MAX_ROUNDS}`, 'mine');
+      showBanner('Your turn', `Round ${state.round} of ${MAX_ROUNDS}`, 'mine', 1300);
     } else {
-      showBanner(`${name}'s turn`, `Round ${state.round} of ${MAX_ROUNDS}`, 'theirs');
+      showBanner(`${name}'s turn`, `Round ${state.round} of ${MAX_ROUNDS}`, 'theirs', 1100);
     }
   }
 
@@ -173,6 +305,12 @@ register('battle', (root, params) => {
         c.turnDelay = state.round > 1 ? 1.25 : 0.4;
         c.pendingTurn = ev.side;
         c.aim = null;
+      } else if (ev.type === 'explosion' && ev.radius > 55) {
+        c.hitStop = Math.max(c.hitStop, 0.05);
+      } else if (ev.type === 'death') {
+        // A beat of stillness so a knock-out lands.
+        c.hitStop = 0.16;
+        floatText(scene.fx, ev.x, ev.y - 40, 'K.O.!', '#ffe066', 34);
       } else if (ev.type === 'omen') {
         setTimeout(() => showBanner(OMENS[ev.id].name, OMENS[ev.id].desc, 'omen', 2800), 1500);
       } else if (ev.type === 'sudden') {
@@ -192,6 +330,13 @@ register('battle', (root, params) => {
     const draw = ev.winner === null;
     showBanner(draw ? 'A draw!' : mode === 'local' ? `${state.sides[ev.winner].name} wins!` : won ? 'Victory!' : 'Defeat', '', won || mode === 'local' ? 'mine' : 'theirs', 2400);
     play(draw ? 'turn' : won || mode === 'local' ? 'victory' : 'defeat');
+    if (!draw) {
+      // Close in on the keep that fell.
+      const { W } = viewport();
+      const lost = state.sides[1 - ev.winner].castle;
+      focus(scene, lost.x, lost.y - 110, clamp(W / 1200, zoomLimits(W).min, 1.25));
+      c.userCamera = true;
+    }
 
     let outcome = null;
     if (mode !== 'local') {
@@ -223,19 +368,20 @@ register('battle', (root, params) => {
 
   function shoot(angle, power) {
     if (!myTurn()) return;
-    const action = { crew: c.selected[state.active], angle, power, fury: c.fury };
+    const side = state.active;
+    const move = { crew: c.selected[side], angle, power, fury: c.fury };
     const pre = net ? packState(state) : null;
     const events = [];
-    const res = fire(state, action, events);
+    const res = fire(state, move, events);
     if (!res.ok) {
       toast(res.error, 'bad');
       play('deny');
       return;
     }
-    if (net) net.send({ t: 'fire', action, pre });
-    if (c.hintStep === 0) c.hintStep = 1;
-    else if (c.hintStep === 1) c.hintStep = 2;
+    if (net) net.send({ t: 'fire', action: move, pre });
+    if (c.hintStep < 2) c.hintStep += 1;
     else if (c.hintStep < 99) c.hintStep = 99;
+    c.lastAim[side] = { angle, power };
     c.aim = null;
     c.keyAim = null;
     c.driving = 0;
@@ -280,8 +426,8 @@ register('battle', (root, params) => {
       toast(`${HERO_BY_ID[m.type].name} is frozen this turn.`, 'bad');
       return false;
     }
+    if (c.selected[state.active] !== i) play('select');
     c.selected[state.active] = i;
-    play('click');
     return true;
   }
 
@@ -294,8 +440,6 @@ register('battle', (root, params) => {
       body: h('p', null, mode === 'local' ? 'Two players practice.' : early ? 'Leaving now counts as a loss with no payout.' : 'Leaving now counts as a loss with a reduced payout.'),
       locked: true,
       actions: [
-        { label: 'Resume', run: () => { c.paused = false; } },
-        { label: 'How to play', kind: 'plain', keep: true, run: howToPlay },
         {
           label: mode === 'local' ? 'Quit' : 'Surrender',
           kind: 'danger',
@@ -313,6 +457,8 @@ register('battle', (root, params) => {
             process(events);
           },
         },
+        { label: 'How to play', kind: 'plain', keep: true, run: howToPlay },
+        { label: 'Resume', kind: 'green', run: () => { c.paused = false; } },
       ],
     });
   }
@@ -426,6 +572,8 @@ register('battle', (root, params) => {
   }
 
   // ---- Input ----
+  // Aiming is a relative pull: wherever you press near your keep, drag back and let go.
+  // A click on its own never fires.
 
   const local = (e) => {
     const r = canvas.getBoundingClientRect();
@@ -439,53 +587,84 @@ register('battle', (root, params) => {
     return worldToScreen(scene.camera, W, H, p.x, p.y - 4);
   };
 
+  /** The hero under the pointer, or -1. */
+  function heroAt(at) {
+    const side = state.active;
+    let picked = -1;
+    let best = Math.max(22, 30 * scene.camera.zoom);
+    state.sides[side].crew.forEach((m, i) => {
+      if (!m.alive) return;
+      const p = heroScreen(side, i);
+      const d = Math.hypot(p.x - at.x, p.y - at.y);
+      if (d < best) {
+        best = d;
+        picked = i;
+      }
+    });
+    return picked;
+  }
+
+  /** Close to the hero, or anywhere reasonably behind them, pulls the sling; elsewhere pans. */
+  function inAimZone(at) {
+    const m = hero();
+    if (!m || !m.alive || m.stun > 0) return false;
+    const p = heroScreen(state.active, c.selected[state.active]);
+    const ahead = (at.x - p.x) * state.sides[state.active].castle.facing;
+    const far = Math.hypot(p.x - at.x, p.y - at.y);
+    return far < 260 || (ahead < 0 && far < 520);
+  }
+
+  function cancelAim() {
+    if (c.pointer?.mode === 'aim') c.pointer = null;
+    c.aim = null;
+    c.keyAim = null;
+  }
+
   function onDown(e) {
     if (c.finished) return;
     const at = local(e);
     canvas.setPointerCapture?.(e.pointerId);
     if (e.button === 2 && c.pointer?.mode === 'aim') {
-      c.pointer = null;
-      c.aim = null;
+      cancelAim();
       return;
     }
     if (e.button === 0 && myTurn()) {
-      const side = state.active;
-      let picked = -1;
-      let best = Math.max(22, 30 * scene.camera.zoom);
-      state.sides[side].crew.forEach((m, i) => {
-        if (!m.alive) return;
-        const p = heroScreen(side, i);
-        const d = Math.hypot(p.x - at.x, p.y - at.y);
-        if (d < best) {
-          best = d;
-          picked = i;
-        }
-      });
+      const picked = heroAt(at);
       if (picked >= 0 && !chooseHero(picked)) return;
-      const m = hero();
-      if (m && m.alive && m.stun <= 0) {
-        const p = heroScreen(side, c.selected[side]);
-        if (picked >= 0 || Math.hypot(p.x - at.x, p.y - at.y) < 230) {
-          c.keyAim = null;
-          c.pointer = { mode: 'aim', x: at.x, y: at.y };
-          onMove(e);
-          return;
-        }
+      if (picked >= 0 || inAimZone(at)) {
+        c.aim = null;
+        c.keyAim = null;
+        c.creakAt = 0;
+        c.pointer = { mode: 'aim', x: at.x, y: at.y };
+        canvas.style.cursor = 'grabbing';
+        return;
       }
     }
     c.pointer = { mode: 'pan', x: at.x, y: at.y };
+    canvas.style.cursor = 'grabbing';
   }
 
   function onMove(e) {
-    if (!c.pointer) return;
     const at = local(e);
+    if (!c.pointer) {
+      canvas.style.cursor = !myTurn() ? 'grab' : heroAt(at) >= 0 ? 'pointer' : inAimZone(at) ? 'crosshair' : 'grab';
+      return;
+    }
     if (c.pointer.mode === 'aim') {
       if (!myTurn()) return;
-      const from = heroScreen(state.active, c.selected[state.active]);
-      const dx = from.x - at.x;
-      const dy = from.y - at.y;
-      const power = clamp(Math.hypot(dx, dy) / AIM_PIXELS, 0, 1);
-      c.aim = { angle: Math.atan2(dy, dx), power, drag: at };
+      const dx = c.pointer.x - at.x;
+      const dy = c.pointer.y - at.y;
+      const length = Math.hypot(dx, dy);
+      if (length < 6) {
+        c.aim = null;
+        return;
+      }
+      const power = clamp(length / AIM_PIXELS, 0, 1);
+      c.aim = { angle: Math.atan2(dy, dx), power };
+      if (Math.abs(power - c.creakAt) > 0.11) {
+        c.creakAt = power;
+        play('creak');
+      }
     } else {
       const cam = scene.camera;
       cam.tx -= (at.x - c.pointer.x) / cam.zoom;
@@ -497,42 +676,68 @@ register('battle', (root, params) => {
     }
   }
 
-  function onUp() {
+  function onUp(e) {
     const was = c.pointer;
+    // The release point counts, even if no move was reported for it.
+    if (was?.mode === 'aim' && e) onMove(e);
     c.pointer = null;
+    canvas.style.cursor = '';
     if (was?.mode !== 'aim' || !c.aim) return;
-    if (c.aim.power >= 0.15) shoot(c.aim.angle, c.aim.power);
+    if (c.aim.power >= MIN_POWER) shoot(c.aim.angle, c.aim.power);
     else c.aim = null;
   }
 
-  function onWheel(e) {
-    e.preventDefault();
+  function zoomAt(at, zoom) {
     const { W, H } = viewport();
-    const at = local(e);
     const cam = scene.camera;
     const before = screenToWorld(cam, W, H, at.x, at.y);
     const limits = zoomLimits(W);
-    cam.tz = clamp(cam.tz * Math.exp(-e.deltaY * 0.0016), limits.min, limits.max);
+    cam.tz = clamp(zoom, limits.min, limits.max);
     cam.tx = before.x - (at.x - W / 2) / cam.tz;
     cam.ty = before.y - (at.y - H / 2) / cam.tz;
     cam.manual = 0.2;
     c.userCamera = true;
   }
 
+  function onWheel(e) {
+    e.preventDefault();
+    // A sideways swipe on a trackpad pans; up and down (or a pinch) zooms.
+    if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      const cam = scene.camera;
+      cam.tx += e.deltaX / cam.zoom;
+      cam.manual = 0.2;
+      c.userCamera = true;
+      return;
+    }
+    zoomAt(local(e), scene.camera.tz * Math.exp(-e.deltaY * (e.ctrlKey ? 0.012 : 0.0016)));
+  }
+
+  // Safari and WKWebView report a trackpad pinch as gesture events.
+  const onGestureStart = (e) => {
+    e.preventDefault();
+    c.pinch = scene.camera.tz;
+  };
+  const onGestureChange = (e) => {
+    e.preventDefault();
+    zoomAt(local(e), (c.pinch || scene.camera.tz) * e.scale);
+  };
+
   const onContext = (e) => {
     e.preventDefault();
+    cancelAim();
+  };
+  const onCancel = () => {
+    cancelAim();
     c.pointer = null;
-    c.aim = null;
-    c.keyAim = null;
   };
 
   function keyAim(dAngle, dPower) {
     if (!myTurn()) return;
     const facing = state.sides[state.active].castle.facing;
-    if (!c.keyAim) c.keyAim = { angle: facing > 0 ? -Math.PI / 4 : -Math.PI * 0.75, power: 0.7 };
+    if (!c.keyAim) c.keyAim = { ...(c.lastAim[state.active] || { angle: facing > 0 ? -Math.PI / 4 : -Math.PI * 0.75, power: 0.7 }) };
     c.keyAim.angle += dAngle * facing;
-    c.keyAim.power = clamp(c.keyAim.power + dPower, 0.15, 1);
-    c.aim = { ...c.keyAim, drag: null };
+    c.keyAim.power = clamp(c.keyAim.power + dPower, MIN_POWER, 1);
+    c.aim = { ...c.keyAim };
   }
 
   function onKey(e) {
@@ -544,15 +749,12 @@ register('battle', (root, params) => {
       document.activeElement?.blur?.();
     }
     if (key === 'escape') {
-      if (c.aim) {
-        c.aim = null;
-        c.keyAim = null;
-        c.pointer = null;
-      } else pause();
+      if (c.aim) cancelAim();
+      else pause();
+    } else if (key === 'p') {
+      pause();
     } else if (key === 'c') {
-      const { W, H } = viewport();
-      overview(scene, state, W, H);
-      c.userCamera = false;
+      showAll();
     } else if (!myTurn()) {
       return;
     } else if (key >= '1' && key <= '6') {
@@ -592,133 +794,160 @@ register('battle', (root, params) => {
   };
 
   function toggleFury() {
-    if (state.sides[state.active].fury < FURY_MAX) return;
+    if (!myTurn() || state.sides[state.active].fury < FURY_MAX) return;
     c.fury = !c.fury;
     play(c.fury ? 'ring' : 'click');
+    c.hudKey = '';
   }
 
-  canvas.addEventListener('pointerdown', onDown);
-  canvas.addEventListener('pointermove', onMove);
-  canvas.addEventListener('pointerup', onUp);
-  canvas.addEventListener('pointercancel', onContext);
-  canvas.addEventListener('wheel', onWheel, { passive: false });
-  canvas.addEventListener('contextmenu', onContext);
-  window.addEventListener('keydown', onKey);
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('pointerup', stopDriving);
-  window.addEventListener('blur', stopDriving);
+  const listeners = [
+    [canvas, 'pointerdown', onDown],
+    [canvas, 'pointermove', onMove],
+    [canvas, 'pointerup', onUp],
+    [canvas, 'pointercancel', onCancel],
+    [canvas, 'wheel', onWheel, { passive: false }],
+    [canvas, 'gesturestart', onGestureStart],
+    [canvas, 'gesturechange', onGestureChange],
+    [canvas, 'contextmenu', onContext],
+    [window, 'keydown', onKey],
+    [window, 'keyup', onKeyUp],
+    [window, 'pointerup', stopDriving],
+    [window, 'blur', stopDriving],
+  ];
+  for (const [target, type, fn, options] of listeners) target.addEventListener(type, fn, options);
 
   // ---- HUD ----
 
-  function sidePanel(i) {
-    const s = state.sides[i];
-    const hp = castleHealth(s.castle);
-    return h('div', { class: `side ${i ? 'right' : 'left'}${state.active === i ? ' on' : ''}` },
-      h('div', { class: 'name' }, h('b', null, s.name), mode !== 'local' && i === mySide ? h('em', null, 'you') : null),
-      bar(hp, `Castle ${Math.ceil(hp * 100)}%`, hp > 0.55 ? 'good' : hp > 0.25 ? 'mid' : 'low'),
-      h('div', { class: 'pips' }, s.crew.map((m) => h('i', { class: m.alive ? 'full' : '', title: HERO_BY_ID[m.type].name }))),
-      bar(s.fury / FURY_MAX, s.fury >= FURY_MAX ? 'FURY READY' : 'Royal Fury', `fury${s.fury >= FURY_MAX ? ' ready' : ''}`));
+  function crewCards(side, live) {
+    const s = state.sides[side];
+    clear(hand);
+    hand.append(...s.crew.map((m, i) => {
+      const def = HERO_BY_ID[m.type];
+      const on = c.selected[side] === i && live;
+      return h('button', {
+        class: `crew-card${on ? ' on' : ''}${m.alive ? '' : ' dead'}${m.stun > 0 ? ' frozen' : ''}`,
+        style: `border-color:${on ? '#fff' : 'var(--edge)'}`,
+        disabled: !live || !m.alive,
+        'aria-label': `${def.name} the ${def.title}`,
+        onclick: () => chooseHero(i),
+      },
+      h('kbd', null, String(i + 1)),
+      heroPortrait(m.type, 54),
+      h('b', null, def.name),
+      bar(m.hp / m.max, m.alive ? `${m.hp}` : 'down', m.hp / m.max > 0.55 ? 'good' : m.hp / m.max > 0.25 ? 'mid' : 'low'),
+      m.burn > 0 ? h('i', { class: 'status' }, 'burning') : m.stun > 0 ? h('i', { class: 'status ice' }, 'frozen') : null,
+      h('span', { class: 'tip' }, h('b', null, `${def.name} · ${def.role}`), def.desc));
+    }));
   }
 
-  function centrePanel() {
-    const wind = state.wind;
+  function updateMedallion() {
+    roundNumber.replaceChildren(String(state.round), h('i', null, ` / ${MAX_ROUNDS}`));
     const biome = BIOME_BY_ID[state.biomeId];
-    const strength = Math.abs(wind);
+    const strength = Math.abs(state.wind);
+    const share = clamp(strength / Math.max(1, biome.windMax), 0, 1) * 50;
+    gauge.style.left = state.wind < 0 ? `${50 - share}%` : '50%';
+    gauge.style.width = `${share}%`;
+    windText.textContent = strength < 5 ? 'Calm' : `${state.wind < 0 ? '◀ ' : ''}${Math.round(strength / 10)}${state.wind > 0 ? ' ▶' : ''}`;
+    clear(chips);
     const omen = state.omen && state.round < state.omen.until ? OMENS[state.omen.id] : null;
-    return h('div', { class: 'centre' },
-      h('div', { class: 'round' }, `Round ${state.round} / ${MAX_ROUNDS}`),
-      h('div', { class: 'wind', title: 'Wind pushes your shots' },
-        h('span', null, strength < 5 ? 'Calm' : `${wind < 0 ? '◀' : ''} Wind ${Math.round(strength / 10)} ${wind > 0 ? '▶' : ''}`)),
-      h('div', { class: 'world' }, biome.name),
-      omen ? h('div', { class: 'omen-chip', title: omen.desc }, omen.name) : null,
-      state.round >= SUDDEN_DEATH_ROUND ? h('div', { class: 'omen-chip hot' }, 'Sudden death') : null,
-      mode === 'online' && state.phase === 'aim' && !c.finished ? h('div', { class: 'clock' }, `${Math.max(0, Math.ceil(c.turnClock))}s`) : null);
+    if (omen) chips.append(h('div', { class: 'omen-chip', title: omen.desc }, omen.name));
+    if (state.round >= SUDDEN_DEATH_ROUND) chips.append(h('div', { class: 'omen-chip hot' }, 'Sudden death'));
+    const timed = mode === 'online' && state.phase === 'aim' && !c.finished;
+    clock.textContent = timed ? `${Math.max(0, Math.ceil(c.turnClock))}s` : '';
+    clock.classList.toggle('low', timed && c.turnClock <= 10);
   }
 
-  const fuelBar = () => {
+  const TIPS = [
+    'Press near your hero, drag back like a slingshot, and let go.',
+    'Nice shot! Next time, try driving with the arrows (or A and D) before you fire.',
+    'Shoot through the glowing rings for extra shots and power. Clouds are traps.',
+  ];
+  let tipShown = -1;
+  function updateCoach(live) {
+    const tip = live && c.hintStep < TIPS.length ? c.hintStep : -1;
+    if (tip === tipShown) return;
+    tipShown = tip;
+    clear(coach);
+    if (tip < 0) return;
+    coach.append(h('div', null,
+      h('em', null, `TIP ${tip + 1}/${TIPS.length}`),
+      h('span', null, TIPS[tip]),
+      h('button', {
+        class: 'btn small plain',
+        onclick: () => {
+          c.hintStep = 99;
+          settings.tutorialDone = true;
+          save();
+          c.hudKey = '';
+        },
+      }, 'Got it')));
+  }
+
+  const fuelLeft = () => {
     const castle = state.sides[state.active].castle;
-    return castle.driveLeft / castle.wheels.drive;
+    return clamp(castle.driveLeft / castle.wheels.drive, 0, 1);
   };
 
-  function bottomPanel() {
-    clear(bottom);
+  function updateHud() {
+    const live = myTurn();
     const side = controlsSide(state.active) ? state.active : mySide;
     const s = state.sides[side];
-    const live = myTurn();
-    const stuck = s.castle.frozen > 0 ? 'Frozen' : s.castle.rooted > 0 ? 'Snared' : null;
-    const driveButton = (dir, label) => h('button', {
-      class: 'btn drive',
-      disabled: !live || !!stuck,
-      title: dir < 0 ? 'Drive left (A)' : 'Drive right (D)',
-      onpointerdown: () => {
-        c.driving = dir;
-        c.lastBlocked = null;
-      },
-    }, label);
-    bottom.append(
-      h('div', { class: 'drive-box' },
-        h('div', { class: 'row' }, driveButton(-1, '◀'), icon('wheel', 34), driveButton(1, '▶')),
-        h('div', { class: 'bar fuel' }, h('div', { class: 'fill', style: `width:${fuelBar() * 100}%` }), h('span', null, stuck || 'Fuel'))),
-      h('div', { class: 'crew' }, s.crew.map((m, i) => {
-        const def = HERO_BY_ID[m.type];
-        const on = c.selected[side] === i && live;
-        return h('button', {
-          class: `crew-card${on ? ' on' : ''}${m.alive ? '' : ' dead'}${m.stun > 0 ? ' frozen' : ''}`,
-          disabled: !live || !m.alive,
-          title: `${def.name} the ${def.title}: ${def.desc}`,
-          onclick: () => chooseHero(i),
-        },
-        h('kbd', null, String(i + 1)),
-        heroPortrait(m.type, 54),
-        h('b', null, def.name),
-        bar(m.hp / m.max, m.alive ? `${m.hp}` : 'down', m.hp / m.max > 0.55 ? 'good' : m.hp / m.max > 0.25 ? 'mid' : 'low'),
-        m.burn > 0 ? h('i', { class: 'status' }, 'burning') : m.stun > 0 ? h('i', { class: 'status ice' }, 'frozen') : null);
-      })),
-      h('div', { class: 'actions' },
-        h('button', {
-          class: `btn small ${c.fury ? 'gold glow' : 'plain'}`,
-          disabled: !live || s.fury < FURY_MAX,
-          title: 'Royal Fury (F)',
-          onclick: toggleFury,
-        }, c.fury ? 'Fury armed' : 'Royal Fury'),
-        h('button', { class: 'btn small plain', disabled: !live, onclick: skipTurn }, 'Skip turn'),
-        h('button', {
-          class: 'btn small plain',
-          title: 'Show both castles (C)',
-          onclick: () => {
-            const { W, H } = viewport();
-            overview(scene, state, W, H);
-            c.userCamera = false;
-          },
-        }, 'Overview'),
-        h('button', { class: 'btn small plain', onclick: pause }, 'Menu')),
-    );
-  }
-
-  function updateHud() {
     const key = [
-      state.round, state.active, state.phase, myTurn(), c.selected.join(), c.fury,
-      state.sides.map((s) => `${castleHealth(s.castle).toFixed(3)}:${Math.round(s.fury)}:${s.crew.map((m) => `${m.hp}/${m.stun}/${m.burn}`).join()}`).join('|'),
+      state.round, state.active, state.phase, live, c.selected.join(), c.fury,
+      state.sides.map((x) => `${castleHealth(x.castle).toFixed(3)}:${Math.round(x.fury)}:${x.crew.map((m) => `${m.hp}/${m.stun}/${m.burn}`).join()}`).join('|'),
       mode === 'online' ? Math.ceil(c.turnClock) : '', c.finished, c.hintStep,
     ].join('~');
     if (key !== c.hudKey) {
       c.hudKey = key;
-      clear(top);
-      top.append(sidePanel(0), centrePanel(), sidePanel(1));
-      if (!c.driving) bottomPanel();
-      const texts = [
-        'Drag backwards from your hero like a slingshot, then let go to fire.',
-        'Nice! You can also drive with ◀ ▶ before shooting. Steep craters block weak wheels.',
-        'Shoot through the glowing rings for extra shots and power. Clouds are traps.',
-      ];
-      clear(hint);
-      if (c.hintStep < texts.length && myTurn()) hint.append(h('div', null, texts[c.hintStep]));
+      fighters.forEach((f, i) => f.update(state.sides[i], state.active === i && !c.finished));
+      updateMedallion();
+      crewCards(side, live);
+      const stuck = s.castle.frozen > 0 ? 'FROZEN' : s.castle.rooted > 0 ? 'SNARED' : null;
+      for (const button of drives) button.disabled = !live || !!stuck;
+      fuelText.textContent = stuck || 'FUEL';
+      const ready = s.fury >= FURY_MAX;
+      furyAction.el.classList.toggle('ready', ready && live);
+      furyAction.el.classList.toggle('armed', c.fury);
+      furyAction.button.style.setProperty('--charge', clamp(s.fury / FURY_MAX, 0, 1));
+      furyAction.button.disabled = !live || !ready;
+      furyAction.el.lastChild.textContent = c.fury ? 'ARMED' : 'FURY';
+      skipAction.button.disabled = !live;
+      updateCoach(live);
     }
-    const fuel = bottom.querySelector('.fuel .fill');
-    if (fuel) fuel.style.width = `${Math.max(0, fuelBar()) * 100}%`;
+    const fill = ring.lastChild;
+    if (fill) fill.style.strokeDashoffset = String(FUEL_RING * (1 - fuelLeft()));
   }
 
   // ---- Frame loop ----
+
+  /** What the renderer needs to draw the sling, the ghost of the last shot and the first lesson. */
+  function aimView(view) {
+    if (!myTurn()) return;
+    const side = state.active;
+    const m = hero();
+    if (!m?.alive) return;
+    const at = heroScreen(side, c.selected[side]);
+    const facing = state.sides[side].castle.facing;
+    const handle = ({ angle, power }) => ({
+      x: at.x - Math.cos(angle) * power * AIM_PIXELS,
+      y: at.y - Math.sin(angle) * power * AIM_PIXELS,
+    });
+    const last = c.lastAim[side];
+    if (last) view.ghost = { at: handle(last), power: last.power };
+    if (c.aim) {
+      view.aim = {
+        hero: at,
+        handle: handle(c.aim),
+        facing,
+        angle: c.aim.angle,
+        power: c.aim.power,
+        weak: c.aim.power < MIN_POWER,
+        path: previewPath(state, c.selected[side], c.aim.angle, c.aim.power),
+      };
+    } else if (c.hintStep === 0 && !c.pointer) {
+      view.lesson = { hero: at, facing, t: c.clock };
+    }
+  }
 
   let raf = 0;
   function tick(now) {
@@ -726,6 +955,7 @@ register('battle', (root, params) => {
     // A slow or half-hidden window gets bigger steps, not slow motion.
     const dt = Math.min(0.12, Math.max(0, (now - c.last) / 1000));
     c.last = now;
+    c.clock += dt;
     const { W, H } = viewport();
     const dpr = window.devicePixelRatio || 1;
     if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
@@ -740,10 +970,11 @@ register('battle', (root, params) => {
         if (c.turnDelay <= 0 && c.pendingTurn !== undefined && !c.finished) {
           beginTurn(c.pendingTurn);
           c.pendingTurn = undefined;
-          c.userCamera = false;
         }
       }
-      if (state.phase === 'resolve' && c.turnDelay <= 0) {
+      if (c.hitStop > 0) {
+        c.hitStop -= dt;
+      } else if (state.phase === 'resolve' && c.turnDelay <= 0) {
         c.acc += dt;
         const events = [];
         const roundBefore = state.round;
@@ -778,31 +1009,19 @@ register('battle', (root, params) => {
     if (state.phase === 'resolve' && flying.length && !c.userCamera && c.turnDelay <= 0) {
       const x = flying.reduce((a, p) => a + p.x, 0) / flying.length;
       const y = flying.reduce((a, p) => a + p.y, 0) / flying.length;
-      focus(scene, x, Math.min(y + 60, 940), clamp(W / 1650, zoomLimits(W).min, 1.05));
+      focus(scene, x, Math.min(y + 60, 940), clamp(W / 1500, zoomLimits(W).min, 1.1));
     }
 
     const view = {
       cutaway: cutawaySide(),
       selected: cutawaySide() !== null && state.phase === 'aim' ? { side: state.active, crew: c.selected[state.active] } : null,
       shake: settings.shake,
-      aim: null,
+      plates: { active: c.finished ? -1 : state.active },
     };
-    if (c.aim && myTurn()) {
-      const side = state.active;
-      const m = hero();
-      if (m?.alive) {
-        const origin = muzzle(state, side, m, c.aim.angle);
-        view.aim = {
-          from: origin,
-          power: c.aim.power,
-          path: previewPath(state, c.selected[side], c.aim.angle, c.aim.power),
-          drag: c.aim.drag ? screenToWorld(scene.camera, W, H, c.aim.drag.x, c.aim.drag.y) : null,
-        };
-      }
-    }
+    aimView(view);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawScene(ctx, scene, state, view, W, H, c.paused ? 0 : dt);
-    if (++c.frame % 6 === 1 || c.hudKey === '') updateHud();
+    if (++c.frame % 4 === 1 || c.hudKey === '') updateHud();
   }
 
   // Start the match.
@@ -815,6 +1034,7 @@ register('battle', (root, params) => {
     const opening = state.openingEvents || [];
     delete state.openingEvents;
     process(opening);
+    updateHud();
     if (net) {
       net.onMessage(handleNet);
       net.onStatus?.((what) => toast(what === 'lost' ? 'Connection lost. Reconnecting…' : 'Reconnected.', what === 'lost' ? 'bad' : 'good'));
@@ -822,22 +1042,14 @@ register('battle', (root, params) => {
   }
   raf = requestAnimationFrame(tick);
   // A handle for automated checks.
-  app.battle = { state, scene, controller: c, shoot, skipTurn };
+  app.battle = { state, scene, controller: c, shoot, skipTurn, aimPoint: () => heroScreen(state.active, c.selected[state.active]) };
 
   return () => {
     cancelAnimationFrame(raf);
-    clearTimeout(bannerTimer);
+    bannerTimers.forEach(clearTimeout);
     clearTimeout(c.resultTimer);
-    canvas.removeEventListener('pointerdown', onDown);
-    canvas.removeEventListener('pointermove', onMove);
-    canvas.removeEventListener('pointerup', onUp);
-    canvas.removeEventListener('pointercancel', onContext);
-    canvas.removeEventListener('wheel', onWheel);
-    canvas.removeEventListener('contextmenu', onContext);
-    window.removeEventListener('keydown', onKey);
-    window.removeEventListener('keyup', onKeyUp);
-    window.removeEventListener('pointerup', stopDriving);
-    window.removeEventListener('blur', stopDriving);
+    for (const [target, type, fn] of listeners) target.removeEventListener(type, fn);
+    canvas.style.cursor = '';
     app.inBattle = false;
     app.battle = null;
     if (net && !params.keepNet) net.onMessage(null);

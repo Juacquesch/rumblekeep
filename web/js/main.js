@@ -13,7 +13,7 @@ import { createBattle, resolveAll } from './core/battle.js';
 import { loadoutOf } from './core/profile.js';
 import { aiLoadout } from './core/ai.js';
 import { playerSummary } from './ui/battle.js';
-import { createScene, drawScene, focus, overview } from './render/scene.js';
+import { createScene, drawScene, focus } from './render/scene.js';
 import { unlockAudio, startMusic, play } from './audio/sound.js';
 import { isNative, report } from './platform.js';
 
@@ -22,22 +22,19 @@ window.addEventListener('unhandledrejection', (e) => report(`Unhandled: ${e.reas
 
 const canvas = document.getElementById('game');
 
-/** Two keeps idling in a random world behind the menus. */
-function createBackdrop() {
-  const mine = loadoutOf(app.profile);
+/** Your keep, with its crew at the windows, in a world behind the menus. */
+function createBackdrop(seed, loadout) {
   const foe = aiLoadout(playerSummary(app.profile), app.rng);
-  const state = createBattle({
-    seed: (Math.random() * 1e9) >>> 0,
-    sides: [{ loadout: mine }, { loadout: foe }],
-    first: 0,
-  });
+  const state = createBattle({ seed, sides: [{ loadout }, { loadout: foe }], first: 0 });
   resolveAll(state);
   state.fields = [];
-  const scene = createScene(state);
-  return { state, scene, clock: 0 };
+  state.balloons = [];
+  return { state, scene: createScene(state), clock: 0 };
 }
 
 let backdrop = null;
+const backdropSeed = (Math.random() * 1e9) >>> 0;
+let backdropKey = '';
 let last = performance.now();
 
 function idle(now) {
@@ -55,20 +52,24 @@ function idle(now) {
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
   }
-  if (!backdrop) {
-    backdrop = createBackdrop();
-    overview(backdrop.scene, backdrop.state, W, H);
-    Object.assign(backdrop.scene.camera, { x: backdrop.scene.camera.tx, y: backdrop.scene.camera.ty, zoom: backdrop.scene.camera.tz });
+  // Rebuilt after an upgrade or a change of crew, in the same world.
+  const loadout = loadoutOf(app.profile);
+  const key = JSON.stringify(loadout);
+  const zoom = Math.max(1.05, Math.min(1.65, H / 540));
+  const fresh = !backdrop || key !== backdropKey;
+  if (fresh) {
+    backdropKey = key;
+    backdrop = createBackdrop(backdropSeed, loadout);
   }
   backdrop.clock += dt;
-  const [a, b] = backdrop.state.sides.map((s) => s.castle);
-  const sway = Math.sin(backdrop.clock * 0.12);
-  // Keep the keeps in the middle of the screen, clear of the buttons below.
-  const zoom = Math.max(0.62, Math.min(0.9, W / 1700));
-  focus(backdrop.scene, (a.x + b.x) / 2 + sway * 220, Math.min(a.y, b.y) + (H * 0.01) / zoom + Math.cos(backdrop.clock * 0.09) * 24, zoom);
+  const keep = backdrop.state.sides[0].castle;
+  // The keep stands a little below the middle, under the title and between the buttons.
+  focus(backdrop.scene, keep.x + Math.sin(backdrop.clock * 0.16) * 14, keep.y - (H * 0.22) / zoom, zoom);
+  const cam = backdrop.scene.camera;
+  if (fresh) Object.assign(cam, { x: cam.tx, y: cam.ty, zoom: cam.tz });
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawScene(ctx, backdrop.scene, backdrop.state, { cutaway: null }, W, H, dt);
+  drawScene(ctx, backdrop.scene, backdrop.state, { cutaway: 0, bars: false }, W, H, dt);
 }
 
 /** Counts time only while the player is actually there. */

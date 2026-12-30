@@ -280,7 +280,13 @@ function undercarriage(ctx, castle, half, t) {
   for (let x = -half + 6; x < half; x += 26) ctx.fillRect(x, -BASE_H + 1, 3, 4);
 }
 
-function emblem(ctx, symbol, x, y) {
+/** A set of running gear on its own, for the workshop. Origin is the ground, under the middle. */
+export function drawRunningGear(ctx, id, travel, t) {
+  ctx.lineJoin = 'round';
+  undercarriage(ctx, { wheels: { id }, cols: 2, travel, facing: 1, side: 0 }, 60, t);
+}
+
+export function drawEmblem(ctx, symbol, x, y) {
   ctx.fillStyle = '#ffe7a3';
   ctx.strokeStyle = '#ffe7a3';
   if (symbol === 'star') {
@@ -332,7 +338,7 @@ export function drawFlag(ctx, x, y, banner, t, facing = 1) {
   ctx.quadraticCurveTo(x + facing * 17, y - 24 + wave(0.5), x, y - 24);
   ctx.closePath();
   inked(ctx, def.color, 2);
-  emblem(ctx, def.symbol, x + facing * 14, y - 35 + wave(0.4));
+  drawEmblem(ctx, def.symbol, x + facing * 14, y - 35 + wave(0.4));
   circle(ctx, x, y - 48, 3.5);
   inked(ctx, '#e8c15a', 1.5);
 }

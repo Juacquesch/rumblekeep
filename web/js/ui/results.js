@@ -1,13 +1,14 @@
-// What you take home after a battle.
-import { h, rewardChips, chestCanvas, bar } from './dom.js';
-import { app, modal, show } from './app.js';
+// The end of a battle: the verdict, what you take home and how far it moved you.
+import { h, prizes, bar, chestCanvas, icon } from './dom.js';
+import { app, show } from './app.js';
 import { CHEST_TYPES } from '../core/chests.js';
 import { HERO_BY_ID } from '../core/data/heroes.js';
-import { xpToNext, rankFor } from '../core/economy.js';
+import { xpToNext, rankFor, CURRENCIES } from '../core/economy.js';
 import { castleHealth } from '../core/castle.js';
 import { claimableCount } from '../core/quests.js';
 import { showChestOpening } from './screens/rewards.js';
 import { leaveRoom } from './screens/online.js';
+import { play } from '../audio/sound.js';
 
 const WHY = {
   heroes: 'Every hero on one side was knocked out.',
@@ -17,68 +18,107 @@ const WHY = {
   both: 'Both sides fell at once.',
 };
 
-const score = (state) => h('div', { class: 'scoreline' }, state.sides.map((s) => h(
-  'div', null,
+const versus = (state, winner) => h('div', { class: 'versus' }, state.sides.map((s, i) => h(
+  'div', { class: i === winner ? 'won' : '' },
   h('b', null, s.name),
   h('span', null, `Castle ${Math.ceil(castleHealth(s.castle) * 100)}%`),
-  h('span', null, `${s.crew.filter((m) => m.alive).length}/${s.crew.length} heroes`),
-  h('span', null, `${Math.round(s.tally.dmgDealt)} damage`),
+  h('span', null, `${s.crew.filter((m) => m.alive).length}/${s.crew.length} heroes standing`),
+  h('span', null, `${Math.round(s.tally.dmgDealt)} damage dealt`),
 )));
 
+function confetti() {
+  const colors = ['#ffd23f', '#ff6b55', '#5fd455', '#4aa8ff', '#b877ff', '#fff4da'];
+  return h('div', { class: 'confetti' }, Array.from({ length: 80 }, (_, i) => h('i', {
+    style: `left:${Math.random() * 100}%;background:${colors[i % colors.length]};animation-duration:${2.2 + Math.random() * 2.4}s;animation-delay:${Math.random() * 1.4}s;`,
+  })));
+}
+
+/** Lays a full-screen verdict over the battlefield. */
+function sheet(cls, ...children) {
+  const el = h('div', { class: `spoils ${cls}`, role: 'dialog' }, children);
+  document.body.append(el);
+  return el;
+}
+
+const button = (label, kind, run, art) => h('button', {
+  class: `btn big ${kind}`,
+  onclick: () => { play('click'); run(); },
+}, art ? icon(art, 24) : null, label);
+
 export function showLocalResults(state, ev, params) {
-  modal({
-    title: ev.winner === null ? 'A draw!' : `${state.sides[ev.winner].name} wins!`,
-    body: h('div', null, h('p', null, WHY[ev.reason]), score(state)),
-    locked: true,
-    actions: [
-      { label: 'Menu', kind: 'plain', run: () => show('menu') },
-      { label: 'Rematch', run: () => show('battle', { mode: 'local', biomeId: params.biomeId }) },
-    ],
-  });
+  const el = sheet('',
+    h('div', { class: 'rays' }),
+    confetti(),
+    h('div', { class: 'verdict' }, ev.winner === null ? 'DRAW' : `${state.sides[ev.winner].name} WINS`),
+    h('div', { class: 'why' }, WHY[ev.reason]),
+    versus(state, ev.winner),
+    h('div', { class: 'row' },
+      button('Menu', 'plain', () => { el.remove(); show('menu'); }),
+      button('Rematch', 'gold', () => { el.remove(); show('battle', { mode: 'local', biomeId: params.biomeId }); }, 'swords')));
+}
+
+/** One line per thing the battle moved along. */
+function progress(art, label, note, fraction, text, cls) {
+  return h('div', null,
+    h('div', { class: 'row' }, h('span', { class: 'rank' }, icon(art, 18), label), h('span', null, note)),
+    bar(fraction, text, cls));
 }
 
 export function showResults(state, ev, outcome, params) {
   const p = app.profile;
   const { summary, info } = outcome;
-  const title = info.result === 'win' ? 'Victory!' : info.result === 'draw' ? 'A draw' : 'Defeat';
+  const won = info.result === 'win';
+  const title = won ? 'VICTORY!' : info.result === 'draw' ? 'DRAW' : 'DEFEAT';
   const rank = rankFor(p.rankPoints);
-  const section = (name, content) => h('div', { class: 'result-row' }, h('h3', null, name), content);
-  const chips = (reward) => h('div', { class: 'chips' }, rewardChips(reward));
-  const nothing = !Object.keys(summary.rewards).length;
 
-  const body = h('div', { class: 'results scroll' },
-    h('p', null, WHY[ev.reason]),
-    score(state),
-    nothing ? h('p', { class: 'hint' }, 'The battle ended too early for a payout.') : section('Spoils', chips(summary.rewards)),
-    summary.loot ? section('Treasure popped in battle', chips(summary.loot)) : null,
-    Object.keys(summary.cards).length ? section('Hero cards', chips({ cards: summary.cards })) : null,
-    summary.unlocked.map((id) => h('p', { class: 'joy' }, `${HERO_BY_ID[id].name} the ${HERO_BY_ID[id].title} joins your crew!`)),
-    summary.chest ? section('Chest found', h('div', { class: 'row' },
-      chestCanvas(summary.chest, 64),
-      h('b', null, CHEST_TYPES[summary.chest].name))) : null,
-    section(`Level ${p.level}${summary.levelUps.length ? ' · Level up!' : ''}`, bar(p.xp / xpToNext(p.level), `+${summary.xp} XP`, 'xp')),
-    summary.levelUps.map((u) => h('div', { class: 'joy' }, h('span', null, `Level ${u.level} reward `), chips(u.reward))),
-    section(`${rank.name}${summary.rankGain ? ` · +${summary.rankGain} trophies` : ''}`, bar(rank.progress, rank.next ? `${p.rankPoints} / ${rank.next.at}` : `${p.rankPoints}`, 'rank')),
-    summary.rankUps.map((u) => h('div', { class: 'joy' }, h('span', null, 'Promoted! '), chips(u.reward))),
-    summary.seasonStep ? h('p', null, `Season pass: step ${p.season.wins} reached.`) : null,
-    summary.questsDone.map((q) => h('p', { class: 'joy' }, `Quest complete: ${q.text}`)),
-    claimableCount(p) ? h('p', { class: 'hint' }, `${claimableCount(p)} quest reward(s) waiting.`) : null,
-  );
-
-  const actions = [{ label: 'Menu', kind: 'plain', run: () => { if (info.mode === 'online') leaveRoom(); show('menu'); } }];
+  // Battle pay and popped treasure arrive as one pile.
+  const haul = { ...summary.rewards, cards: { ...(summary.rewards.cards || {}) } };
+  for (const k of CURRENCIES) if (summary.loot?.[k]) haul[k] = (haul[k] || 0) + summary.loot[k];
+  for (const [id, n] of Object.entries(summary.cards)) haul.cards[id] = (haul.cards[id] || 0) + n;
+  const tiles = prizes(haul, { start: 0.35 });
   if (summary.chest) {
-    actions.push({
-      label: 'Open chest',
-      kind: 'gold',
-      keep: true,
-      run: () => {
-        if (!(p.chests[summary.chest] > 0)) return;
-        showChestOpening(summary.chest, () => {});
-        summary.chest = null;
-      },
-    });
+    tiles.push(h('div', { class: 'prize rare', style: `animation-delay:${0.35 + tiles.length * 0.1}s` },
+      chestCanvas(summary.chest, 56), h('b', null, 'Found!'), h('small', null, CHEST_TYPES[summary.chest].name)));
   }
-  if (info.mode === 'ai') actions.push({ label: 'Battle again', run: () => show('battle', { mode: 'ai', biomeId: params.biomeId }) });
-  else actions.push({ label: 'Back to lobby', run: () => show('online', { resume: true }) });
-  modal({ title, body, actions, locked: true, wide: true });
+
+  const waiting = claimableCount(p);
+  const news = [
+    ...summary.unlocked.map((id) => ['helm', `${HERO_BY_ID[id].name} the ${HERO_BY_ID[id].title} joins your crew!`]),
+    ...summary.levelUps.map((u) => ['star', `Level ${u.level} reached`]),
+    ...summary.rankUps.map(() => ['trophy', `Promoted to ${rank.name}!`]),
+    ...summary.questsDone.map((q) => ['scroll', `Quest complete: ${q.text}`]),
+    ...(summary.seasonStep ? [['banner', `Season pass: step ${p.season.wins} reached`]] : []),
+    ...(waiting ? [['check', `${waiting} quest reward${waiting > 1 ? 's' : ''} waiting to be claimed`]] : []),
+  ];
+
+  let el = null;
+  const leave = () => {
+    if (info.mode === 'online') leaveRoom();
+    el.remove();
+    show('menu');
+  };
+  const openChest = summary.chest ? button('Open chest', 'green glow', () => {
+    if (!(p.chests[summary.chest] > 0)) return;
+    showChestOpening(summary.chest, () => {});
+    openChest.remove();
+  }, 'chest') : null;
+  const again = info.mode === 'ai'
+    ? button('Battle again', 'gold', () => { el.remove(); show('battle', { mode: 'ai', biomeId: params.biomeId }); }, 'swords')
+    : button('Back to lobby', 'gold', () => { el.remove(); show('online', { resume: true }); });
+
+  el = sheet(won ? '' : 'loss',
+    won ? h('div', { class: 'rays' }) : null,
+    won ? confetti() : null,
+    h('div', { class: 'verdict' }, title),
+    h('div', { class: 'why' }, WHY[ev.reason]),
+    versus(state, ev.winner),
+    tiles.length
+      ? h('div', { class: 'takings' }, tiles)
+      : h('p', { class: 'hint' }, 'The battle ended too early for a payout.'),
+    h('div', { class: 'progress' },
+      progress('star', `Level ${p.level}`, `+${summary.xp} XP`, p.xp / xpToNext(p.level), `${p.xp} / ${xpToNext(p.level)} XP`, 'xp'),
+      progress('trophy', rank.name, `+${summary.rankGain || 0} trophies`, rank.progress, rank.next ? `${p.rankPoints} / ${rank.next.at}` : `${p.rankPoints}`, 'rank')),
+    news.length ? h('div', { class: 'news' }, news.map(([art, text]) => h('div', { class: 'joy' }, icon(art, 18), text))) : null,
+    h('div', { class: 'row' }, button('Menu', 'plain', leave), openChest, again));
+  tiles.slice(0, 12).forEach((_, i) => setTimeout(() => el.isConnected && play('reveal'), 900 + i * 100));
 }

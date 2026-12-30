@@ -1,14 +1,54 @@
-// The heroes: who you have, what they do, and training them with cards.
-import { h, heroPortrait, priceTag, bar } from '../dom.js';
+// The heroes: who you have, how their shot flies, and training them with cards.
+import { h, heroPortrait, priceTag, bar, icon } from '../dom.js';
 import { app, register, header, rerender, buy } from '../app.js';
 import {
   HEROES, HERO_BY_ID, RARITIES, MAX_HERO_LEVEL, CARDS_PER_LEVEL, heroPower, heroToughness,
 } from '../../core/data/heroes.js';
-import { CHAR_HP } from '../../core/config.js';
+import { CHAR_HP, GRAVITY } from '../../core/config.js';
 import { priceOf, trainHero } from '../../core/progression.js';
 import { play } from '../../audio/sound.js';
 
 let chosen = 'cannoneer';
+
+/** How the shot flies at three quarters power, with the part you get to see drawn solid. */
+function flight(shot) {
+  const c = h('canvas', { width: 600, height: 184, class: 'arc-view', title: 'Flight path. The solid part is your aim line.' });
+  const ctx = c.getContext('2d');
+  const speed = shot.speed * 0.75;
+  const angle = -Math.PI / 4;
+  const vx = Math.cos(angle) * speed;
+  const vy = Math.sin(angle) * speed;
+  const g = GRAVITY * shot.gravity;
+  const total = (-2 * vy) / g;
+  const scale = Math.min(540 / Math.max(1, vx * total), 140 / Math.max(1, (vy * vy) / (2 * g)));
+  const at = (t) => [30 + vx * t * scale, 164 + (vy * t + 0.5 * g * t * t) * scale];
+  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillRect(14, 168, 572, 4);
+  for (let i = 1; i <= 34; i++) {
+    const t = (total * i) / 34;
+    const [x, y] = at(t);
+    const seen = t <= shot.preview;
+    ctx.beginPath();
+    ctx.arc(x, y, seen ? 7 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = seen ? '#ffe063' : 'rgba(255,255,255,0.35)';
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.arc(30, 164, 11, 0, Math.PI * 2);
+  ctx.fillStyle = '#4aa8ff';
+  ctx.fill();
+  return c;
+}
+
+function statline(name, now, next, max, text) {
+  const up = next !== undefined && next > now;
+  return h('div', { class: 'statline' },
+    h('span', null, name),
+    h('div', { class: 'meter' },
+      up ? h('i', { class: 'next', style: `width:${Math.min(100, (next / max) * 100)}%` }) : null,
+      h('i', { style: `width:${Math.min(100, (now / max) * 100)}%` })),
+    h('b', null, text ?? String(now), up ? h('em', null, `+${next - now}`) : null));
+}
 
 function detail(p, id) {
   const def = HERO_BY_ID[id];
@@ -17,34 +57,38 @@ function detail(p, id) {
   const cards = p.cards[id] || 0;
   const level = hero.level;
   const s = def.shot;
-  const line = (name, now, next) => [h('dt', null, name), h('dd', null, `${now}`, next !== undefined && next !== now ? h('em', null, ` → ${next}`) : null)];
   const more = level < MAX_HERO_LEVEL ? level + 1 : level;
+  const count = s.count > 1 ? s.count : 1;
+  const hp = (l) => Math.round(CHAR_HP * heroToughness(l));
+  const walls = (l) => Math.round(s.dmg * heroPower(l)) * count;
+  const hurt = (l) => Math.round(s.charDmg * heroPower(l)) * count;
   const price = hero.unlocked && level < MAX_HERO_LEVEL ? priceOf.hero(p, id) : null;
-  return h('section', { class: 'panel narrow detail scroll' },
-    h('div', { class: 'center' }, heroPortrait(id, 130, !hero.unlocked)),
+  const ready = price && cards >= price.cards && p.wallet.coins >= price.coins;
+  return h('section', { class: 'panel detail scroll' },
+    h('div', { class: 'pedestal', style: `--halo:${rarity.color}` }, heroPortrait(id, 132, !hero.unlocked)),
     h('h2', null, `${def.name} the ${def.title}`),
-    h('p', { style: `color:${rarity.color}`, class: 'rarity' }, `${rarity.name} · ${def.role}`),
-    h('p', null, def.desc),
-    h('dl', null,
-      line('Level', level, more),
-      line('Health', Math.round(CHAR_HP * heroToughness(level)), Math.round(CHAR_HP * heroToughness(more))),
-      line('Wall damage', `${Math.round(s.dmg * heroPower(level))}${s.count > 1 ? ` ×${s.count}` : ''}`, `${Math.round(s.dmg * heroPower(more))}${s.count > 1 ? ` ×${s.count}` : ''}`),
-      line('Hero damage', `${Math.round(s.charDmg * heroPower(level))}${s.count > 1 ? ` ×${s.count}` : ''}`, `${Math.round(s.charDmg * heroPower(more))}${s.count > 1 ? ` ×${s.count}` : ''}`),
-      s.repair ? line('Repair', Math.round(s.repair * heroPower(level)), Math.round(s.repair * heroPower(more))) : null,
-      s.heal ? line('Healing', Math.round(s.heal * heroPower(level)), Math.round(s.heal * heroPower(more))) : null,
-      line('Arc', s.gravity > 1.1 ? 'Steep' : s.gravity > 0.8 ? 'Medium' : s.gravity > 0.5 ? 'Flat' : 'Very flat'),
-      line('Aim line', s.preview > 0.45 ? 'Long' : s.preview > 0.3 ? 'Medium' : 'Short'),
-      line('Shots fired', p.stats.heroShots[id] || 0)),
+    h('div', { class: 'row centred' },
+      h('span', { class: 'chip', style: `border-color:${rarity.color};padding-left:11px` }, h('span', { class: 'rarity', style: `color:${rarity.color}` }, rarity.name)),
+      h('span', { class: 'chip', style: 'padding-left:11px' }, def.role),
+      hero.unlocked ? h('span', { class: 'chip', style: 'padding-left:11px' }, `Level ${level}`) : null),
+    h('p', { class: 'hint center', style: 'margin:0' }, def.desc),
+    statline('Health', hp(level), hp(more), 260),
+    statline('Wall damage', walls(level), walls(more), 220),
+    statline('Hero damage', hurt(level), hurt(more), 200),
+    s.repair ? statline('Repair', Math.round(s.repair * heroPower(level)), Math.round(s.repair * heroPower(more)), 160) : null,
+    s.heal ? statline('Healing', Math.round(s.heal * heroPower(level)), Math.round(s.heal * heroPower(more)), 160) : null,
+    statline('Aim line', Math.round(s.preview * 100), undefined, 70, s.preview > 0.45 ? 'Long' : s.preview > 0.3 ? 'Medium' : 'Short'),
+    flight(s),
     !hero.unlocked ? [
-      h('p', { class: 'hint' }, `Collect ${rarity.unlockCards} cards to recruit. Cards come from chests, battles, quests and the season pass.`),
-      bar(cards / rarity.unlockCards, `${cards} / ${rarity.unlockCards} cards`),
+      bar(cards / rarity.unlockCards, `${cards} / ${rarity.unlockCards} cards to recruit`),
+      h('p', { class: 'hint center' }, 'Cards come from chests, battles, quests and the season pass.'),
     ] : price ? [
-      bar(cards / price.cards, `${cards} / ${price.cards} cards`),
+      bar(cards / price.cards, `${cards} / ${price.cards} cards`, cards >= price.cards ? 'ready' : ''),
       h('button', {
-        class: `btn buy${cards >= price.cards && p.wallet.coins >= price.coins ? '' : ' poor'}`,
+        class: `btn buy${ready ? ' glow' : ' poor'}`,
         onclick: () => buy((q) => trainHero(q, id), `${def.name} is now level ${level + 1}!`),
-      }, h('span', null, 'Train'), priceTag(price, p.wallet, cards)),
-    ] : h('p', { class: 'maxed' }, 'A true master.'));
+      }, h('span', null, `Train to level ${level + 1}`), priceTag(price, p.wallet, cards)),
+    ] : h('p', { class: 'maxed', style: 'justify-content:center' }, icon('star', 24), 'A true master'));
 }
 
 register('barracks', (root) => {
@@ -52,11 +96,12 @@ register('barracks', (root) => {
   root.append(
     header('Heroes'),
     h('div', { class: 'columns' },
-      h('div', { class: 'cards heroes scroll grow' }, HEROES.map((def) => {
+      h('div', { class: 'hero-grid scroll grow' }, HEROES.map((def) => {
         const hero = p.heroes[def.id];
         const rarity = RARITIES[def.rarity];
         const cards = p.cards[def.id] || 0;
         const need = !hero.unlocked ? rarity.unlockCards : hero.level < MAX_HERO_LEVEL ? CARDS_PER_LEVEL[hero.level - 1] : 0;
+        const ready = hero.unlocked && need && cards >= need && p.wallet.coins >= priceOf.hero(p, def.id).coins;
         return h('button', {
           class: `hero-card${chosen === def.id ? ' on' : ''}${hero.unlocked ? '' : ' locked'}`,
           style: `border-color:${rarity.color}`,
@@ -66,9 +111,11 @@ register('barracks', (root) => {
             rerender();
           },
         },
-        heroPortrait(def.id, 92, !hero.unlocked),
+        heroPortrait(def.id, 104, !hero.unlocked),
+        hero.unlocked ? h('span', { class: 'lvl' }, String(hero.level)) : h('span', { class: 'lvl' }, icon('lock', 17)),
+        ready ? h('i', { class: 'up' }, 'UPGRADE') : null,
         h('b', null, def.name),
-        h('small', null, hero.unlocked ? `Level ${hero.level} · ${def.title}` : `${def.title} · locked`),
+        h('small', null, def.title),
         need ? bar(cards / need, `${cards}/${need}`, cards >= need ? 'ready' : '') : bar(1, 'MAX'));
       })),
       detail(p, chosen)),

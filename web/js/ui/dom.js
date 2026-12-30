@@ -4,6 +4,9 @@ import { CHEST_TYPES } from '../core/chests.js';
 import { HERO_BY_ID, RARITIES } from '../core/data/heroes.js';
 import { CURRENCY_NAMES, CURRENCIES } from '../core/economy.js';
 import { BANNER_BY_ID, PAINT_BY_ID } from '../core/data/cosmetics.js';
+import { icon } from './icons.js';
+
+export { icon };
 
 export function h(tag, props, ...children) {
   const el = document.createElement(tag);
@@ -21,27 +24,6 @@ export function h(tag, props, ...children) {
 
 export const clear = (el) => el.replaceChildren();
 
-// Fixed artwork only; nothing from a save or a friend ever goes through here.
-const ICONS = {
-  coins: '<circle cx="12" cy="12" r="10" fill="#ffd23f" stroke="#241a2e" stroke-width="2"/><circle cx="12" cy="12" r="6" fill="none" stroke="#b7791f" stroke-width="1.6"/><path d="M14.5 9.8a3.4 3.4 0 1 0 .3 4.2h-2.6" fill="none" stroke="#8a5a12" stroke-width="1.8" stroke-linecap="round"/>',
-  wood: '<g transform="rotate(-25 12 12)"><rect x="3" y="7" width="16" height="10" rx="3" fill="#a9713f" stroke="#241a2e" stroke-width="2"/><ellipse cx="18.5" cy="12" rx="3.2" ry="5" fill="#e3b97f" stroke="#241a2e" stroke-width="2"/><ellipse cx="18.5" cy="12" rx="1.2" ry="2" fill="none" stroke="#8a5a34" stroke-width="1.2"/></g>',
-  stone: '<path d="M4 17 6 9l6-5 7 4 2 8-5 4H8z" fill="#9aa5b5" stroke="#241a2e" stroke-width="2" stroke-linejoin="round"/><path d="m8 10 4-2 4 3-2 4" fill="none" stroke="#dfe6f2" stroke-width="1.6"/>',
-  diamonds: '<path d="M7 4h10l5 6-10 11L2 10z" fill="#5ee3ff" stroke="#241a2e" stroke-width="2" stroke-linejoin="round"/><path d="M2 10h20M9 4l-2 6 5 11 5-11-2-6" fill="none" stroke="#1b7fa8" stroke-width="1.3"/>',
-  card: '<rect x="5" y="3" width="14" height="18" rx="2.5" fill="#fff4d6" stroke="#241a2e" stroke-width="2"/><circle cx="12" cy="10" r="3.4" fill="#c26bff"/><path d="M7.500 18c.6-3 2.2-4.400 4.5-4.400s3.900 1.400 4.500 4.400z" fill="#c26bff"/>',
-  trophy: '<path d="M7 4h10v5a5 5 0 0 1-10 0z" fill="#ffd23f" stroke="#241a2e" stroke-width="2"/><path d="M7 6H3c0 4 2 5 4.500 5M17 6h4c0 4-2 5-4.500 5" fill="none" stroke="#241a2e" stroke-width="2"/><path d="M10 14h4v4h3v3H7v-3h3z" fill="#e9a826" stroke="#241a2e" stroke-width="2"/>',
-  wheel: '<circle cx="12" cy="12" r="9" fill="#a9713f" stroke="#241a2e" stroke-width="2"/><path d="M12 3v18M3 12h18M5.600 5.600l12.8 12.8M18.4 5.600 5.600 18.4" stroke="#5b3b22" stroke-width="1.8"/><circle cx="12" cy="12" r="2.6" fill="#ffd23f" stroke="#241a2e" stroke-width="1.5"/>',
-};
-
-export function icon(name, size = 20) {
-  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  el.setAttribute('viewBox', '0 0 24 24');
-  el.setAttribute('width', size);
-  el.setAttribute('height', size);
-  el.setAttribute('class', 'icon');
-  el.innerHTML = ICONS[name] || '';
-  return el;
-}
-
 export const fmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}k` : String(Math.round(n)));
 
 /** A price with red figures for whatever the player cannot cover. */
@@ -49,10 +31,10 @@ export function priceTag(cost, wallet, cards) {
   const parts = CURRENCIES.filter((k) => cost[k]).map((k) => h(
     'span',
     { class: `amt${wallet && wallet[k] < cost[k] ? ' short' : ''}`, title: CURRENCY_NAMES[k] },
-    icon(k, 18), fmt(cost[k]),
+    icon(k, 19), fmt(cost[k]),
   ));
   if (cost.cards) {
-    parts.unshift(h('span', { class: `amt${cards < cost.cards ? ' short' : ''}`, title: 'Hero cards' }, icon('card', 18), `${cost.cards}`));
+    parts.unshift(h('span', { class: `amt${cards < cost.cards ? ' short' : ''}`, title: 'Hero cards' }, icon('card', 19), `${cost.cards}`));
   }
   return h('span', { class: 'price' }, parts);
 }
@@ -62,23 +44,36 @@ export function chestCanvas(type, size = 72, open = 0) {
   const ctx = c.getContext('2d');
   ctx.scale(size / 50, size / 50);
   const color = CHEST_TYPES[type].color;
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = '#241a2e';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#1a1233';
   ctx.lineJoin = 'round';
-  const box = (x, y, w, h2, r, fill) => {
+  const box = (x, y, w, h2, r, fill, shine = true) => {
     ctx.beginPath();
     ctx.roundRect(x, y, w, h2, r);
     ctx.fillStyle = fill;
     ctx.fill();
+    if (shine) {
+      const g = ctx.createLinearGradient(0, y, 0, y + h2);
+      g.addColorStop(0, 'rgba(255,255,255,0.32)');
+      g.addColorStop(0.45, 'rgba(255,255,255,0)');
+      g.addColorStop(1, 'rgba(0,0,0,0.3)');
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
     ctx.stroke();
   };
   if (open) {
-    const g = ctx.createRadialGradient(50, 45, 4, 50, 45, 48);
-    g.addColorStop(0, 'rgba(255,240,150,0.95)');
-    g.addColorStop(1, 'rgba(255,240,150,0)');
+    const g = ctx.createRadialGradient(50, 45, 4, 50, 45, 50);
+    g.addColorStop(0, 'rgba(255,244,170,1)');
+    g.addColorStop(1, 'rgba(255,244,170,0)');
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 100, 80);
+    ctx.fillRect(0, 0, 100, 90);
   }
+  // A soft shadow so the chest sits on something.
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath();
+  ctx.ellipse(50, 87, 38, 6, 0, 0, 7);
+  ctx.fill();
   box(16, 46, 68, 38, 6, color);
   ctx.save();
   if (open) {
@@ -88,24 +83,26 @@ export function chestCanvas(type, size = 72, open = 0) {
   }
   ctx.beginPath();
   ctx.moveTo(16, 47);
-  ctx.quadraticCurveTo(18, 22, 50, 22);
-  ctx.quadraticCurveTo(82, 22, 84, 47);
+  ctx.quadraticCurveTo(18, 20, 50, 20);
+  ctx.quadraticCurveTo(82, 20, 84, 47);
   ctx.closePath();
   ctx.fillStyle = color;
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
   ctx.fill();
   ctx.stroke();
-  box(28, 24, 8, 23, 2, '#6d5a4a');
-  box(64, 24, 8, 23, 2, '#6d5a4a');
+  box(28, 22, 8, 25, 2, '#6d6a8c');
+  box(64, 22, 8, 25, 2, '#6d6a8c');
   ctx.restore();
-  box(28, 46, 8, 38, 2, '#6d5a4a');
-  box(64, 46, 8, 38, 2, '#6d5a4a');
-  box(43, 43, 14, 17, 3, '#ffd23f');
+  box(28, 46, 8, 38, 2, '#6d6a8c');
+  box(64, 46, 8, 38, 2, '#6d6a8c');
+  box(14, 44, 72, 7, 3, '#8a87ab');
+  box(42, 42, 16, 19, 4, '#ffd23f');
   ctx.beginPath();
-  ctx.arc(50, 50, 2.6, 0, 7);
-  ctx.fillStyle = '#241a2e';
+  ctx.arc(50, 50, 2.8, 0, 7);
+  ctx.fillStyle = '#1a1233';
   ctx.fill();
+  ctx.fillRect(48.8, 50, 2.4, 6);
   return c;
 }
 
@@ -115,12 +112,17 @@ export function heroPortrait(type, size = 76, locked = false) {
   ctx.scale(size / 32, size / 32);
   const def = HERO_BY_ID[type];
   const color = RARITIES[def.rarity].color;
-  const g = ctx.createRadialGradient(32, 24, 4, 32, 32, 40);
-  g.addColorStop(0, '#fff6dd');
-  g.addColorStop(1, color);
+  const g = ctx.createRadialGradient(32, 22, 4, 32, 34, 44);
+  g.addColorStop(0, locked ? '#77729c' : '#fff3d2');
+  g.addColorStop(0.55, locked ? '#4a4670' : color);
+  g.addColorStop(1, '#2a2460');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, 64);
-  if (locked) ctx.filter = 'brightness(0.25)';
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(31, 59, 19, 4.5, 0, 0, 7);
+  ctx.fill();
+  if (locked) ctx.filter = 'brightness(0.22)';
   drawHero(ctx, type, 29, 59, { scale: 1 });
   return c;
 }
@@ -143,6 +145,39 @@ export function rewardChips(reward) {
   if (reward.banner) out.push(h('span', { class: 'chip rare' }, `Banner: ${BANNER_BY_ID[reward.banner].name}`));
   if (reward.title) out.push(h('span', { class: 'chip rare' }, `Title: ${reward.title}`));
   return out;
+}
+
+/** Counts a number up in place, for rewards. */
+export function countUp(el, to, ms = 700, delay = 0) {
+  el.textContent = '0';
+  const begin = performance.now() + delay;
+  const step = (now) => {
+    const k = Math.max(0, Math.min(1, (now - begin) / ms));
+    el.textContent = fmt(Math.round(to * (1 - (1 - k) ** 3)));
+    if (k < 1 && el.isConnected) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  // If frames are not being drawn, still end on the right figure.
+  setTimeout(() => { el.textContent = fmt(to); }, delay + ms + 80);
+  return el;
+}
+
+/** Big reward tiles, one per thing, popping in one after another. */
+export function prizes(reward, { start = 0, gap = 0.1 } = {}) {
+  if (!reward) return [];
+  const list = [];
+  const tile = (art, value, name, rare) => {
+    const delay = start + list.length * gap;
+    const figure = typeof value === 'number' ? countUp(h('b', null), value, 700, delay * 1000) : h('b', null, value);
+    list.push(h('div', { class: `prize${rare ? ' rare' : ''}`, style: `animation-delay:${delay}s` }, art, figure, h('small', null, name)));
+  };
+  for (const k of CURRENCIES) if (reward[k]) tile(icon(k, 40), reward[k], CURRENCY_NAMES[k], k === 'diamonds');
+  for (const [type, n] of Object.entries(reward.chests || {})) tile(chestCanvas(type, 52), `×${n}`, CHEST_TYPES[type].name, true);
+  for (const [id, n] of Object.entries(reward.cards || {})) tile(heroPortrait(id, 44), `×${n}`, `${HERO_BY_ID[id].name} cards`, HERO_BY_ID[id].rarity !== 'common');
+  if (reward.paint) tile(icon('castle', 40), 'New', `${PAINT_BY_ID[reward.paint].name} paint`, true);
+  if (reward.banner) tile(icon('banner', 40), 'New', `${BANNER_BY_ID[reward.banner].name} banner`, true);
+  if (reward.title) tile(icon('star', 40), 'New', `“${reward.title}” title`, true);
+  return list;
 }
 
 export const bar = (fraction, label, cls = '') => h(

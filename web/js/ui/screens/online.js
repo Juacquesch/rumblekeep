@@ -1,5 +1,5 @@
 // Playing a friend: host a room, share the code, start when both are ready.
-import { h, heroPortrait } from '../dom.js';
+import { h, heroPortrait, icon } from '../dom.js';
 import { app, register, header, rerender, show, toast } from '../app.js';
 import { openRoom, cleanCode, validCode, PROTOCOL } from '../../net/session.js';
 import { loadoutOf } from '../../core/profile.js';
@@ -163,15 +163,17 @@ register('online', (root, params) => {
       },
     });
     body.append(
-      h('section', { class: 'panel center' },
+      h('section', { class: 'panel center online-card' },
+        icon('globe', 84),
         h('h2', null, 'Host a room'),
         h('p', null, 'You get a code to send to your friend.'),
-        h('button', { class: 'btn big', disabled: room.busy, onclick: () => enter('host') }, room.busy ? 'Connecting…' : 'Create room')),
-      h('section', { class: 'panel center' },
+        h('button', { class: 'btn big gold', disabled: room.busy, onclick: () => enter('host') }, room.busy ? 'Connecting…' : 'Create room')),
+      h('section', { class: 'panel center online-card' },
+        icon('duo', 84),
         h('h2', null, 'Join a room'),
         input,
         h('button', {
-          class: 'btn big blue',
+          class: 'btn big green',
           disabled: room.busy,
           onclick: () => {
             if (validCode(cleanCode(input.value))) enter('guest', input.value);
@@ -188,7 +190,7 @@ register('online', (root, params) => {
     h('option', { value: 'random' }, 'Surprise us'), BIOMES.map((b) => h('option', { value: b.id }, b.name)));
   world.value = room.world;
 
-  body.append(h('section', { class: 'panel lobby' },
+  body.append(h('section', { class: 'panel lobby-panel scroll' },
     host ? [
       h('h2', null, 'Send this code to your friend'),
       h('div', { class: 'code' }, room.net.code),
@@ -206,17 +208,17 @@ register('online', (root, params) => {
     ] : h('h2', null, `Room ${room.net.code}`),
     crewLine(`${app.profile.name} (you)`, loadoutOf(app.profile)),
     room.friend ? crewLine(room.friend.loadout.name, room.friend.loadout) : h('p', { class: 'waiting' }, host ? 'Waiting for your friend…' : 'Looking for the host…'),
-    h('label', { class: 'check' }, h('input', {
-      type: 'checkbox', checked: room.fair, disabled: !host,
+    h('label', { class: 'setting', style: 'width:100%' }, 'Fair fight: keeps and heroes set to the same level', h('input', {
+      type: 'checkbox', class: 'switch', checked: room.fair, disabled: !host,
       onchange: (e) => {
         room.fair = e.target.checked;
         room.net.send({ t: 'options', fair: room.fair });
       },
-    }), 'Fair fight: both keeps and heroes are set to the same level'),
+    })),
     host ? h('label', null, 'World', world) : null,
     h('div', { class: 'row' },
       h('button', { class: 'btn plain', onclick: () => { leaveRoom(); rerender(); } }, 'Leave room'),
-      host ? h('button', { class: 'btn big', disabled: !room.friend, onclick: startAsHost }, 'Start battle') : h('p', { class: 'hint' }, room.friend ? 'The host starts the battle.' : '')),
+      host ? h('button', { class: 'btn big gold', disabled: !room.friend, onclick: startAsHost }, 'Start battle') : h('p', { class: 'hint' }, room.friend ? 'The host starts the battle.' : '')),
   ));
 });
 
