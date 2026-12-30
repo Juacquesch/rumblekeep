@@ -13,7 +13,7 @@ The first release of Rumblekeep: turn-based artillery between castles on wheels.
 - Eight fantasy worlds with their own terrain and weather.
 
 **Your keep**
-- 20 castle levels and 20 fortification levels, 8 sets of wheels, 14 offense and defense perks, 4 kinds of worker.
+- 20 castle levels and 20 fortification levels, 8 sets of wheels, 10 offense and defense perks, 4 kinds of worker.
 - Four currencies and hero cards. No builder timers.
 - Daily and weekly quests that grow with your level, chests, a season pass and 15 ranks.
 - A profile with records of your battles and treasury.
