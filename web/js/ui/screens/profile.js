@@ -45,7 +45,7 @@ register('profile', (root) => {
           h('div', null, h('h2', null, p.name), h('span', { class: 'rank' }, p.cosmetics.title))),
         h('div', { class: 'progress', style: 'width:auto' },
           h('div', { class: 'row' }, h('span', { class: 'rank' }, icon('trophy', 18), rank.name), h('span', { class: 'rank' }, `${rank.index + 1} of ${RANKS.length}`)),
-          bar(rank.progress, rank.next ? `${p.rankPoints} / ${rank.next.at} to ${rank.next.name}` : `${p.rankPoints} trophies`, 'rank'),
+          bar(rank.progress, rank.next ? `${p.rankPoints} / ${rank.next.at} to ${rank.next.name}` : `${p.rankPoints} trophies`, 'trophies'),
           h('div', { class: 'row' }, h('span', { class: 'rank' }, icon('star', 18), `Level ${p.level}`)),
           bar(p.xp / xpToNext(p.level), `${p.xp} / ${xpToNext(p.level)} XP`, 'xp')),
         h('p', { class: 'hint' }, 'Every win adds trophies; losses never take them away.'),

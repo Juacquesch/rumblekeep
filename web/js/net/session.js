@@ -9,7 +9,7 @@ export const BROKERS = [
 ];
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 7; // first character picks the relay
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -96,9 +96,10 @@ export async function openRoom(role, givenCode) {
     if (envelope.ping || !Number.isInteger(envelope.seq) || envelope.seq < expected) return;
     early.set(envelope.seq, envelope.msg);
     while (early.has(expected)) {
-      deliver(early.get(expected));
+      const msg = early.get(expected);
       early.delete(expected);
       expected++;
+      deliver(msg); // counted as read first, so one bad message cannot wedge the line
     }
   };
 

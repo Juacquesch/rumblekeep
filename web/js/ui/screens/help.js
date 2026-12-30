@@ -18,11 +18,13 @@ export function howToPlay() {
       card('helm', 'Pick a hero', 'Click one inside your keep, or a card below. Only you see through your walls, and only on your turn.'),
       card('wheel', 'Drive first', 'Hold the arrows (or A and D) before you shoot. Steep craters stop weak wheels.'),
       card('eye', 'Look around', 'Drag the sky or ground to pan. Scroll or pinch to zoom. C shows both keeps.'),
+      card('castle', 'Broken walls', 'Walls fall apart as they lose health, and a gap is a real gap: shoot through it to hit whoever is inside. Stronger materials take more punishment.'),
       card('trophy', 'Win the siege', `Knock out every enemy hero or bring their keep to 0%. After ${MAX_ROUNDS} rounds the healthier keep wins.`),
       card('flame', 'Royal Fury', 'Dealing and taking damage fills the meter. When it is full, press F for a super shot.'),
       card('skull', 'Omens', 'At rounds 7, 13 and 19 something strange happens: meteors, gales, quakes, a treasure drake and more.'),
       card('gear', 'Keyboard', '1 to 6 pick a hero, ↑ ↓ change the angle, ← → the power, Space fires. From round 23 every shot hits 30% harder.'),
-      card('star', 'Helpful rings', 'Shoot through them for a bonus.', rings(true), true),
+      card('star', 'Helpful rings', 'They drift as you watch, so time your shot. One volley uses a ring up.', rings(true), true),
+      card('wheel', 'Ground sigils', 'Drive onto a glowing sigil and its ring rises in front of your keep, for your shots only. When one side is offered a sigil, the other gets one next turn.', null, true),
       card('shield', 'Hazard rings', 'Keep your shots out of these.', rings(false), true)),
   });
 }

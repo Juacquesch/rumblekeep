@@ -28,6 +28,7 @@ function createBackdrop(seed, loadout) {
   const state = createBattle({ seed, sides: [{ loadout }, { loadout: foe }], first: 0 });
   resolveAll(state);
   state.fields = [];
+  state.pickups = [];
   state.balloons = [];
   return { state, scene: createScene(state), clock: 0 };
 }

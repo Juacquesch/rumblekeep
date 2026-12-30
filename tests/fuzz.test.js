@@ -23,7 +23,7 @@ function randomLoadout(rng) {
   }
   const perks = {};
   for (const p of PERKS) if (chance(rng, 0.6)) perks[p.id] = int(rng, 1, 5);
-  return { castleLevel, fort: int(rng, 1, 20), crew, perks, wheels: { id: pick(rng, WHEELS).id, level: int(rng, 1, 10) } };
+  return { castleLevel, walls: Array.from({ length: 16 }, () => int(rng, 1, 11)), crew, perks, wheels: { id: pick(rng, WHEELS).id, level: int(rng, 1, 10) } };
 }
 
 function check(st) {
@@ -83,7 +83,7 @@ test('the computer opponent finishes battles at every skill level', () => {
   const rounds = [];
   for (let m = 0; m < 12; m++) {
     const level = 1 + m * 3;
-    const player = { level, castleLevel: Math.min(20, level), fort: Math.min(20, level), heroLevel: 1 + level / 4, perkLevels: level };
+    const player = { level, castleLevel: Math.min(20, level), walls: [Math.min(11, 1 + Math.floor(level / 2))], heroLevel: 1 + level / 4, perkLevels: level };
     const st = createBattle({ seed: 900 + m, sides: [{ loadout: aiLoadout(player, rng) }, { loadout: aiLoadout(player, rng) }] });
     resolveAll(st);
     let turns = 0;

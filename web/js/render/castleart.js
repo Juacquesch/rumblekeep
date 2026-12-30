@@ -1,157 +1,306 @@
 // Castles: walls by material, damage, roofs, banners, wheels and fitted gadgets.
 import { CELL_W, CELL_H, BASE_H } from '../core/config.js';
 import { PAINT_BY_ID, BANNER_BY_ID } from '../core/data/cosmetics.js';
-import { heroPos, toLocal } from '../core/castle.js';
-import { rr, circle, poly, inked, shade, rgba, noise, star, flame, INK } from './draw.js';
+import { heroPos } from '../core/castle.js';
+import { wallMaterial, cover, isBroken, brokenCount, PIECES } from '../core/walls.js';
+import { rr, circle, poly, inked, shade, noise, star, flame, trailing, INK } from './draw.js';
 import { drawHero } from './heroart.js';
 
-export const MATERIAL_COLORS = ['#b57b45', '#a89a8a', '#a7b4c8', '#6d7486', '#4b4a72'];
+// Timber, stone, iron, steel, mithril, adamant.
+export const MATERIAL_COLORS = ['#b97f47', '#b4ab9d', '#6f7482', '#a9bcd4', '#86d0c2', '#584690'];
+export const wallColor = (level) => MATERIAL_COLORS[wallMaterial(level).base];
 
-function material(ctx, tier, x, y, w, h, seed) {
-  const base = MATERIAL_COLORS[tier];
-  ctx.fillStyle = base;
+const rect = (ctx, x, y, w, h, fill) => {
+  ctx.fillStyle = fill;
   ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = shade(base, -0.35);
-  ctx.lineWidth = 1.6;
-  if (tier === 0) {
+};
+
+const line = (ctx, x0, y0, x1, y1, color, width) => {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+};
+
+const rivet = (ctx, x, y, color) => {
+  circle(ctx, x, y, 2.1);
+  inked(ctx, shade(color, 0.45), 1, shade(color, -0.55));
+};
+
+// One painter per material, filling a room-sized panel.
+const PAINTERS = [
+  function timber(ctx, x, y, w, h, seed, base) {
     for (let i = 0; i < 4; i++) {
       const px = x + (i * w) / 4;
-      ctx.fillStyle = shade(base, noise(seed, i) * 0.16 - 0.08);
-      ctx.fillRect(px, y, w / 4, h);
-      ctx.strokeRect(px, y, w / 4, h);
-      ctx.fillStyle = '#5b3b22';
-      ctx.fillRect(px + w / 8 - 1, y + 5, 2.4, 2.4);
-      ctx.fillRect(px + w / 8 - 1, y + h - 8, 2.4, 2.4);
+      rect(ctx, px, y, w / 4, h, shade(base, noise(seed, i) * 0.2 - 0.1));
+      line(ctx, px, y, px, y + h, shade(base, -0.45), 1.6);
+      ctx.strokeStyle = shade(base, -0.2);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px + 5, y + 4);
+      ctx.bezierCurveTo(px + 9, y + 18, px + 3, y + 32, px + 7, y + h - 6);
+      ctx.stroke();
+      for (const ny of [y + 6, y + h - 7]) rect(ctx, px + w / 8 - 1.5, ny, 3, 3, '#4d311c');
+    }
+  },
+  function stone(ctx, x, y, w, h, seed, base) {
+    rect(ctx, x, y, w, h, shade(base, -0.42));
+    const rh = h / 3;
+    for (let r = 0; r < 3; r++) {
+      const cuts = r % 2 ? [0, 0.28, 0.72, 1] : [0, 0.5, 1];
+      for (let i = 0; i < cuts.length - 1; i++) {
+        const bx = x + cuts[i] * w;
+        const bw = (cuts[i + 1] - cuts[i]) * w;
+        const tone = shade(base, noise(seed + r, i) * 0.24 - 0.12);
+        rr(ctx, bx + 1, y + r * rh + 1, bw - 2, rh - 2, 4);
+        ctx.fillStyle = tone;
+        ctx.fill();
+        rect(ctx, bx + 3, y + r * rh + 2.5, bw - 6, 2, shade(tone, 0.3));
+        rect(ctx, bx + 5 + noise(seed, r + i) * (bw - 12), y + r * rh + 8, 2.5, 2, shade(tone, -0.25));
+      }
+    }
+  },
+  function iron(ctx, x, y, w, h, seed, base) {
+    rect(ctx, x, y, w, h, shade(base, -0.4));
+    for (let j = 0; j < 2; j++) {
+      for (let i = 0; i < 2; i++) {
+        const px = x + (i * w) / 2 + 1;
+        const py = y + (j * h) / 2 + 1;
+        const pw = w / 2 - 2;
+        const ph = h / 2 - 2;
+        const tone = shade(base, noise(seed + j, i) * 0.14 - 0.05);
+        rect(ctx, px, py, pw, ph, tone);
+        rect(ctx, px, py, pw, 2.5, shade(tone, 0.3));
+        rect(ctx, px, py + ph - 2.5, pw, 2.5, shade(tone, -0.3));
+        for (const [dx, dy] of [[4, 5], [pw - 4, 5], [4, ph - 5], [pw - 4, ph - 5]]) rivet(ctx, px + dx, py + dy, base);
+      }
+    }
+  },
+  function steel(ctx, x, y, w, h, seed, base) {
+    for (let j = 0; j < 3; j++) {
+      const py = y + (j * h) / 3;
+      const grad = ctx.createLinearGradient(x, py, x + w, py + h / 3);
+      grad.addColorStop(0, shade(base, -0.18));
+      grad.addColorStop(0.3 + noise(seed, j) * 0.4, shade(base, 0.42));
+      grad.addColorStop(1, shade(base, -0.24));
+      rect(ctx, x, py, w, h / 3, grad);
+      line(ctx, x, py + 0.8, x + w, py + 0.8, shade(base, -0.5), 1.8);
+      for (let i = 0; i < 4; i++) rivet(ctx, x + 7 + i * ((w - 14) / 3), py + 6, base);
+    }
+  },
+  function mithril(ctx, x, y, w, h, seed, base, t) {
+    rect(ctx, x, y, w, h, base);
+    ctx.lineWidth = 1.6;
+    for (let r = 0; r <= 5; r++) {
+      for (let i = -1; i <= 5; i++) {
+        const cx = x + i * 14 + (r % 2 ? 7 : 0);
+        const cy = y + r * 11;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8, 0, Math.PI);
+        ctx.fillStyle = shade(base, noise(seed + r, i) * 0.3 - 0.06);
+        ctx.fill();
+        ctx.strokeStyle = shade(base, -0.4);
+        ctx.stroke();
+      }
+    }
+    const sweep = ((t * 26 + seed * 17) % 190) - 60;
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    poly(ctx, [[x + sweep, y], [x + sweep + 11, y], [x + sweep - 9, y + h], [x + sweep - 20, y + h]]);
+    ctx.fill();
+  },
+  function adamant(ctx, x, y, w, h, seed, base, t) {
+    rect(ctx, x, y, w, h, base);
+    const mid = [x + w * (0.35 + noise(seed, 1) * 0.3), y + h * (0.35 + noise(seed, 2) * 0.3)];
+    const ring = [[x, y], [x + w / 2, y], [x + w, y], [x + w, y + h / 2], [x + w, y + h], [x + w / 2, y + h], [x, y + h], [x, y + h / 2]];
+    ring.forEach((a, i) => {
+      poly(ctx, [mid, a, ring[(i + 1) % ring.length]]);
+      ctx.fillStyle = shade(base, noise(seed, i + 3) * 0.34 - 0.18);
+      ctx.fill();
+    });
+    const glow = `rgba(120,240,255,${0.45 + 0.35 * Math.sin(t * 2 + seed)})`;
+    for (let i = 0; i < ring.length; i += 2) line(ctx, mid[0], mid[1], ring[i][0], ring[i][1], glow, 1.6);
+    circle(ctx, mid[0], mid[1], 3.4);
+    inked(ctx, '#d8fbff', 1.4, '#5ad6f0');
+  },
+];
+
+/** Straps, corner plates or quoins of the next material up. */
+function braces(ctx, brace, x, y, w, h) {
+  const color = MATERIAL_COLORS[brace];
+  const edge = shade(color, -0.5);
+  if (brace === 1) {
+    // Stone on timber: quoins up both sides and a footing course.
+    for (let i = 0; i < 5; i++) {
+      const bw = i % 2 ? 8 : 12;
+      for (const bx of [x, x + w - bw]) {
+        rr(ctx, bx, y + (i * (h - 10)) / 5, bw, (h - 10) / 5, 2);
+        inked(ctx, shade(color, i % 2 ? -0.06 : 0.08), 1.2, edge);
+      }
+    }
+    for (let i = 0; i < 3; i++) {
+      rr(ctx, x + (i * w) / 3, y + h - 11, w / 3, 11, 3);
+      inked(ctx, shade(color, i === 1 ? -0.08 : 0.04), 1.3, edge);
     }
     return;
   }
-  const rows = 3;
-  const rh = h / rows;
-  for (let r = 0; r < rows; r++) {
-    const offset = r % 2 ? -w / 4 : 0;
-    for (let i = 0; i < 3; i++) {
-      const bx = x + offset + (i * w) / 2;
-      const cx = Math.max(x, bx);
-      const cw = Math.min(x + w, bx + w / 2) - cx;
-      if (cw <= 1) continue;
-      ctx.fillStyle = shade(base, noise(seed + r, i) * 0.22 - 0.1);
-      rr(ctx, cx + 0.8, y + r * rh + 0.8, cw - 1.6, rh - 1.6, tier === 1 ? 7 : 2);
-      ctx.fill();
-      ctx.stroke();
+  for (const by of [y + 7, y + h - 14]) {
+    rect(ctx, x, by, w, 7, color);
+    rect(ctx, x, by, w, 2, shade(color, 0.4));
+    line(ctx, x, by + 7, x + w, by + 7, edge, 1.4);
+    for (let i = 0; i < 4; i++) rivet(ctx, x + 8 + i * ((w - 16) / 3), by + 4, color);
+  }
+  for (const [cx, cy, dx, dy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]]) {
+    poly(ctx, [[cx, cy], [cx + dx * 14, cy], [cx + dx * 14, cy + dy * 4], [cx + dx * 4, cy + dy * 14], [cx, cy + dy * 14]]);
+    inked(ctx, color, 1.3, edge);
+    if (brace === MATERIAL_COLORS.length - 1) {
+      circle(ctx, cx + dx * 4, cy + dy * 4, 1.8);
+      inked(ctx, '#d8fbff', 0);
     }
   }
-  if (tier === 3) {
-    ctx.fillStyle = '#3b3f4b';
-    ctx.fillRect(x, y + 4, w, 6);
-    ctx.fillRect(x, y + h - 10, w, 6);
-    ctx.fillStyle = '#c6cdd9';
-    for (let i = 0; i < 4; i++) {
-      for (const by of [y + 7, y + h - 7]) {
-        circle(ctx, x + 8 + i * ((w - 16) / 3), by, 1.8);
-        ctx.fill();
+}
+
+/** A whole, unbroken wall of one level, with its little window. */
+export function drawWall(ctx, level, x, y, w, h, seed, t, paint) {
+  const { base, brace } = wallMaterial(level);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip(); // scales and shimmer must not spill onto the next room
+  PAINTERS[base](ctx, x, y, w, h, seed, MATERIAL_COLORS[base], t);
+  const light = ctx.createLinearGradient(0, y, 0, y + h);
+  light.addColorStop(0, 'rgba(255,244,214,0.16)');
+  light.addColorStop(1, 'rgba(30,14,44,0.24)');
+  rect(ctx, x, y, w, h, light);
+  if (paint) window_(ctx, x, y, w, paint);
+  if (brace !== null) braces(ctx, brace, x, y, w, h);
+  ctx.restore();
+}
+
+const pictures = new Map();
+
+/** A still picture of a wall, for menus. */
+export function wallImage(level, paintId) {
+  const key = `${level}:${paintId}`;
+  if (!pictures.has(key)) {
+    const canvas = document.createElement('canvas');
+    canvas.width = CELL_W * 2;
+    canvas.height = CELL_H * 2;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(2, 2);
+    drawWall(ctx, level, 0, 0, CELL_W, CELL_H, 5, 1, paintId ? PAINT_BY_ID[paintId] : null);
+    pictures.set(key, canvas.toDataURL());
+  }
+  return pictures.get(key);
+}
+
+function window_(ctx, x, y, w, paint) {
+  const wx = x + w / 2 - 8;
+  const arch = (grow) => {
+    ctx.beginPath();
+    ctx.moveTo(wx - grow, y + 37 + grow);
+    ctx.lineTo(wx - grow, y + 23);
+    ctx.arc(wx + 8, y + 23, 8 + grow, Math.PI, 0);
+    ctx.lineTo(wx + 16 + grow, y + 37 + grow);
+    ctx.closePath();
+  };
+  arch(2.5);
+  inked(ctx, paint.trim, 1.8);
+  arch(0);
+  const lamp = ctx.createRadialGradient(wx + 8, y + 33, 2, wx + 8, y + 27, 17);
+  lamp.addColorStop(0, '#ffe9a0');
+  lamp.addColorStop(1, '#c0662f');
+  inked(ctx, lamp, 1.8);
+  line(ctx, wx + 8, y + 16, wx + 8, y + 37, INK, 1.8);
+  line(ctx, wx, y + 27, wx + 16, y + 27, INK, 1.8);
+}
+
+/** The corners of a room's sixteen pieces, jittered so breaks look torn. */
+function lattice(x, y, seed) {
+  const points = [];
+  for (let j = 0; j <= PIECES; j++) {
+    for (let i = 0; i <= PIECES; i++) {
+      const inside = (k) => k > 0 && k < PIECES;
+      points.push([
+        x + (i * CELL_W) / PIECES + (inside(i) ? (noise(seed + i, j) - 0.5) * 9 : 0),
+        y + (j * CELL_H) / PIECES + (inside(j) ? (noise(seed + j + 31, i) - 0.5) * 8 : 0),
+      ]);
+    }
+  }
+  return (i, j) => points[j * (PIECES + 1) + i];
+}
+
+// The four sides of a piece: which neighbour lies there and which corners it spans.
+const SIDES = [[0, -1, [0, 0], [1, 0]], [1, 0, [1, 0], [1, 1]], [0, 1, [1, 1], [0, 1]], [-1, 0, [0, 1], [0, 0]]];
+
+/** Traces the pieces of wall that are still up. */
+function standingPath(ctx, cell, at) {
+  ctx.beginPath();
+  for (let j = 0; j < PIECES; j++) {
+    for (let i = 0; i < PIECES; i++) {
+      if (isBroken(cell, i, j)) continue;
+      ctx.moveTo(...at(i, j));
+      ctx.lineTo(...at(i + 1, j));
+      ctx.lineTo(...at(i + 1, j + 1));
+      ctx.lineTo(...at(i, j + 1));
+      ctx.closePath();
+    }
+  }
+}
+
+/** Ink around what is left: torn edges beside gaps, and the room's outline. */
+function brokenEdges(ctx, cell, at, width) {
+  for (let j = 0; j < PIECES; j++) {
+    for (let i = 0; i < PIECES; i++) {
+      if (isBroken(cell, i, j)) continue;
+      for (const [dx, dy, a, b] of SIDES) {
+        const x = i + dx;
+        const y = j + dy;
+        const outside = x < 0 || y < 0 || x >= PIECES || y >= PIECES;
+        if (!outside && !isBroken(cell, x, y)) continue;
+        const from = at(i + a[0], j + a[1]);
+        const to = at(i + b[0], j + b[1]);
+        line(ctx, from[0], from[1], to[0], to[1], INK, outside ? width : width * 0.85);
       }
     }
   }
 }
 
-function runes(ctx, x, y, w, h, seed, t) {
-  ctx.strokeStyle = `rgba(110,245,255,${0.55 + 0.35 * Math.sin(t * 2 + seed)})`;
-  ctx.lineWidth = 2;
-  const cx = x + w * (noise(seed, 9) > 0.5 ? 0.2 : 0.8);
-  const cy = y + h * 0.55;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - 9);
-  ctx.lineTo(cx, cy + 9);
-  ctx.moveTo(cx, cy - 6);
-  ctx.lineTo(cx + 5, cy - 1);
-  ctx.moveTo(cx, cy + 2);
-  ctx.lineTo(cx - 5, cy - 3);
-  ctx.stroke();
-}
-
-function shutter(ctx, x, y, w, paint) {
-  const wx = x + w / 2 - 9;
-  ctx.beginPath();
-  ctx.moveTo(wx, y + 38);
-  ctx.lineTo(wx, y + 22);
-  ctx.arc(wx + 9, y + 22, 9, Math.PI, 0);
-  ctx.lineTo(wx + 18, y + 38);
-  ctx.closePath();
-  inked(ctx, '#3a2a3e', 2.4);
-  ctx.strokeStyle = paint.trim;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(wx + 9, y + 15);
-  ctx.lineTo(wx + 9, y + 37);
-  ctx.moveTo(wx + 1, y + 27);
-  ctx.lineTo(wx + 17, y + 27);
-  ctx.stroke();
-}
-
-function cracks(ctx, x, y, w, h, ratio, seed) {
-  if (ratio > 0.78) return;
-  const n = ratio > 0.5 ? 1 : ratio > 0.25 ? 3 : 5;
-  ctx.strokeStyle = 'rgba(30,18,30,0.85)';
-  ctx.lineWidth = 1.8;
-  for (let i = 0; i < n; i++) {
-    let px = x + noise(seed + i, 1) * w;
-    let py = y + (noise(seed + i, 2) > 0.5 ? 0 : h);
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    for (let k = 0; k < 4; k++) {
-      px += (noise(seed + i, 3 + k) - 0.5) * 22;
-      py += (y + h / 2 - py) * 0.35 + (noise(seed + i, 7 + k) - 0.5) * 8;
-      ctx.lineTo(Math.max(x, Math.min(x + w, px)), Math.max(y, Math.min(y + h, py)));
-    }
-    ctx.stroke();
-  }
-  if (ratio <= 0.3) {
-    ctx.fillStyle = '#2b1d2c';
-    const hx = x + 10 + noise(seed, 30) * (w - 20);
-    const hy = y + 10 + noise(seed, 31) * (h - 20);
-    poly(ctx, [[hx - 9, hy - 3], [hx - 2, hy - 10], [hx + 8, hy - 5], [hx + 6, hy + 8], [hx - 5, hy + 6]]);
-    ctx.fill();
-  }
-}
-
 function interior(ctx, x, y, w, h, seed) {
-  ctx.fillStyle = '#4a3346';
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = 'rgba(255,255,255,0.05)';
-  for (let i = 0; i < 4; i++) ctx.fillRect(x + 4 + i * 15, y, 7, h);
+  rect(ctx, x, y, w, h, '#4a3346');
+  for (let i = 0; i < 4; i++) rect(ctx, x + 4 + i * 15, y, 7, h, 'rgba(255,255,255,0.05)');
   // Torch
   const tx = x + (noise(seed, 4) > 0.5 ? 9 : w - 9);
   const glow = ctx.createRadialGradient(tx, y + 16, 2, tx, y + 16, 34);
   glow.addColorStop(0, 'rgba(255,180,80,0.45)');
   glow.addColorStop(1, 'rgba(255,180,80,0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = '#7a5636';
-  ctx.fillRect(tx - 1.5, y + 17, 3, 9);
-  ctx.fillStyle = '#7b4f30';
-  ctx.fillRect(x, y + h - 5, w, 5);
+  rect(ctx, x, y, w, h, glow);
+  rect(ctx, tx - 1.5, y + 17, 3, 9, '#7a5636');
+  rect(ctx, x, y + h - 5, w, 5, '#7b4f30');
 }
 
-function jaggedRim(ctx, tier, x, y, w, h, seed) {
-  ctx.fillStyle = MATERIAL_COLORS[tier];
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 1.6;
-  const tooth = (x0, y0, x1, y1, nx, ny, i) => {
-    const d = 4 + noise(seed, i) * 9;
-    poly(ctx, [[x0, y0], [(x0 + x1) / 2 + nx * d, (y0 + y1) / 2 + ny * d], [x1, y1]]);
-    ctx.fill();
-    ctx.stroke();
-  };
-  for (let i = 0; i < 4; i++) {
-    tooth(x + (i * w) / 4, y, x + ((i + 1) * w) / 4, y, 0, 1, i);
-    tooth(x + (i * w) / 4, y + h, x + ((i + 1) * w) / 4, y + h, 0, -0.6, i + 4);
-  }
-  for (let i = 0; i < 3; i++) {
-    tooth(x, y + (i * h) / 3, x, y + ((i + 1) * h) / 3, 0.8, 0, i + 8);
-    tooth(x + w, y + (i * h) / 3, x + w, y + ((i + 1) * h) / 3, -0.8, 0, i + 11);
+/** Fallen pieces heaped on the floor of a damaged room. */
+function rubble(ctx, level, x, y, count, seed) {
+  for (let i = 0; i < count; i++) {
+    const rx = x + 6 + noise(seed, i + 40) * (CELL_W - 12);
+    const ry = y + CELL_H - 3 - noise(seed, i + 50) * 4 - (i > 4 ? 5 : 0);
+    const r = 3.5 + noise(seed, i + 60) * 3.5;
+    poly(ctx, [[rx - r, ry + 2], [rx - r * 0.5, ry - r * 0.8], [rx + r * 0.7, ry - r * 0.5], [rx + r, ry + 2]]);
+    inked(ctx, shade(wallColor(level), noise(seed, i) * 0.3 - 0.2), 1.4);
   }
 }
 
+/** What stands where a room has been destroyed: broken posts and rubble, open to the sky. */
+function ruin(ctx, level, x, y, seed, holdingUp) {
+  rect(ctx, x + 2, y + CELL_H - 5, CELL_W - 4, 5, '#5b3b22');
+  for (const [px, k] of [[x + 2, 1], [x + CELL_W - 8, 2]]) {
+    const height = holdingUp ? CELL_H : 14 + noise(seed, k) * 22;
+    poly(ctx, [[px, y + CELL_H], [px, y + CELL_H - height], [px + 3, y + CELL_H - height + (holdingUp ? 0 : 6)], [px + 6, y + CELL_H - height + (holdingUp ? 0 : 1)], [px + 6, y + CELL_H]]);
+    inked(ctx, '#7a5030', 1.8);
+  }
+  rubble(ctx, level, x, y, 8, seed);
+}
 function wheel(ctx, id, x, r, angle) {
   ctx.save();
   ctx.translate(x, -r + 2);
@@ -343,36 +492,73 @@ export function drawFlag(ctx, x, y, banner, t, facing = 1) {
   inked(ctx, '#e8c15a', 1.5);
 }
 
-function roofworks(ctx, castle, half, top, paint, t) {
-  const back = -castle.facing;
-  // Battlements
+const middleWall = (castle) => castle.cells.map((c) => c.wall).sort((a, b) => a - b)[Math.floor(castle.cells.length / 2)];
+
+/** A turret. Once the room under it is nearly gone, only its broken stump is left. */
+function tower(ctx, castle, x, top, height, width, paint) {
+  const half = (castle.cols * CELL_W) / 2;
+  const col = Math.max(0, Math.min(castle.cols - 1, Math.floor((x + half) / CELL_W)));
+  const under = castle.cells[(castle.rows - 1) * castle.cols + col];
+  if (under.hp <= 0) return;
+  const level = middleWall(castle);
+  const color = wallColor(level);
+  const { brace } = wallMaterial(level);
+  const broken = under.hp / under.max < 0.4;
+  const h = broken ? height * 0.6 : height;
+  const left = x - width / 2;
+  if (broken) {
+    poly(ctx, [[left, top], [left, top - h], [left + width * 0.3, top - h + 9], [left + width * 0.55, top - h - 5], [left + width * 0.75, top - h + 7], [left + width, top - h + 2], [left + width, top]]);
+    inked(ctx, shade(color, -0.08), 2.4);
+    return;
+  }
+  rr(ctx, left, top - h, width, h, 3);
+  inked(ctx, shade(color, -0.08), 2.4);
+  for (let y = top - h + 10; y < top - 4; y += 10) line(ctx, left + 2, y, left + width - 2, y, shade(color, -0.35), 1.2);
+  if (brace !== null) rect(ctx, left + 1, top - h + 2, width - 2, 5, MATERIAL_COLORS[brace]);
+  rr(ctx, x - 4, top - h + 9, 8, 12, 4);
+  inked(ctx, '#ffd97a', 1.6);
+  poly(ctx, [[left - 7, top - h + 2], [x, top - h - width * 1.05], [left + width + 7, top - h + 2]]);
+  inked(ctx, paint.roof, 2.6);
+  poly(ctx, [[x, top - h - width * 1.05], [left + width + 7, top - h + 2], [x + 2, top - h + 2]]);
+  inked(ctx, paint.roofDark, 0);
+  circle(ctx, x, top - h - width * 1.05 - 3, 3.4);
+  inked(ctx, paint.trim, 1.6);
+}
+
+/** Battlements follow the wall below: stakes on timber, merlons on stone and metal. */
+function battlements(ctx, castle, half, top) {
   for (let c = 0; c < castle.cols; c++) {
     const x = -half + c * CELL_W;
-    const under = castle.cells[(castle.rows - 1) * castle.cols + c];
-    if (under.hp <= 0) continue;
-    for (const dx of [3, 23, 43]) {
-      rr(ctx, x + dx, top - 11, 14, 13, 2);
-      inked(ctx, shade(MATERIAL_COLORS[castle.tier], 0.08), 2.2);
+    const cell = castle.cells[(castle.rows - 1) * castle.cols + c];
+    if (cell.hp <= 0) continue;
+    const { base, brace } = wallMaterial(cell.wall);
+    const color = shade(MATERIAL_COLORS[base], 0.08);
+    for (let k = 0; k < 3; k++) {
+      const dx = 3 + k * 20;
+      if (isBroken(cell, Math.min(PIECES - 1, Math.floor(((dx + 7) / CELL_W) * PIECES)), 0)) continue;
+      if (base === 0) {
+        for (const sx of [dx, dx + 7]) {
+          poly(ctx, [[x + sx, top + 1], [x + sx, top - 9], [x + sx + 3.5, top - 15], [x + sx + 7, top - 9], [x + sx + 7, top + 1]]);
+          inked(ctx, color, 2);
+        }
+      } else {
+        rr(ctx, x + dx, top - 12, 14, 14, base === 1 ? 3 : 1);
+        inked(ctx, color, 2.2);
+      }
+      if (brace !== null || base >= 2) rect(ctx, x + dx + 1, top - 11, 12, 3.5, MATERIAL_COLORS[brace ?? base]);
     }
   }
-  const tower = (x, height, width) => {
-    rr(ctx, x - width / 2, top - height, width, height, 3);
-    inked(ctx, shade(MATERIAL_COLORS[castle.tier], -0.08), 2.4);
-    rr(ctx, x - 4, top - height + 8, 8, 12, 4);
-    inked(ctx, '#3a2a3e', 1.5);
-    poly(ctx, [[x - width / 2 - 7, top - height + 2], [x, top - height - width * 1.05], [x + width / 2 + 7, top - height + 2]]);
-    inked(ctx, paint.roof, 2.6);
-    poly(ctx, [[x, top - height - width * 1.05], [x + width / 2 + 7, top - height + 2], [x + 2, top - height + 2]]);
-    inked(ctx, paint.roofDark, 0);
-    circle(ctx, x, top - height - width * 1.05 - 3, 3.4);
-    inked(ctx, paint.trim, 1.6);
-  };
+}
+
+function roofworks(ctx, castle, half, top, paint, t) {
+  const back = -castle.facing;
+  battlements(ctx, castle, half, top);
   // The keep grows grander with castle level.
   if (castle.level >= 5 || castle.perks.watchtower) {
-    tower(back * (half - 16), castle.perks.watchtower ? 56 : 30, 28);
+    tower(ctx, castle, back * (half - 16), top, castle.perks.watchtower ? 56 : 30, 28, paint);
   }
-  if (castle.level >= 10) tower(castle.facing * (half - 14), 24, 24);
-  if (castle.level >= 15) tower(0, 42, 34);
+  if (castle.level >= 10) tower(ctx, castle, castle.facing * (half - 14), top, 24, 24, paint);
+  if (castle.level >= 15) tower(ctx, castle, 0, top, 42, 34, paint);
   const flagX = castle.level >= 15 ? back * (half / 2) : back * (castle.level >= 5 ? 4 : half - 10);
   drawFlag(ctx, flagX, top - 11, castle.banner, t, castle.facing);
 
@@ -407,15 +593,112 @@ function roofworks(ctx, castle, half, top, paint, t) {
   }
 }
 
-function hpPip(ctx, x, y, hero) {
-  const w = 30;
-  rr(ctx, x - w / 2 - 1, y - 1, w + 2, 7, 3);
-  ctx.fillStyle = 'rgba(20,12,24,0.8)';
+function heroBar(ctx, x, y, hero, trail) {
+  const w = 34;
+  const left = x - w / 2;
+  rr(ctx, left - 1.5, y - 1.5, w + 3, 12, 6);
+  ctx.fillStyle = 'rgba(20,12,34,0.92)';
   ctx.fill();
   const k = hero.hp / hero.max;
-  rr(ctx, x - w / 2 + 0.5, y + 0.5, Math.max(1, (w - 1) * k), 4, 2);
-  ctx.fillStyle = k > 0.55 ? '#6fe05a' : k > 0.25 ? '#ffc43d' : '#ff5a4a';
+  const ghost = trail / hero.max;
+  rr(ctx, left, y, Math.max(2, w * ghost), 9, 4.5);
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
   ctx.fill();
+  if (hero.hp > 0) {
+    rr(ctx, left, y, Math.max(2, w * k), 9, 4.5);
+    ctx.fillStyle = k > 0.55 ? '#48c23c' : k > 0.25 ? '#e7a415' : '#e23c31';
+    ctx.fill();
+  }
+  ctx.font = '900 8.5px "Trebuchet MS", system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = INK;
+  ctx.strokeText(String(hero.hp), x, y + 5);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(String(hero.hp), x, y + 5);
+}
+
+function hero_(ctx, castle, x, y, hero, i, opts) {
+  const { t, selected, charge = 0, firing } = opts;
+  drawHero(ctx, hero.type, x + CELL_W / 2 - 3 * castle.facing, y + CELL_H - 5, {
+    facing: castle.facing,
+    t,
+    phase: i * 1.7,
+    selected: selected === i,
+    charge: selected === i ? charge : 0,
+    recoil: firing?.index === i ? firing.recoil : 0,
+    scale: 0.95,
+  });
+}
+
+function room(ctx, castle, cell, index, occupant, opts, paint) {
+  const { t, cutaway, selected } = opts;
+  const half = (castle.cols * CELL_W) / 2;
+  const x = -half + cell.c * CELL_W;
+  const y = -(BASE_H + (cell.r + 1) * CELL_H);
+  const seed = castle.side * 97 + index * 13;
+  const gone = cell.hp <= 0;
+  const torn = cell.broken !== 0;
+  const above = castle.cells[index + castle.cols];
+  if (gone) ruin(ctx, cell.wall, x, y, seed, !!above && above.hp > 0);
+  else if (torn || cutaway) {
+    interior(ctx, x, y, CELL_W, CELL_H, seed);
+    rubble(ctx, cell.wall, x, y, Math.min(7, Math.floor(brokenCount(cell) / 2)), seed);
+  }
+
+  if (occupant && (torn || cutaway)) {
+    const { hero, i } = occupant;
+    if (selected === i) {
+      const pulse = 0.6 + 0.4 * Math.sin(t * 6);
+      rect(ctx, x + 2, y + 2, CELL_W - 4, CELL_H - 4, `rgba(255,224,102,${0.35 * pulse})`);
+      ctx.strokeStyle = '#ffe066';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x + 2, y + 2, CELL_W - 4, CELL_H - 4);
+    }
+    hero_(ctx, castle, x, y, hero, i, opts);
+    if (hero.stun > 0) {
+      rr(ctx, x + 12, y + 6, CELL_W - 24, CELL_H - 10, 8);
+      inked(ctx, 'rgba(160,225,255,0.5)', 2, '#d8f4ff');
+    }
+    if (hero.burn > 0) flame(ctx, x + CELL_W / 2, y + CELL_H - 6, 18, t, index);
+  }
+
+  if (!gone) {
+    const at = lattice(x, y, seed);
+    ctx.save();
+    if (torn) {
+      standingPath(ctx, cell, at);
+      ctx.clip();
+    }
+    if (cutaway) ctx.globalAlpha = 0.16;
+    drawWall(ctx, cell.wall, x, y, CELL_W, CELL_H, seed, t, paint);
+    ctx.restore();
+    if (torn) brokenEdges(ctx, cell, at, cutaway ? 1.4 : 2.6);
+  }
+  if (!gone && (!torn || cutaway)) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    ctx.strokeRect(x, y, CELL_W, CELL_H);
+  }
+  // Your own walls are see-through, so each room shows how much it has left.
+  if (cutaway && !gone && cell.hp < cell.max) {
+    const k = cell.hp / cell.max;
+    rect(ctx, x + 7, y + 3, CELL_W - 14, 4, 'rgba(20,12,24,0.75)');
+    rect(ctx, x + 7, y + 3, (CELL_W - 14) * k, 4, k > 0.55 ? '#6fe05a' : k > 0.25 ? '#ffc43d' : '#ff5a4a');
+  }
+  if (cell.burn > 0) {
+    flame(ctx, x + 14, y + CELL_H - 2, 26, t, seed);
+    flame(ctx, x + CELL_W - 16, y + CELL_H * 0.6, 19, t, seed + 4);
+  }
+  if (cell.acid > 0) {
+    for (let i = 0; i < 4; i++) {
+      const len = 8 + noise(seed, i) * 16 + Math.sin(t * 3 + i) * 3;
+      rr(ctx, x + 8 + i * 14, y, 5, len, 2.5);
+      ctx.fillStyle = 'rgba(150,235,50,0.8)';
+      ctx.fill();
+    }
+  }
 }
 
 /**
@@ -424,7 +707,7 @@ function hpPip(ctx, x, y, hero) {
  */
 export function drawCastle(ctx, side, opts = {}) {
   const { castle, crew } = side;
-  const { t = 0, cutaway = false, selected = -1, facingOverride } = opts;
+  const { t = 0, cutaway = false, selected = -1, charge = 0, firing = null } = opts;
   const paint = PAINT_BY_ID[castle.paint] || PAINT_BY_ID.classic;
   const half = (castle.cols * CELL_W) / 2;
   const top = -(BASE_H + castle.rows * CELL_H);
@@ -439,70 +722,22 @@ export function drawCastle(ctx, side, opts = {}) {
     if (hero.alive) heroAt.set(hero.cell, { hero, i });
   });
 
+  const acting = { t, cutaway, selected, charge, firing };
   castle.cells.forEach((cell, index) => {
-    const x = -half + cell.c * CELL_W;
-    const y = -(BASE_H + (cell.r + 1) * CELL_H);
-    const seed = castle.side * 97 + index * 13;
-    const open = cell.hp <= 0;
-    const occupant = heroAt.get(index);
-    if (open || cutaway) interior(ctx, x, y, CELL_W, CELL_H, seed);
-    if ((open || cutaway) && occupant) {
-      const { hero, i } = occupant;
-      if (selected === i) {
-        const pulse = 0.6 + 0.4 * Math.sin(t * 6);
-        ctx.fillStyle = `rgba(255,224,102,${0.35 * pulse})`;
-        ctx.fillRect(x + 2, y + 2, CELL_W - 4, CELL_H - 4);
-        ctx.strokeStyle = '#ffe066';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(x + 2, y + 2, CELL_W - 4, CELL_H - 4);
-      }
-      drawHero(ctx, hero.type, x + CELL_W / 2 - 3 * castle.facing, y + CELL_H - 5, {
-        facing: facingOverride || castle.facing, t, phase: i * 1.7, selected: selected === i, scale: 0.95,
-      });
-      if (hero.stun > 0) {
-        rr(ctx, x + 12, y + 6, CELL_W - 24, CELL_H - 10, 8);
-        inked(ctx, 'rgba(160,225,255,0.5)', 2, '#d8f4ff');
-      }
-      if (hero.burn > 0) flame(ctx, x + CELL_W / 2, y + CELL_H - 6, 18, t, index);
-    }
-    if (!open) {
-      ctx.save();
-      if (cutaway) ctx.globalAlpha = 0.13;
-      material(ctx, castle.tier, x, y, CELL_W, CELL_H, seed);
-      if (castle.tier === 4) runes(ctx, x, y, CELL_W, CELL_H, seed, t);
-      shutter(ctx, x, y, CELL_W, paint);
-      ctx.restore();
-      cracks(ctx, x, y, CELL_W, CELL_H, cell.hp / cell.max, seed);
-      if (cutaway) {
-        // Keep the room's health readable through the see-through wall.
-        const k = cell.hp / cell.max;
-        ctx.fillStyle = 'rgba(20,12,24,0.55)';
-        ctx.fillRect(x + 8, y + CELL_H - 5, CELL_W - 16, 3);
-        ctx.fillStyle = k > 0.55 ? '#6fe05a' : k > 0.25 ? '#ffc43d' : '#ff5a4a';
-        ctx.fillRect(x + 8, y + CELL_H - 5, (CELL_W - 16) * k, 3);
-      }
-    } else {
-      jaggedRim(ctx, castle.tier, x, y, CELL_W, CELL_H, seed);
-    }
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.6;
-    ctx.strokeRect(x, y, CELL_W, CELL_H);
-    if (cell.burn > 0) {
-      flame(ctx, x + 14, y + CELL_H - 2, 26, t, seed);
-      flame(ctx, x + CELL_W - 16, y + CELL_H * 0.6, 19, t, seed + 4);
-    }
-    if (cell.acid > 0) {
-      ctx.fillStyle = 'rgba(150,235,50,0.8)';
-      for (let i = 0; i < 4; i++) {
-        const dx = x + 8 + i * 14;
-        const len = 8 + noise(seed, i) * 16 + Math.sin(t * 3 + i) * 3;
-        rr(ctx, dx, y, 5, len, 2.5);
-        ctx.fill();
-      }
-    }
+    room(ctx, castle, cell, index, heroAt.get(index), acting, paint);
   });
 
   roofworks(ctx, castle, half, top, paint, t);
+
+  // Whoever is firing leans out of the wall to do it, for all to see.
+  const shooter = firing && crew[firing.index];
+  if (shooter?.alive) {
+    const cell = castle.cells[shooter.cell];
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, firing.recoil * 3);
+    hero_(ctx, castle, -half + cell.c * CELL_W + castle.facing * 7, -(BASE_H + (cell.r + 1) * CELL_H), shooter, firing.index, acting);
+    ctx.restore();
+  }
 
   if (castle.perks.buckets) {
     for (const x of [-half - 10, half + 10]) {
@@ -563,17 +798,15 @@ export function drawHeroBars(ctx, side, opts) {
   const { cutaway, selected } = opts;
   crew.forEach((hero, i) => {
     if (!hero.alive) return;
-    if (!cutaway && castle.cells[hero.cell].hp > 0) return;
+    const trail = trailing(hero, hero.hp, hero.max); // watched even while hidden
+    if (!cutaway && cover(castle.cells[hero.cell]) >= 1) return;
     const p = heroPos(castle, hero);
-    const local = toLocal(castle, p.x, p.y);
-    if (!Number.isFinite(local.x)) return;
-    hpPip(ctx, p.x, p.y - 34, hero);
-    if (selected === i) {
+    // Your own unhurt heroes need no bar; an enemy seen through a gap always gets one.
+    if (!cutaway || trail < hero.max) heroBar(ctx, p.x, p.y - 38, hero, trail);
+    if (cutaway && selected === i) {
       const bounce = Math.sin(performance.now() / 160) * 3;
-      poly(ctx, [[p.x - 8, p.y - 58 + bounce], [p.x + 8, p.y - 58 + bounce], [p.x, p.y - 46 + bounce]]);
+      poly(ctx, [[p.x - 8, p.y - 62 + bounce], [p.x + 8, p.y - 62 + bounce], [p.x, p.y - 50 + bounce]]);
       inked(ctx, '#ffe066', 2);
     }
   });
 }
-
-export { rgba };

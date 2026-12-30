@@ -7,6 +7,7 @@ import {
 import { CHAR_HP, GRAVITY } from '../../core/config.js';
 import { priceOf, trainHero } from '../../core/progression.js';
 import { play } from '../../audio/sound.js';
+import { openRange } from '../practice.js';
 
 let chosen = 'cannoneer';
 
@@ -70,6 +71,7 @@ function detail(p, id) {
     h('div', { class: 'row centred' },
       h('span', { class: 'chip', style: `border-color:${rarity.color};padding-left:11px` }, h('span', { class: 'rarity', style: `color:${rarity.color}` }, rarity.name)),
       h('span', { class: 'chip', style: 'padding-left:11px' }, def.role),
+      h('span', { class: 'chip', style: 'padding-left:11px' }, s.count > 1 ? `${s.count} shots` : '1 shot'),
       hero.unlocked ? h('span', { class: 'chip', style: 'padding-left:11px' }, `Level ${level}`) : null),
     h('p', { class: 'hint center', style: 'margin:0' }, def.desc),
     statline('Health', hp(level), hp(more), 260),
@@ -79,6 +81,8 @@ function detail(p, id) {
     s.heal ? statline('Healing', Math.round(s.heal * heroPower(level)), Math.round(s.heal * heroPower(more)), 160) : null,
     statline('Aim line', Math.round(s.preview * 100), undefined, 70, s.preview > 0.45 ? 'Long' : s.preview > 0.3 ? 'Medium' : 'Short'),
     flight(s),
+    // Even a creature you have not recruited yet can be tried out first.
+    h('button', { class: 'btn', onclick: () => openRange(id) }, icon('swords', 22), 'Test character'),
     !hero.unlocked ? [
       bar(cards / rarity.unlockCards, `${cards} / ${rarity.unlockCards} cards to recruit`),
       h('p', { class: 'hint center' }, 'Cards come from chests, battles, quests and the season pass.'),
@@ -103,8 +107,8 @@ register('barracks', (root) => {
         const need = !hero.unlocked ? rarity.unlockCards : hero.level < MAX_HERO_LEVEL ? CARDS_PER_LEVEL[hero.level - 1] : 0;
         const ready = hero.unlocked && need && cards >= need && p.wallet.coins >= priceOf.hero(p, def.id).coins;
         return h('button', {
-          class: `hero-card${chosen === def.id ? ' on' : ''}${hero.unlocked ? '' : ' locked'}`,
-          style: `border-color:${rarity.color}`,
+          class: `hero-card ${def.rarity}${chosen === def.id ? ' on' : ''}${hero.unlocked ? '' : ' locked'}`,
+          style: `--tone:${rarity.color}`,
           onclick: () => {
             chosen = def.id;
             play('click');
@@ -114,6 +118,7 @@ register('barracks', (root) => {
         heroPortrait(def.id, 104, !hero.unlocked),
         hero.unlocked ? h('span', { class: 'lvl' }, String(hero.level)) : h('span', { class: 'lvl' }, icon('lock', 17)),
         ready ? h('i', { class: 'up' }, 'UPGRADE') : null,
+        h('em', { class: 'rank-tag' }, rarity.name),
         h('b', null, def.name),
         h('small', null, def.title),
         need ? bar(cards / need, `${cards}/${need}`, cards >= need ? 'ready' : '') : bar(1, 'MAX'));

@@ -2,20 +2,25 @@
 import { WORLD_W, GROUND_BASE } from '../core/config.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { circle, poly, shade, rgba, noise, star } from './draw.js';
+import { drawSkyLife, drawLayerLife } from './life.js';
 
 const LAYER_H = 900;
 const MARGIN = 2000;
+
+/** Height of a range of hills at `x`, before the small jitter along its crest. */
+function crest(x, baseY, amp, seed) {
+  const a = noise(Math.floor(x / 260), seed);
+  const b = noise(Math.floor(x / 260) + 1, seed);
+  const t = (((x % 260) + 260) % 260) / 260;
+  return baseY - (a + (b - a) * t * t * (3 - 2 * t)) * amp;
+}
 
 function ridge(ctx, width, baseY, amp, seed, color, sharp) {
   ctx.beginPath();
   ctx.moveTo(0, LAYER_H);
   const step = sharp ? 70 : 30;
   for (let x = 0; x <= width + step; x += step) {
-    const a = noise(Math.floor(x / 260), seed);
-    const b = noise(Math.floor(x / 260) + 1, seed);
-    const t = (x % 260) / 260;
-    let y = baseY - (a + (b - a) * t * t * (3 - 2 * t)) * amp;
-    y -= (noise(x / step, seed + 3) - 0.5) * (sharp ? amp * 0.35 : 14);
+    const y = crest(x, baseY, amp, seed) - (noise(x / step, seed + 3) - 0.5) * (sharp ? amp * 0.35 : 14);
     ctx.lineTo(x, y);
   }
   ctx.lineTo(width, LAYER_H);
@@ -169,6 +174,7 @@ export function createBackground(biomeId, seed) {
   ];
   specs.forEach((spec, i) => {
     const width = WORLD_W * spec.f + MARGIN * 2;
+    const hills = seed * 0.001 + i * 11;
     const canvas = makeLayer(width, (ctx) => {
       if (biomeId === 'skyreach' && i > 0) {
         // Floating islands instead of hills.
@@ -194,7 +200,7 @@ export function createBackground(biomeId, seed) {
         }
         return;
       }
-      ridge(ctx, width, spec.base, spec.amp, seed * 0.001 + i * 11, spec.color, spec.sharp);
+      ridge(ctx, width, spec.base, spec.amp, hills, spec.color, spec.sharp);
       if (biomeId === 'frost' && i < 2) {
         ctx.globalCompositeOperation = 'source-atop';
         const g = ctx.createLinearGradient(0, spec.base - spec.amp, 0, spec.base - spec.amp * 0.4);
@@ -210,7 +216,7 @@ export function createBackground(biomeId, seed) {
         DECOR[biome.decor](ctx, x, y + 30, 0.7 + noise(n, seed + 4) * 0.7, shade(spec.color, -0.12), noise(n, seed + 8));
       }
     });
-    layers.push({ canvas, f: spec.f });
+    layers.push({ canvas, f: spec.f, ground: (x) => crest(x, spec.base, spec.amp, hills) });
   });
 
   const clouds = Array.from({ length: 12 }, (_, i) => ({
@@ -306,13 +312,15 @@ function fireworks(ctx, bg, W, H, dt) {
 
 export const isNewYear = (d = new Date()) => (d.getMonth() === 11 && d.getDate() === 31) || (d.getMonth() === 0 && d.getDate() === 1);
 
-export function drawBackground(ctx, bg, camera, W, H, t, dt) {
+export function drawBackground(ctx, bg, camera, W, H, t, dt, wind = 0) {
   sky(ctx, bg, W, H, t);
+  drawSkyLife(ctx, bg.biome.id, W, H, t);
   if (isNewYear()) fireworks(ctx, bg, W, H, dt);
 
   if (bg.biome.id !== 'depths') {
     for (const c of bg.clouds) {
-      const x = ((c.x + t * c.v - camera.x * 0.06) % 2600 + 2600) % 2600 * (W / 2200) - 140;
+      c.x += (c.v + wind * 0.3) * dt; // clouds show which way the wind blows
+      const x = ((c.x - camera.x * 0.06) % 2600 + 2600) % 2600 * (W / 2200) - 140;
       ctx.fillStyle = bg.biome.id === 'ember' ? 'rgba(60,30,35,0.55)' : 'rgba(255,255,255,0.5)';
       // One path, one fill, so the puffs do not darken where they overlap.
       ctx.beginPath();
@@ -324,19 +332,32 @@ export function drawBackground(ctx, bg, camera, W, H, t, dt) {
     }
   }
 
-  for (const { canvas, f } of bg.layers) {
+  bg.layers.forEach(({ canvas, f, ground }, i) => {
     const s = 1 + (camera.zoom - 1) * f;
     // Line the layer's horizon up with the ground, then let it lag behind the camera.
     const horizon = H / 2 + (GROUND_BASE - camera.y) * camera.zoom * (0.35 + f * 0.6);
     const x = W / 2 - (camera.x * f + MARGIN) * s;
     const y = horizon - 720 * s;
     ctx.drawImage(canvas, x, y, canvas.width * s, LAYER_H * s);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(s, s);
+    drawLayerLife(ctx, bg.biome.id, i, { centre: MARGIN + (WORLD_W / 2) * f, ground, t, wind });
+    ctx.restore();
+    // A little haze between the ranges, so that the far ones sit further back.
+    if (i < 2) {
+      const haze = ctx.createLinearGradient(0, horizon - 260 * s, 0, horizon);
+      haze.addColorStop(0, rgba(bg.biome.sky[2], 0));
+      haze.addColorStop(1, rgba(bg.biome.sky[2], 0.22));
+      ctx.fillStyle = haze;
+      ctx.fillRect(0, horizon - 260 * s, W, 260 * s);
+    }
     const below = y + LAYER_H * s;
     if (below < H && bg.biome.id !== 'skyreach') {
       ctx.fillStyle = shade(f > 0.3 ? bg.biome.mid : bg.biome.far, -0.35);
       ctx.fillRect(0, below - 1, W, H - below + 1);
     }
-  }
+  });
 }
 
 export function drawAmbient(ctx, bg, camera, W, H, t, wind) {

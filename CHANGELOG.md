@@ -1,5 +1,32 @@
 # Release notes
 
+## 1.2.0
+
+Walls
+- Fortify your keep one room at a time: timber, timber & stone, stone, stone & iron, iron, and on up to adamant. Each step looks different and is tougher.
+- Rooms lose pieces as they take damage, so what you see matches the health bar. A gap can show the hero hiding behind it, and you can shoot them straight through it.
+- A blast now hits the room it lands on at full force and the rooms around it less, so small keeps last longer.
+- Your save carries over: each room starts at a wall as tough as the one you had.
+
+Power-ups
+- The rings now move, so time your shot. A ring is gone once a shot has been through it.
+- Sigils appear on the ground. Drive onto one to raise its ring in front of your keep. When one side is offered a sigil, the other is offered one on the next turn.
+
+Heroes
+- Thirteen comic creatures, from a pixie to a caped marksman with eye beams, each with a rarity colour and something to say. Several now fire two, three or five shots.
+- Test character: try any hero on a practice range before you use them.
+- Mortimer's mortar now dents the ground, unless you drop it just ahead of your own wheels to raise a rampart.
+
+Battles
+- Online turns have a 25 second clock.
+- Local PvP (was Same Mac) goes straight to the next shot, with no Ready screen.
+- The camera pulls back when the keeps are far apart, so you always have room to draw a full-power shot.
+- The worlds move: windmills, a volcano, a sky whale, lantern jellies and more.
+
+Fixed
+- The title ribbon, the world picker outline and the rank bar text now fit.
+- Online play needs this version on both Macs.
+
 ## 1.1.0
 
 Fixed

@@ -5,10 +5,12 @@ import {
 } from './config.js';
 import { toLocal, toWorld, heroPos, castleWidth, castleHeight } from './castle.js';
 import {
-  explode, damageCell, damageHero, eachInBlast, popBalloons, settleCastle,
+  explode, damageCell, damageHero, eachInBlast, popBalloons, settleCastle, mendCell,
 } from './damage.js';
 import { heightAt, mound, pit, carve } from './terrain.js';
 import { FIELD_R } from './data/fields.js';
+import { ringAt } from './rings.js';
+import { cover, isBroken, pieceAt } from './walls.js';
 import { chance, range } from './rng.js';
 
 export function makeProjectile(state, side, spec, x, y, angle, speed) {
@@ -136,7 +138,8 @@ function statusInBlast(state, p, x, y, radius, events) {
       if (cell.hp <= 0) return;
       if (p.burn > 0) cell.burn = Math.max(cell.burn, p.burn);
       if (p.corrode > 0) cell.acid = Math.max(cell.acid, p.corrode);
-    }, (side, i, d, exposed) => {
+    }, (side, i, d, shelter) => {
+      const exposed = shelter < 0.5;
       if (!exposed && d > 10) return;
       const hero = state.sides[side].crew[i];
       if (p.burn > 0 && exposed) hero.burn = Math.max(hero.burn, p.burn - 1);
@@ -181,6 +184,8 @@ function shoveCastle(state, side, push, source, events) {
   }
 }
 
+const RAMPART_REACH = 280;
+
 const nearCastle = (castle, x, y, margin) => {
   const local = toLocal(castle, x, y);
   return Math.abs(local.x) <= castleWidth(castle) / 2 + margin
@@ -209,12 +214,14 @@ function impact(state, p, hit, events) {
       return;
     }
     case 'mortar': {
+      // How far in front of its own wheels the glob came down.
+      const ahead = own ? (x - own.x) * own.facing - castleWidth(own) / 2 : -1;
       if (own && nearCastle(own, x, y, 95)) {
         repairCastle(state, p.side, x, y, p.repair, events);
-      } else if (hit.type === 'terrain') {
+      } else if (hit.type === 'terrain' && ahead > 0 && ahead < RAMPART_REACH) {
         mound(state.h, x, 70, p.mound);
         events.push({ type: 'mound', x, y });
-        explode(state, x, y - p.mound, { ...blastOf(p), crater: 0 }, events);
+        events.push({ type: 'text', x, y: y - p.mound - 20, text: 'Rampart!', color: '#e8d3a0' });
       } else {
         explode(state, x, y, blastOf(p), events);
       }
@@ -267,11 +274,9 @@ export function repairCastle(state, side, x, y, amount, events) {
   eachInBlast(state, x, y, 110, (s, i) => {
     if (s !== side) return;
     const cell = castle.cells[i];
-    const before = cell.hp;
-    cell.hp = Math.min(cell.max, cell.hp + Math.round(amount));
+    total += mendCell(cell, amount);
     cell.burn = 0;
     cell.acid = 0;
-    total += cell.hp - before;
   });
   events.push({ type: 'repair', x, y, side, amount: total });
   return total;
@@ -315,8 +320,7 @@ export function lightningStrike(state, strike, events) {
     }
     crew.forEach((hero, i) => {
       if (!hero.alive || hero.cell % castle.cols !== col) return;
-      const exposed = castle.cells[hero.cell].hp <= 0;
-      damageHero(state, side, i, strike.charDmg * (exposed ? 1 : 0.35), source, events);
+      damageHero(state, side, i, strike.charDmg * (1 - 0.65 * cover(castle.cells[hero.cell])), source, events);
     });
   }
   if (!struck) carve(state.h, x, heightAt(state.h, x), 22);
@@ -339,6 +343,13 @@ function bounceOff(p, nx, ny, keep) {
   p.vx = (p.vx - 2 * dot * ux) * keep;
   p.vy = (p.vy - 2 * dot * uy) * keep;
   return true;
+}
+
+/** Is there still a piece of wall at this spot of a room? Gaps let shots through. */
+export function solidAt(castle, cell, local) {
+  if (cell.hp <= 0) return false;
+  const { i, j } = pieceAt(local.x + castleWidth(castle) / 2 - cell.c * CELL_W, local.y + BASE_H + (cell.r + 1) * CELL_H);
+  return !isBroken(cell, i, j);
 }
 
 function hitCastles(state, p, events) {
@@ -383,13 +394,13 @@ function hitCastles(state, p, events) {
     const cell = castle.cells[index];
     const heroIndex = crew.findIndex((h) => h.alive && h.cell === index);
 
-    if (cell.hp > 0) {
+    if (solidAt(castle, cell, local)) {
       const key = `${side}:${index}`;
       if (p.skip.includes(key)) continue;
       if (p.pierce > 0) {
         p.pierce--;
         p.skip.push(key);
-        damageCell(state, side, index, p.dmg, p.side, events);
+        damageCell(state, side, index, p.dmg, p.side, events, p);
         if (heroIndex >= 0) {
           p.skip.push(crew[heroIndex].id);
           damageHero(state, side, heroIndex, p.charDmg * 0.45, p.side, events);
@@ -440,11 +451,14 @@ export function stepProjectile(state, p, events) {
     return;
   }
 
-  for (const ring of state.fields) {
-    if (p.rings.includes(ring.id)) continue;
-    if (Math.hypot(p.x - ring.x, p.y - ring.y) <= FIELD_R + 3 * p.size) {
+  // Only players' shots use rings, and a ring raised by a sigil only serves its own side.
+  for (const ring of p.side === 0 || p.side === 1 ? state.fields : []) {
+    if (p.rings.includes(ring.id) || (ring.side !== undefined && ring.side !== p.side)) continue;
+    const at = ringAt(state, ring, state.ringT + state.resolveTime);
+    if (Math.hypot(p.x - at.x, p.y - at.y) <= FIELD_R + 3 * p.size) {
       p.rings.push(ring.id);
-      applyRing(state, p, ring, events);
+      ring.spent = true; // the rest of this volley may still use it; then it is gone
+      applyRing(state, p, { type: ring.type, ...at }, events);
     }
   }
 

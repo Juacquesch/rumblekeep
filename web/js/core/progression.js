@@ -1,14 +1,15 @@
 // Buying upgrades and booking the results of a battle.
 import {
-  castleCost, fortCost, perkCost, wheelUpgradeCost, staffCost, heroCost, discounted,
+  castleCost, wallCost, perkCost, wheelUpgradeCost, staffCost, heroCost, discounted,
   winReward, RESULT_SHARE, xpToNext, MAX_PLAYER_LEVEL, rankFor, rankReward, CURRENCIES,
 } from './economy.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
 import { WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
 import { PERK_BY_ID, STAFF, STAFF_DISCOUNT, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
 import {
-  MAX_CASTLE_LEVEL, MAX_FORT_LEVEL, castleSize, perkSlots, sanitizeLoadout,
+  MAX_CASTLE_LEVEL, castleSize, builtSlots, perkSlots, sanitizeLoadout,
 } from './castle.js';
+import { MAX_WALL } from './walls.js';
 import { canAfford, spend, grant, mergeBundles } from './wallet.js';
 import { rollChestDrop, rollCards } from './chests.js';
 import { progressQuests, ensureQuests } from './quests.js';
@@ -22,7 +23,7 @@ export const staffDiscount = (p, id) => (p.staff[id] || 0) * STAFF_DISCOUNT[id];
 
 export const priceOf = {
   castle: (p) => discounted(castleCost(p.castle.level), staffDiscount(p, 'builder')),
-  fort: (p) => discounted(fortCost(p.castle.fort), staffDiscount(p, 'builder')),
+  wall: (p, slot) => discounted(wallCost(p.castle.walls[slot]), staffDiscount(p, 'builder')),
   perk: (p, id) => discounted(perkCost(PERK_BY_ID[id], (p.perks[id] || 0) + 1), staffDiscount(p, 'quartermaster')),
   wheelBuy: (p, id) => discounted(WHEEL_BY_ID[id].cost || {}, staffDiscount(p, 'wheelwright')),
   wheelUp: (p, id) => discounted(wheelUpgradeCost(p.wheels.owned[id] || 1), staffDiscount(p, 'wheelwright')),
@@ -57,16 +58,24 @@ export function upgradeCastle(p) {
   if (p.castle.level >= MAX_CASTLE_LEVEL) return fail('Your castle is already at its grandest.');
   if (!spend(p, priceOf.castle(p))) return fail('Not enough resources.');
   const before = castleSize(p.castle.level).crew;
+  const old = builtSlots(p.castle.level);
   p.castle.level++;
+  // New rooms are built as well as your weakest one, so enlarging never adds a soft spot.
+  const weakest = Math.min(...old.map((slot) => p.castle.walls[slot]));
+  for (const slot of builtSlots(p.castle.level)) {
+    if (!old.includes(slot)) p.castle.walls[slot] = Math.max(p.castle.walls[slot], weakest);
+  }
   if (castleSize(p.castle.level).crew > before) fillCrew(p);
   bought(p);
   return ok();
 }
 
-export function upgradeFort(p) {
-  if (p.castle.fort >= MAX_FORT_LEVEL) return fail('Your walls cannot get any tougher.');
-  if (!spend(p, priceOf.fort(p))) return fail('Not enough resources.');
-  p.castle.fort++;
+/** Fortifies one room. `slot` is a place in the war room grid. */
+export function upgradeWall(p, slot) {
+  if (!builtSlots(p.castle.level).includes(slot)) return fail('There is no room there yet.');
+  if (p.castle.walls[slot] >= MAX_WALL) return fail('That wall cannot get any tougher.');
+  if (!spend(p, priceOf.wall(p, slot))) return fail('Not enough resources.');
+  p.castle.walls[slot]++;
   bought(p);
   return ok();
 }

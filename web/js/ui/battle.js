@@ -6,26 +6,27 @@ import { showResults, showLocalResults } from './results.js';
 import { leaveRoom } from './screens/online.js';
 import { DT, MAX_ROUNDS, FURY_MAX, SUDDEN_DEATH_ROUND, clamp } from '../core/config.js';
 import {
-  createBattle, step, fire, skip, drive, forfeit, previewPath, OMENS,
+  createBattle, step, fire, skip, drive, forfeit, OMENS,
 } from '../core/battle.js';
+import { syncSigils } from '../core/rings.js';
 import { planShot, planDrive, aiLoadout, aiSkill, aiNextSeed } from '../core/ai.js';
-import { castleHealth, heroPos } from '../core/castle.js';
-import { HERO_BY_ID } from '../core/data/heroes.js';
+import { castleHealth } from '../core/castle.js';
+import { MIN_POWER, aimPixels, heroScreen as heroOnScreen, pull, handleAt, aimOverlay } from './slingshot.js';
+import { HERO_BY_ID, RARITIES } from '../core/data/heroes.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { BANNER_BY_ID } from '../core/data/cosmetics.js';
 import { loadoutOf } from '../core/profile.js';
 import { recordMatch } from '../core/progression.js';
-import { createScene, drawScene, overview, focus, screenToWorld, worldToScreen, zoomLimits } from '../render/scene.js';
+import { createScene, drawScene, overview, focus, screenToWorld, zoomLimits } from '../render/scene.js';
 import { drawEmblem } from '../render/castleart.js';
 import { handleEvent, trail, floatText } from '../render/effects.js';
 import { play, playEvent, startMusic } from '../audio/sound.js';
 import { packState, applyState } from '../net/snapshot.js';
 
-const AIM_PIXELS = 190; // drag length for full power
-const MIN_POWER = 0.15; // a shorter pull is a change of mind, not a shot
 const DRIVE_SPEED = 130;
-const ONLINE_TURN_SECONDS = 75;
+const ONLINE_TURN_SECONDS = 25;
 const FUEL_RING = 2 * Math.PI * 29;
+const CLOCK_RING = 2 * Math.PI * 23;
 
 /** A summary of the player, used to size the computer opponent. */
 export function playerSummary(p) {
@@ -34,7 +35,7 @@ export function playerSummary(p) {
     level: p.level,
     rankPoints: p.rankPoints,
     castleLevel: p.castle.level,
-    fort: p.castle.fort,
+    walls: loadoutOf(p).walls,
     heroLevel: crew.reduce((a, b) => a + b, 0) / Math.max(1, crew.length),
     perkLevels: p.equipped.reduce((a, id) => a + p.perks[id], 0),
     owned: Object.keys(p.heroes).filter((id) => p.heroes[id].unlocked),
@@ -156,14 +157,15 @@ register('battle', (root, params) => {
     ai: null,
     turnDelay: 0,
     hitStop: 0,
-    handover: false,
     paused: false,
     finished: false,
     acc: 0,
     trailClock: 0,
-    turnClock: 0,
+    turnEnds: 0, // wall clock, so a slow or hidden window cannot stretch a turn
+    shownSecond: -1,
     netQueue: [],
     netSentX: null,
+    sigils: [], // sigils to announce once the view has settled
     lostModal: null,
     lostSnooze: 0,
     frame: 0,
@@ -176,14 +178,17 @@ register('battle', (root, params) => {
 
   const controlsSide = (side) => mode === 'local' || side === mySide;
   const myTurn = () => state.phase === 'aim' && controlsSide(state.active)
-    && c.turnDelay <= 0 && !c.handover && !c.finished && !c.paused;
-  const cutawaySide = () => (controlsSide(state.active) && !c.handover && state.phase !== 'over' && c.turnDelay <= 0
+    && c.turnDelay <= 0 && !c.finished && !c.paused;
+  const cutawaySide = () => (controlsSide(state.active) && state.phase !== 'over' && c.turnDelay <= 0
     ? state.active : null);
   const hero = () => state.sides[state.active].crew[c.selected[state.active]];
   const viewport = () => ({ W: canvas.clientWidth, H: canvas.clientHeight });
+  /** How far you drag for full strength: a little shorter in a narrow window. */
+  /** Frames both keeps, leaving room behind whoever is about to pull. */
   const showAll = () => {
     const { W, H } = viewport();
-    overview(scene, state, W, H);
+    const shooter = state.phase !== 'over' && controlsSide(state.active) ? state.active : null;
+    overview(scene, state, W, H, shooter, aimPixels(W) + 30);
     c.userCamera = false;
   };
 
@@ -194,7 +199,11 @@ register('battle', (root, params) => {
   const gauge = h('i', null);
   const windText = h('span', null);
   const chips = h('div', { class: 'omens' });
-  const clock = h('div', { class: 'clock' });
+  const clockFace = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  clockFace.setAttribute('viewBox', '0 0 56 56');
+  clockFace.innerHTML = `<circle class="face" cx="28" cy="28" r="27"/><circle class="track-c" cx="28" cy="28" r="23"/><circle class="left" cx="28" cy="28" r="23" stroke-dasharray="${CLOCK_RING}"/>`;
+  const clockText = h('b', null);
+  const clock = h('div', { class: 'turn-clock', title: 'Time left for this turn', style: 'display:none' }, clockFace, clockText);
   const medallion = h('div', { class: 'medallion' },
     h('div', { class: 'round-box' }, h('small', null, 'ROUND'), roundNumber),
     h('div', { class: 'wind', title: 'Wind pushes your shots' }, h('div', { class: 'gauge' }, gauge), windText),
@@ -232,12 +241,10 @@ register('battle', (root, params) => {
 
   const banner = h('div', { class: 'banner' });
   const coach = h('div', { class: 'coach' });
-  const curtain = h('div', { class: 'curtain', style: 'display:none' });
   const hud = h('div', { class: 'hud' },
     h('div', { class: 'hud-top' }, fighters[0].el, medallion, fighters[1].el),
     banner, coach,
-    h('div', { class: 'hud-bottom' }, drivePad, hand, actions),
-    curtain);
+    h('div', { class: 'hud-bottom' }, drivePad, hand, actions));
   root.append(hud);
 
   function selectUsable(side) {
@@ -261,43 +268,39 @@ register('battle', (root, params) => {
   }
 
   function beginTurn(side) {
+    for (const ev of c.sigils.splice(0)) {
+      handleEvent(scene.fx, ev, state);
+      playEvent(ev);
+    }
     c.aim = null;
     c.pointer = null;
     c.keyAim = null;
     c.fury = false;
     c.driving = 0;
     c.ai = null;
-    c.turnClock = ONLINE_TURN_SECONDS;
+    c.turnEnds = performance.now() + ONLINE_TURN_SECONDS * 1000;
+    c.shownSecond = -1;
     selectUsable(side);
     showAll();
     const name = state.sides[side].name;
+    const sub = `Round ${state.round} of ${MAX_ROUNDS}`;
     if (mode === 'local') {
-      c.handover = true;
-      clear(curtain);
-      curtain.append(h('div', { class: 'panel center' },
-        h('h2', null, `${name}, you're up`),
-        h('p', null, 'Only your own walls turn see-through, so no peeking by the other player.'),
-        h('button', {
-          class: 'btn big gold',
-          style: 'margin-top:14px',
-          onclick: () => {
-            c.handover = false;
-            curtain.style.display = 'none';
-            play('turn');
-            c.hudKey = '';
-          },
-        }, "I'm ready")));
-      curtain.style.display = '';
+      play('turn');
+      showBanner(`${name}'s turn`, sub, side ? 'theirs' : 'mine', 1100);
     } else if (side === mySide) {
       play('turn');
-      showBanner('Your turn', `Round ${state.round} of ${MAX_ROUNDS}`, 'mine', 1300);
+      showBanner('Your turn', sub, 'mine', 1300);
     } else {
-      showBanner(`${name}'s turn`, `Round ${state.round} of ${MAX_ROUNDS}`, 'theirs', 1100);
+      showBanner(`${name}'s turn`, sub, 'theirs', 1100);
     }
   }
 
   function process(events) {
     for (const ev of events) {
+      if (ev.type === 'sigil') {
+        c.sigils.push(ev);
+        continue;
+      }
       handleEvent(scene.fx, ev, state);
       playEvent(ev);
       if (ev.type === 'turn') {
@@ -369,7 +372,7 @@ register('battle', (root, params) => {
   function shoot(angle, power) {
     if (!myTurn()) return;
     const side = state.active;
-    const move = { crew: c.selected[side], angle, power, fury: c.fury };
+    const move = { crew: c.selected[side], angle, power, fury: c.fury, t: state.ringT };
     const pre = net ? packState(state) : null;
     const events = [];
     const res = fire(state, move, events);
@@ -396,8 +399,35 @@ register('battle', (root, params) => {
     process(events);
   }
 
+  /** The circle ran out: a shot already drawn back flies, otherwise the turn is passed. */
+  function timeUp() {
+    const held = c.pointer?.mode === 'aim' && c.aim?.power >= MIN_POWER ? c.aim : null;
+    c.pointer = null;
+    c.driving = 0;
+    c.aim = null;
+    showBanner("Time's up!", '', 'theirs', 900);
+    if (held) shoot(held.angle, held.power);
+    else skipTurn();
+  }
+
+  function updateClock() {
+    const timed = mode === 'online' && state.phase === 'aim' && !c.finished && c.turnDelay <= 0;
+    clock.style.display = timed ? '' : 'none';
+    if (!timed) return;
+    const left = Math.max(0, (c.turnEnds - performance.now()) / 1000);
+    clockFace.lastChild.style.strokeDashoffset = String(CLOCK_RING * (1 - left / ONLINE_TURN_SECONDS));
+    clock.classList.toggle('soon', left <= 12);
+    clock.classList.toggle('low', left <= 6);
+    const second = Math.ceil(left);
+    if (second === c.shownSecond) return;
+    c.shownSecond = second;
+    clockText.textContent = String(second);
+    if (second > 0 && second <= 5 && myTurn()) play('tick');
+  }
+
   function driveStep(distance) {
     const res = drive(state, distance);
+    process(res.events || []);
     if (Math.abs(res.moved) > 0) {
       play('drive');
       const castle = state.sides[state.active].castle;
@@ -483,6 +513,7 @@ register('battle', (root, params) => {
     } else if (msg.t === 'drive' && state.phase === 'aim' && state.active !== mySide) {
       const castle = state.sides[state.active].castle;
       for (const k of ['x', 'y', 'tilt', 'travel']) if (Number.isFinite(msg[k])) castle[k] = msg[k];
+      process(syncSigils(state));
       play('drive');
     } else if (msg.t === 'sync') {
       c.netQueue.push(msg);
@@ -504,7 +535,8 @@ register('battle', (root, params) => {
       const msg = c.netQueue.shift();
       if (msg.t === 'sync') {
         // A correction from the shooter, in case the two machines drifted apart.
-        if (msg.round === state.round && state.active === mySide && c.aim === null) applyState(state, msg.state);
+        const { ringT } = state; // keep our own rings gliding; the shot carries its own clock
+        if (msg.round === state.round && state.active === mySide && c.aim === null && applyState(state, msg.state)) state.ringT = ringT;
       } else {
         peerAction(msg);
       }
@@ -547,11 +579,12 @@ register('battle', (root, params) => {
     } else if (ai.stage === 'drive') {
       const d = Math.sign(ai.left) * Math.min(Math.abs(ai.left), DRIVE_SPEED * dt);
       const res = d ? drive(state, d) : { moved: 0 };
+      process(res.events || []);
       ai.left -= res.moved;
       if (res.moved) play('drive');
       if (!res.moved || Math.abs(ai.left) < 1) {
         ai.stage = 'plan';
-        ai.run = planShot(state, { skill, rng: app.rng });
+        ai.run = planShot(state, { skill, rng: app.rng, t: state.ringT + 1.8 });
       }
     } else if (ai.stage === 'plan') {
       const start = performance.now();
@@ -561,10 +594,15 @@ register('battle', (root, params) => {
         ai.action = r.value;
         ai.stage = 'aim';
         ai.t = 0.55;
+        // Weaker opponents mistime the rings.
+        if (ai.action) {
+          c.selected[state.active] = ai.action.crew;
+          ai.fireAt = ai.action.t + (Math.random() - 0.5) * 1.6 * (1 - skill);
+        }
       }
-    } else if (ai.stage === 'aim' && ai.t <= 0) {
+    } else if (ai.stage === 'aim' && ai.t <= 0 && !(state.ringT < ai.fireAt)) {
       const events = [];
-      if (ai.action && fire(state, ai.action, events).ok) c.selected[state.active] = ai.action.crew;
+      if (ai.action && fire(state, { ...ai.action, t: state.ringT }, events).ok) c.selected[state.active] = ai.action.crew;
       else skip(state, events);
       c.ai = null;
       process(events);
@@ -582,9 +620,7 @@ register('battle', (root, params) => {
 
   const heroScreen = (side, i) => {
     const { W, H } = viewport();
-    const s = state.sides[side];
-    const p = heroPos(s.castle, s.crew[i]);
-    return worldToScreen(scene.camera, W, H, p.x, p.y - 4);
+    return heroOnScreen(scene, state, side, i, W, H);
   };
 
   /** The hero under the pointer, or -1. */
@@ -652,17 +688,9 @@ register('battle', (root, params) => {
     }
     if (c.pointer.mode === 'aim') {
       if (!myTurn()) return;
-      const dx = c.pointer.x - at.x;
-      const dy = c.pointer.y - at.y;
-      const length = Math.hypot(dx, dy);
-      if (length < 6) {
-        c.aim = null;
-        return;
-      }
-      const power = clamp(length / AIM_PIXELS, 0, 1);
-      c.aim = { angle: Math.atan2(dy, dx), power };
-      if (Math.abs(power - c.creakAt) > 0.11) {
-        c.creakAt = power;
+      c.aim = pull(c.pointer, at, viewport().W);
+      if (c.aim && Math.abs(c.aim.power - c.creakAt) > 0.11) {
+        c.creakAt = c.aim.power;
         play('creak');
       }
     } else {
@@ -826,7 +854,7 @@ register('battle', (root, params) => {
       const on = c.selected[side] === i && live;
       return h('button', {
         class: `crew-card${on ? ' on' : ''}${m.alive ? '' : ' dead'}${m.stun > 0 ? ' frozen' : ''}`,
-        style: `border-color:${on ? '#fff' : 'var(--edge)'}`,
+        style: `--tone:${RARITIES[def.rarity].color}`,
         disabled: !live || !m.alive,
         'aria-label': `${def.name} the ${def.title}`,
         onclick: () => chooseHero(i),
@@ -852,15 +880,12 @@ register('battle', (root, params) => {
     const omen = state.omen && state.round < state.omen.until ? OMENS[state.omen.id] : null;
     if (omen) chips.append(h('div', { class: 'omen-chip', title: omen.desc }, omen.name));
     if (state.round >= SUDDEN_DEATH_ROUND) chips.append(h('div', { class: 'omen-chip hot' }, 'Sudden death'));
-    const timed = mode === 'online' && state.phase === 'aim' && !c.finished;
-    clock.textContent = timed ? `${Math.max(0, Math.ceil(c.turnClock))}s` : '';
-    clock.classList.toggle('low', timed && c.turnClock <= 10);
   }
 
   const TIPS = [
     'Press near your hero, drag back like a slingshot, and let go.',
     'Nice shot! Next time, try driving with the arrows (or A and D) before you fire.',
-    'Shoot through the glowing rings for extra shots and power. Clouds are traps.',
+    'The rings move, so time your release. Drive onto a sigil on the ground to raise your own.',
   ];
   let tipShown = -1;
   function updateCoach(live) {
@@ -895,7 +920,7 @@ register('battle', (root, params) => {
     const key = [
       state.round, state.active, state.phase, live, c.selected.join(), c.fury,
       state.sides.map((x) => `${castleHealth(x.castle).toFixed(3)}:${Math.round(x.fury)}:${x.crew.map((m) => `${m.hp}/${m.stun}/${m.burn}`).join()}`).join('|'),
-      mode === 'online' ? Math.ceil(c.turnClock) : '', c.finished, c.hintStep,
+      c.finished, c.hintStep,
     ].join('~');
     if (key !== c.hudKey) {
       c.hudKey = key;
@@ -926,45 +951,22 @@ register('battle', (root, params) => {
     const side = state.active;
     const m = hero();
     if (!m?.alive) return;
+    const { W, H } = viewport();
     const at = heroScreen(side, c.selected[side]);
     const facing = state.sides[side].castle.facing;
-    const handle = ({ angle, power }) => ({
-      x: at.x - Math.cos(angle) * power * AIM_PIXELS,
-      y: at.y - Math.sin(angle) * power * AIM_PIXELS,
-    });
     const last = c.lastAim[side];
-    if (last) view.ghost = { at: handle(last), power: last.power };
+    if (last) view.ghost = { at: handleAt(at, last, W), power: last.power };
     if (c.aim) {
-      view.aim = {
-        hero: at,
-        handle: handle(c.aim),
-        facing,
-        angle: c.aim.angle,
-        power: c.aim.power,
-        weak: c.aim.power < MIN_POWER,
-        path: previewPath(state, c.selected[side], c.aim.angle, c.aim.power),
-      };
+      view.aim = aimOverlay(scene, state, side, c.selected[side], c.aim, W, H);
     } else if (c.hintStep === 0 && !c.pointer) {
       view.lesson = { hero: at, facing, t: c.clock };
     }
   }
 
-  let raf = 0;
-  function tick(now) {
-    raf = requestAnimationFrame(tick);
-    // A slow or half-hidden window gets bigger steps, not slow motion.
-    const dt = Math.min(0.12, Math.max(0, (now - c.last) / 1000));
-    c.last = now;
-    c.clock += dt;
-    const { W, H } = viewport();
-    const dpr = window.devicePixelRatio || 1;
-    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-      canvas.width = Math.round(W * dpr);
-      canvas.height = Math.round(H * dpr);
-      c.hudKey = '';
-    }
-
+  /** Moves the match along by `dt` seconds. */
+  function advance(dt) {
     if (!c.paused) {
+      if (state.phase === 'aim' && !c.finished) state.ringT += dt;
       if (c.turnDelay > 0) {
         c.turnDelay -= dt;
         if (c.turnDelay <= 0 && c.pendingTurn !== undefined && !c.finished) {
@@ -998,11 +1000,29 @@ register('battle', (root, params) => {
     if (net) {
       pumpNet();
       watchFriend();
-      if (state.phase === 'aim' && !c.finished && c.turnDelay <= 0) {
-        c.turnClock -= dt;
-        if (c.turnClock <= 0 && myTurn()) skipTurn();
-      }
+      if (performance.now() >= c.turnEnds && myTurn()) timeUp();
     }
+  }
+
+  let raf = 0;
+  function tick(now) {
+    raf = requestAnimationFrame(tick);
+    // A slow or half-hidden window gets bigger steps, not slow motion.
+    const dt = Math.min(0.12, Math.max(0, (now - c.last) / 1000));
+    c.last = now;
+    c.clock += dt;
+    const { W, H } = viewport();
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      c.hudKey = '';
+    }
+
+    advance(dt);
+
+    // Between shots the view follows the keeps as they drive, or as the window changes.
+    if (state.phase === 'aim' && !c.userCamera && !c.finished && c.turnDelay <= 0 && c.pointer?.mode !== 'aim') showAll();
 
     // The camera chases whatever is flying unless the player has taken over.
     const flying = state.projectiles.filter((p) => !p.dead);
@@ -1016,11 +1036,13 @@ register('battle', (root, params) => {
       cutaway: cutawaySide(),
       selected: cutawaySide() !== null && state.phase === 'aim' ? { side: state.active, crew: c.selected[state.active] } : null,
       shake: settings.shake,
+      charge: c.aim?.power || 0,
       plates: { active: c.finished ? -1 : state.active },
     };
     aimView(view);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawScene(ctx, scene, state, view, W, H, c.paused ? 0 : dt);
+    updateClock();
     if (++c.frame % 4 === 1 || c.hudKey === '') updateHud();
   }
 
@@ -1029,7 +1051,7 @@ register('battle', (root, params) => {
     const { W, H } = viewport();
     canvas.width = Math.round(W * (window.devicePixelRatio || 1));
     canvas.height = Math.round(H * (window.devicePixelRatio || 1));
-    overview(scene, state, W, H);
+    showAll();
     Object.assign(scene.camera, { x: scene.camera.tx, y: scene.camera.ty, zoom: scene.camera.tz });
     const opening = state.openingEvents || [];
     delete state.openingEvents;
@@ -1041,11 +1063,20 @@ register('battle', (root, params) => {
     }
   }
   raf = requestAnimationFrame(tick);
+  // A friend is waiting: if this window stops drawing (hidden, minimised), keep playing.
+  const heartbeat = net ? setInterval(() => {
+    const now = performance.now();
+    const gap = (now - c.last) / 1000;
+    if (gap < 0.5) return;
+    c.last = now;
+    advance(Math.min(gap, 2));
+  }, 250) : null;
   // A handle for automated checks.
   app.battle = { state, scene, controller: c, shoot, skipTurn, aimPoint: () => heroScreen(state.active, c.selected[state.active]) };
 
   return () => {
     cancelAnimationFrame(raf);
+    clearInterval(heartbeat);
     bannerTimers.forEach(clearTimeout);
     clearTimeout(c.resultTimer);
     for (const [target, type, fn] of listeners) target.removeEventListener(type, fn);

@@ -80,3 +80,16 @@ export function flame(ctx, x, y, size, t, seed = 0) {
     ctx.fill();
   }
 }
+
+// What each health bar is showing, so lost health drains away instead of jumping.
+const shown = new WeakMap();
+
+/** The "just lost" mark behind a bar: holds for a moment after a hit, then slides down. */
+export function trailing(key, value, span) {
+  const now = performance.now();
+  const last = shown.get(key) || { trail: value, value, at: now, hit: 0 };
+  const hit = value < last.value ? now : last.hit;
+  const trail = now - hit < 350 ? Math.max(last.trail, value) : Math.max(value, last.trail - (span * (now - last.at)) / 900);
+  shown.set(key, { trail, value, at: now, hit });
+  return trail;
+}

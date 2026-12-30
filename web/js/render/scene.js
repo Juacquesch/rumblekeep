@@ -2,10 +2,10 @@
 import { WORLD_W, BASE_H, CELL_H, clamp, lerp } from '../core/config.js';
 import { castleHealth } from '../core/castle.js';
 import { createBackground, drawBackground, drawAmbient } from './background.js';
-import { drawTerrain, drawLiquid, drawObstacles, drawFields, drawBalloons, drawProjectile } from './worldart.js';
+import { drawTerrain, drawLiquid, drawObstacles, drawSigils, drawFields, drawBalloons, drawProjectile } from './worldart.js';
 import { drawCastle, drawHeroBars } from './castleart.js';
 import { createEffects, updateEffects, drawEffects } from './effects.js';
-import { INK } from './draw.js';
+import { INK, trailing } from './draw.js';
 
 export function createScene(state) {
   const mid = (state.sides[0].castle.x + state.sides[1].castle.x) / 2;
@@ -26,16 +26,30 @@ export function focus(scene, x, y, zoom) {
   if (zoom) c.tz = zoom;
 }
 
+const KEEP_REACH = 130; // from a keep's middle to just past its outer wall
+const EDGE_ROOM = 60; // screen pixels left beyond a keep nobody is pulling from
+
 /**
- * A view that holds both castles. They stand about two thirds of the way down: clear of
- * the hero cards below and leaving the sky, where the rings float, under the top bars.
+ * A view that holds both keeps: close up when they are near, wider when they are far apart.
+ * `shooter` is the side about to aim (or null) and `pull` the screen space it needs behind
+ * its keep for a full-strength drag. The keeps stand about two thirds of the way down:
+ * clear of the hero cards below and leaving the sky, where the rings float, above.
  */
-export function overview(scene, state, W, H) {
+export function overview(scene, state, W, H, shooter = null, pull = EDGE_ROOM) {
   const [a, b] = state.sides.map((s) => s.castle);
-  const span = Math.abs(b.x - a.x) + 420;
-  const zoom = clamp(Math.min(W / span, H / (760 + Math.abs(a.y - b.y))), zoomLimits(W).min, 1.15);
+  const westmost = a.x <= b.x ? 0 : 1;
+  const roomLeft = shooter === westmost ? pull : EDGE_ROOM;
+  const roomRight = shooter === 1 - westmost ? pull : EDGE_ROOM;
+  const left = Math.min(a.x, b.x) - KEEP_REACH;
+  const right = Math.max(a.x, b.x) + KEEP_REACH;
+  const fit = Math.min((W - roomLeft - roomRight) / (right - left), H / (760 + Math.abs(a.y - b.y)));
+  const zoom = clamp(fit, zoomLimits(W).min, 1.15);
+  // Centred, unless that would leave the shooter without room.
+  let x = (left + right) / 2;
+  if (shooter === westmost) x = Math.min(x, left + (W / 2 - roomLeft) / zoom);
+  else if (shooter !== null) x = Math.max(x, right - (W / 2 - roomRight) / zoom);
   const y = Math.max((a.y + b.y) / 2 - (H * 0.2) / zoom, Math.max(a.y, b.y) - (H * 0.25) / zoom);
-  focus(scene, (a.x + b.x) / 2, y, zoom);
+  focus(scene, x, y, zoom);
 }
 
 export function screenToWorld(camera, W, H, sx, sy) {
@@ -51,7 +65,8 @@ export function updateCamera(scene, W, H, dt) {
   const limits = zoomLimits(W);
   c.tz = clamp(c.tz, limits.min, limits.max);
   const halfW = W / 2 / c.tz;
-  c.tx = halfW * 2 > WORLD_W + 400 ? WORLD_W / 2 : clamp(c.tx, halfW - 200, WORLD_W - halfW + 200);
+  // Scenery carries on past the world's edges, so the view may too.
+  c.tx = halfW * 2 > WORLD_W + 1400 ? WORLD_W / 2 : clamp(c.tx, halfW - 700, WORLD_W - halfW + 700);
   c.ty = clamp(c.ty, 150, 1180);
   const k = 1 - Math.exp(-dt * (c.manual > 0 ? 30 : 5.5));
   c.manual = Math.max(0, c.manual - dt);
@@ -218,21 +233,31 @@ function drawPlates(ctx, state, camera, W, H, active) {
     if (at.x < -60 || at.x > W + 60 || at.y > H) return;
     const y = Math.max(at.y, 150);
     const health = castleHealth(castle);
+    const trail = trailing(castle, health, 1);
     ctx.save();
-    pill(ctx, side.name, at.x, y - 17, i === active ? '#ffe066' : '#ffffff', 12);
+    pill(ctx, side.name, at.x, y - 20, i === active ? '#ffe066' : '#ffffff', 12);
+    const bar = (share, color) => {
+      ctx.beginPath();
+      ctx.roundRect(at.x - 50, y - 6, Math.max(6, 100 * share), 13, 6);
+      ctx.fillStyle = color;
+      ctx.fill();
+    };
+    bar(1, 'rgba(18,13,46,0.9)');
+    if (trail > 0.001) bar(trail, 'rgba(255,255,255,0.85)');
+    if (health > 0) bar(health, health > 0.55 ? '#48c23c' : health > 0.25 ? '#e7a415' : '#e23c31');
     ctx.beginPath();
-    ctx.roundRect(at.x - 44, y - 4, 88, 10, 5);
-    ctx.fillStyle = 'rgba(18,13,46,0.9)';
-    ctx.fill();
+    ctx.roundRect(at.x - 50, y - 6, 100, 13, 6);
     ctx.lineWidth = 2;
     ctx.strokeStyle = i === active ? '#ffe066' : INK;
     ctx.stroke();
-    if (health > 0) {
-      ctx.beginPath();
-      ctx.roundRect(at.x - 42, y - 2, Math.max(4, 84 * health), 6, 3);
-      ctx.fillStyle = health > 0.55 ? '#6fe05a' : health > 0.25 ? '#ffc43d' : '#ff5a4a';
-      ctx.fill();
-    }
+    ctx.font = '900 10px "Trebuchet MS", system-ui';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK;
+    ctx.strokeText(`${Math.ceil(health * 100)}%`, at.x, y + 1);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(`${Math.ceil(health * 100)}%`, at.x, y + 1);
     ctx.restore();
   });
 }
@@ -247,7 +272,7 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
   updateEffects(fx, dt);
   for (const o of state.obstacles) if (o.squash) o.squash = Math.max(0, o.squash - dt * 0.9);
 
-  drawBackground(ctx, bg, camera, W, H, t, dt);
+  drawBackground(ctx, bg, camera, W, H, t, dt, state.wind);
 
   const shake = view.shake === false ? 0 : fx.shake;
   const sx = shake ? (Math.random() - 0.5) * shake : 0;
@@ -266,11 +291,16 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
 
   drawObstacles(ctx, state, bounds);
   drawTerrain(ctx, state, bounds);
+  drawSigils(ctx, state, bounds);
+  // The shooter acts out the shot for a moment after letting go.
+  const recoil = state.phase === 'resolve' && state.resolveKind === 'shot' && state.shot ? 1 - state.resolveTime / 0.8 : 0;
   state.sides.forEach((side, i) => {
     drawCastle(ctx, side, {
       t,
       cutaway: view.cutaway === i,
       selected: view.selected && view.selected.side === i ? view.selected.crew : -1,
+      charge: view.charge || 0,
+      firing: recoil > 0 && state.shot.side === i ? { index: state.shot.crew, recoil } : null,
     });
   });
   drawLiquid(ctx, state, bounds);

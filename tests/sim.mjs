@@ -8,7 +8,7 @@ const count = +process.argv[2] || 3;
 for (let m = 0; m < count; m++) {
   const rng = makeRng(1000 + m);
   const level = 1 + m * 5;
-  const me = { level, castleLevel: Math.min(20, level), fort: level, heroLevel: 1 + level / 3, perkLevels: level };
+  const me = { level, castleLevel: Math.min(20, level), walls: Array(16).fill(Math.min(11, 1 + Math.floor(level / 2))), heroLevel: 1 + level / 3, perkLevels: level };
   const st = createBattle({ seed: 77 + m, sides: [{ loadout: aiLoadout(me, rng) }, { loadout: aiLoadout(me, rng) }] });
   resolveAll(st);
   const t0 = Date.now();

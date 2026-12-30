@@ -3,6 +3,7 @@ import { TERRAIN_COLS } from '../core/terrain.js';
 import { HERO_BY_ID } from '../core/data/heroes.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { FIELDS } from '../core/data/fields.js';
+import { MAX_WALL } from '../core/walls.js';
 
 export function packState(state) {
   const { openingEvents, ...rest } = state;
@@ -28,9 +29,12 @@ export function validState(s) {
       && Array.isArray(s.sides) && s.sides.length === 2
       && s.sides.every((side) => side.castle.cells.length === side.castle.cols * side.castle.rows
         && side.castle.cells.length <= 16
+        && side.castle.cells.every((c) => c.wall >= 1 && c.wall <= MAX_WALL && c.broken >= 0 && c.broken <= 0xffff)
         && side.crew.length <= 6
         && side.crew.every((h) => !!HERO_BY_ID[h.type] && h.cell >= 0 && h.cell < side.castle.cells.length))
-      && s.fields.every((f) => !!FIELDS[f.type])
+      && s.fields.every((f) => !!FIELDS[f.type] && f.period > 0 && (f.side === undefined || f.side === 0 || f.side === 1))
+      && s.pickups.length <= 8 && s.pickups.every((p) => !!FIELDS[p.type])
+      && typeof s.ringT === 'number'
       && s.projectiles.length <= 40
       && (s.phase === 'aim' || s.phase === 'resolve' || s.phase === 'over');
   } catch {

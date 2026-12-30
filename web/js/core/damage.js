@@ -1,7 +1,8 @@
 // Everything that hurts: rooms, heroes, explosions and falls.
-import { CHAR_R, FURY_MAX } from './config.js';
+import { CHAR_R, FURY_MAX, CELL_W, CELL_H } from './config.js';
 import { toLocal, cellRect, cellCentre, heroPos, settle } from './castle.js';
 import { carve, heightAt } from './terrain.js';
+import { reshape, cover } from './walls.js';
 
 export const newTally = () => ({
   shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, roomsSmashed: 0, heroesDefeated: 0, heroesLost: 0,
@@ -26,7 +27,23 @@ function credit(state, source, targetSide, amount) {
   }
 }
 
-export function damageCell(state, side, index, amount, source, events) {
+/** A world point in a room's own coordinates, for knowing which side of it was struck. */
+function inRoom(castle, cell, at) {
+  if (!at) return [CELL_W / 2, 0]; // fire and rot eat downwards from the top
+  const local = toLocal(castle, at.x, at.y);
+  const r = cellRect(castle, cell);
+  return [local.x - r.x0, local.y - r.y0];
+}
+
+/** Gives a room back some health, filling its gaps to match. Returns what was mended. */
+export function mendCell(cell, amount) {
+  const before = cell.hp;
+  cell.hp = Math.min(cell.max, cell.hp + Math.round(amount));
+  reshape(cell);
+  return cell.hp - before;
+}
+
+export function damageCell(state, side, index, amount, source, events, at) {
   const castle = state.sides[side].castle;
   const cell = castle.cells[index];
   if (!cell || cell.hp <= 0 || !(amount > 0)) return 0;
@@ -34,6 +51,7 @@ export function damageCell(state, side, index, amount, source, events) {
   if (cell.acid > 0) total *= 1 + 0.6 * (1 - 0.18 * (castle.perks.buckets || 0));
   const dealt = Math.min(cell.hp, Math.max(1, Math.round(total)));
   cell.hp -= dealt;
+  reshape(cell, ...inRoom(castle, cell, at));
   const p = cellCentre(castle, index);
   events.push({ type: 'damage', x: p.x, y: p.y, amount: dealt, side, target: 'room' });
   credit(state, source, side, dealt);
@@ -41,7 +59,7 @@ export function damageCell(state, side, index, amount, source, events) {
     cell.hp = 0;
     cell.burn = 0;
     cell.acid = 0;
-    events.push({ type: 'breach', side, index, x: p.x, y: p.y, tier: castle.tier });
+    events.push({ type: 'breach', side, index, x: p.x, y: p.y, wall: cell.wall });
     if ((source === 0 || source === 1) && source !== side) state.sides[source].tally.roomsSmashed++;
   }
   return dealt;
@@ -54,7 +72,7 @@ export function damageHero(state, side, index, amount, source, events) {
   const dealt = Math.min(hero.hp, Math.max(1, Math.round(amount)));
   hero.hp -= dealt;
   const p = heroPos(s.castle, hero);
-  events.push({ type: 'damage', x: p.x, y: p.y - 14, amount: dealt, side, target: 'hero' });
+  events.push({ type: 'damage', x: p.x, y: p.y - 14, amount: dealt, side, target: 'hero', hero: hero.type });
   credit(state, source, side, dealt);
   if (hero.hp <= 0) {
     hero.hp = 0;
@@ -95,22 +113,29 @@ export function eachInBlast(state, x, y, radius, onRoom, onHero) {
         if (!hero.alive) continue;
         const p = heroPos(castle, hero);
         const d = Math.max(0, Math.hypot(p.x - x, p.y - y) - CHAR_R);
-        if (d <= radius) onHero(side, i, d, castle.cells[hero.cell].hp <= 0);
+        if (d <= radius) onHero(side, i, d, cover(castle.cells[hero.cell]));
       }
     }
   }
 }
+
+const SPLASH = 0.65;
 
 export function explode(state, x, y, blast, events) {
   const { radius, dmg, charDmg, crater = 0, source = -1, kind = 'ball' } = blast;
   events.push({ type: 'explosion', x, y, radius, kind });
   const falloff = (d) => 1 - 0.6 * (d / Math.max(1, radius));
   // Rooms first: a wall that breaks now leaves the hero behind it fully exposed.
-  eachInBlast(state, x, y, radius, (side, i, d) => {
-    damageCell(state, side, i, dmg * falloff(d), source, events);
-  });
-  eachInBlast(state, x, y, radius, null, (side, i, d, exposed) => {
-    damageHero(state, side, i, charDmg * falloff(d) * (exposed ? 1 : 0.22), source, events);
+  // The room a blast lands on takes its full force, the rooms around it less.
+  const rooms = [];
+  eachInBlast(state, x, y, radius, (side, i, d) => rooms.push({ side, i, d }));
+  const struck = [0, 1].map((side) => rooms.filter((r) => r.side === side).reduce((a, b) => (a && a.d <= b.d ? a : b), null));
+  for (const r of rooms) {
+    damageCell(state, r.side, r.i, dmg * falloff(r.d) * (r === struck[r.side] ? 1 : SPLASH), source, events, { x, y });
+  }
+  eachInBlast(state, x, y, radius, null, (side, i, d, shelter) => {
+    // The less wall is left in front of someone, the more of the blast reaches them.
+    damageHero(state, side, i, charDmg * falloff(d) * (1 - 0.78 * shelter), source, events);
   });
   for (const o of state.obstacles) {
     if (Math.hypot(o.x - x, o.y - y) < radius + Math.max(o.rx, o.ry) * 0.7) {
@@ -147,7 +172,7 @@ export function settleCastle(state, side, source, events) {
   const dmg = Math.min(34, (drop - 36) * 0.4 * soft);
   if (dmg < 1) return drop;
   events.push({ type: 'fall', side, x: castle.x, y: castle.y });
-  for (let i = 0; i < castle.cols; i++) damageCell(state, side, i, dmg, source, events);
+  for (let i = 0; i < castle.cols; i++) damageCell(state, side, i, dmg, source, events, { x: castle.x, y: castle.y });
   state.sides[side].crew.forEach((_, i) => damageHero(state, side, i, dmg * 0.5, source, events));
   return drop;
 }

@@ -286,8 +286,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         _ = try await run("""
         globalThis.__show('battle', { mode: 'local' });
         const pause = (ms) => new Promise((done) => setTimeout(done, ms));
-        for (let i = 0; i < 100 && document.querySelector('.curtain')?.style.display !== ''; i++) await pause(100);
-        document.querySelector('.curtain button').click();
+        const b = globalThis.__app.battle;
+        for (let i = 0; i < 100 && !(b.state.phase === 'aim' && b.controller.turnDelay <= 0); i++) await pause(100);
         await pause(1500);
         """)
         guard let hero = try await aimPoint() else { return "no hero to aim" }
@@ -366,6 +366,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             for screen in ["warroom", "workshop", "barracks", "chests", "quests", "season", "profile", "settings", "online"] {
                 _ = try await run("globalThis.__show('\(screen)');")
                 await picture(screen)
+                if screen == "barracks" {
+                    _ = try await run("[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Test character'))?.click();")
+                    await picture("range", after: 2)
+                }
             }
             _ = try await run("globalThis.__show('battle', { mode: 'ai' });")
             _ = try await run(myTurn)

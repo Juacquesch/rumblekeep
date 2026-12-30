@@ -3,7 +3,9 @@ import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { FIELDS } from '../core/data/fields.js';
 import { circle, inked, rgba, star, flame, INK, poly } from './draw.js';
 import { TRAIL_COLORS } from './worldart.js';
-import { MATERIAL_COLORS } from './castleart.js';
+import { wallColor } from './castleart.js';
+import { speechBubble } from './life.js';
+import { quip } from './quips.js';
 
 const MAX_PARTICLES = 700;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -28,11 +30,22 @@ export function floatText(fx, x, y, text, color, size = 22) {
   add(fx, { type: 'text', x: x + rand(-10, 10), y, vy: -46, life: 1.4, text, color, size });
 }
 
+/** A creature says something, unless someone else is still talking. */
+function say(fx, hero, moment, x, y, chance) {
+  if (Math.random() > chance) return;
+  if (moment !== 'down' && fx.parts.some((p) => p.type === 'say')) return;
+  const text = quip(hero, moment);
+  if (text) add(fx, { type: 'say', x, y: y - 34, life: 1.6, text });
+}
+
 export function trail(fx, p) {
   add(fx, {
-    type: 'puff', x: p.x, y: p.y, life: p.kind === 'bolt' ? 0.22 : 0.42,
-    size: (p.kind === 'arrow' ? 2 : 4.5) * p.size, color: TRAIL_COLORS[p.kind] || TRAIL_COLORS.ball,
+    type: 'puff', x: p.x, y: p.y, life: p.kind === 'laser' ? 0.16 : 0.42,
+    size: (p.kind === 'pixie' ? 2.5 : p.kind === 'laser' ? 3 : 4.5) * p.size, color: TRAIL_COLORS[p.kind] || TRAIL_COLORS.ball,
   });
+  if (p.kind === 'pixie' && Math.random() < 0.5) {
+    add(fx, { type: 'spark', x: p.x, y: p.y, vx: rand(-25, 25), vy: rand(-10, 45), life: 0.6, color: ['#ff9bd2', '#ffe066', '#9fe8ff'][p.id % 3], size: 3 });
+  }
   if (p.burn > 0 && p.kind !== 'fire' && Math.random() < 0.6) {
     add(fx, { type: 'spark', x: p.x, y: p.y, vx: rand(-30, 30), vy: rand(-40, 10), life: 0.35, color: '#ff8a2a', size: 3 });
   }
@@ -55,7 +68,7 @@ export function handleEvent(fx, ev, state) {
         type: 'spark', vx: Math.cos(a) * rand(60, r * 4), vy: Math.sin(a) * rand(60, r * 4) - 40,
         g: 420, life: rand(0.25, 0.6), color: palette[Math.floor(rand(0, 3))], size: rand(2.5, 5.5),
       }));
-      if (ev.kind !== 'arrow' && ev.kind !== 'bolt') {
+      if (ev.kind !== 'pixie' && ev.kind !== 'laser') {
         burst(fx, Math.min(16, r / 6), ev.x, ev.y, (a) => ({
           type: 'smoke', x: ev.x + Math.cos(a) * rand(0, r * 0.5), y: ev.y + Math.sin(a) * rand(0, r * 0.4),
           vx: Math.cos(a) * 24, vy: rand(-55, -10), life: rand(0.6, 1.3), size: rand(r * 0.14, r * 0.3),
@@ -75,27 +88,36 @@ export function handleEvent(fx, ev, state) {
     case 'breach':
       burst(fx, 18, ev.x, ev.y, () => ({
         type: 'debris', vx: rand(-200, 200), vy: rand(-340, -40), g: 900, life: rand(0.7, 1.4),
-        color: MATERIAL_COLORS[ev.tier], size: rand(6, 13),
+        color: wallColor(ev.wall), size: rand(6, 13),
       }));
       fx.shake = Math.max(fx.shake, 8);
       break;
     case 'damage':
       floatText(fx, ev.x, ev.y, String(ev.amount), ev.target === 'hero' ? '#ff6a5a' : '#ffffff', ev.target === 'hero' ? 27 : 19);
+      if (ev.target === 'hero') say(fx, ev.hero, 'hurt', ev.x, ev.y, 0.6);
       break;
     case 'death':
       add(fx, { type: 'ghost', x: ev.x, y: ev.y, vy: -42, life: 1.8, size: 13 });
-      floatText(fx, ev.x, ev.y - 40, 'DOWN!', '#ffd23f', 28);
+      say(fx, ev.hero, 'down', ev.x, ev.y - 40, 1);
       break;
     case 'fire':
       burst(fx, 9, ev.x, ev.y, () => ({
         type: 'smoke', vx: rand(-50, 50), vy: rand(-60, 10), life: rand(0.35, 0.7), size: rand(6, 12), color: 'rgba(240,240,245,0.5)',
       }));
       if (ev.fury) floatText(fx, ev.x, ev.y - 50, 'ROYAL FURY!', '#ffe066', 32);
+      else say(fx, ev.hero, 'fire', ev.x, ev.y - 10, 0.55);
       break;
     case 'ring': {
       const def = FIELDS[ev.ring];
       add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.45, size: 84, color: def.color });
       floatText(fx, ev.x, ev.y - 30, def.label, def.color, 28);
+      break;
+    }
+    case 'sigil':
+    case 'claim': {
+      const def = FIELDS[ev.ring];
+      floatText(fx, ev.x, ev.y - 105, ev.type === 'claim' ? `${def.label} ring raised!` : `${def.label} sigil!`, def.color, 26);
+      burst(fx, 18, ev.x, ev.y - 30, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(30, 160), vy: Math.sin(a) * rand(30, 160) - 60, g: 260, life: rand(0.5, 1), color: def.color, size: rand(3, 6) }));
       break;
     }
     case 'split':
@@ -286,6 +308,9 @@ export function drawEffects(ctx, fx, t) {
           circle(ctx, dx, -1, 2.4);
           ctx.fill();
         }
+        break;
+      case 'say':
+        speechBubble(ctx, p.x, p.y, p.text, Math.min(1, k * 4));
         break;
       case 'text':
         ctx.globalAlpha = Math.min(1, k * 2.2);

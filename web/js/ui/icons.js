@@ -18,7 +18,6 @@ const ICONS = {
   chest: `<path d="M3 11c0-4 3-6.500 9-6.500s9 2.500 9 6.500z" fill="#c98a4a" ${S}/><rect x="3" y="11" width="18" height="9" rx="1.5" fill="#a86b34" ${S}/><path d="M7 5.500V20M17 5.500V20" stroke="#6d5a4a" stroke-width="2.4"/><rect x="9.800" y="9.500" width="4.4" height="5" rx="1" fill="#ffd23f" ${S}/>`,
   scroll: `<path d="M6 3h12a2 2 0 0 1 2 2v2h-4V5M16 5v14a2.5 2.500 0 0 1-2.500 2.500H6A2.5 2.500 0 0 1 3.500 19v-1.500H12V19a2 2 0 0 0 2 2.500" fill="none" ${S}/><path d="M6 3h11v16a2 2 0 0 1-4 0v-1.500H6z" fill="#fff1cc" ${S}/><path d="M9 7.500h5M9 11h5M9 14h3" stroke="#a8703a" stroke-width="1.5" stroke-linecap="round"/>`,
   banner: `<path d="M5 3h14v18l-7-4.500L5 21z" fill="#b266ff" ${S}/><path d="m12 6 1.500 3.1 3.4.4-2.5 2.400.7 3.400-3.1-1.7-3.1 1.7.7-3.4-2.5-2.400 3.4-.4z" fill="#ffd23f" stroke="${O}" stroke-width="1.1" stroke-linejoin="round"/>`,
-  person: `<circle cx="12" cy="7.500" r="4.5" fill="#ffd9b0" ${S}/><path d="M3.500 21c.7-5 4-7.500 8.5-7.500s7.800 2.5 8.5 7.500z" fill="#43a0ff" ${S}/>`,
   gear: `<path d="M10.200 2.500h3.6l.5 2.700 1.8.800 2.300-1.6 2.500 2.500-1.6 2.300.8 1.8 2.700.5v3.600l-2.7.500-.8 1.8 1.6 2.300-2.500 2.500-2.300-1.6-1.8.800-.5 2.700h-3.6l-.5-2.700-1.8-.800-2.3 1.6-2.5-2.500 1.6-2.300-.8-1.8-2.7-.5v-3.6l2.7-.5.800-1.8-1.6-2.300 2.5-2.500 2.3 1.6 1.8-.8z" fill="#c9d3ee" ${S}/><circle cx="12" cy="12" r="3.6" fill="#5a6390" ${S}/>`,
   help: `<circle cx="12" cy="12" r="10" fill="#43a0ff" ${S}/><path d="M9 9.200a3 3 0 1 1 4.200 2.800c-.8.400-1.2 1-1.2 1.900v.3" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.500" r="1.5" fill="#fff"/>`,
   globe: `<circle cx="12" cy="12" r="10" fill="#43a0ff" ${S}/><path d="M7 4.500c2 1 1.500 3 .5 4s-3 .5-4.5 2M21 9c-3 .5-4 2-3 3.5s0 3.500-2 4-1.500 3-2.500 5" fill="#62d16a" stroke="${O}" stroke-width="1.2" stroke-linejoin="round"/><path d="M6 7a8 8 0 0 1 4-3" ${L}/>`,
@@ -113,8 +112,8 @@ export function logo(width = 520) {
       <g fill="url(#logo-gold)" stroke="#1a1233" stroke-width="3" paint-order="stroke">${letters}</g>
     </g>
     <g transform="translate(300 164)">
-      <path d="M-130 -17h260l-12 17 12 17h-260l12-17z" fill="#d23a30" stroke="#1a1233" stroke-width="4" stroke-linejoin="round"/>
-      <text y="6.500" text-anchor="middle" font-size="19" font-weight="900" letter-spacing="3" fill="#fff4da">CASTLES ON WHEELS</text>
+      <path d="M-142 -17h284l-12 17 12 17h-284l12-17z" fill="#d23a30" stroke="#1a1233" stroke-width="4" stroke-linejoin="round"/>
+      <text y="6.5" text-anchor="middle" font-size="18" font-weight="900" letter-spacing="1.5" textLength="226" lengthAdjust="spacingAndGlyphs" fill="#fff4da">CASTLES ON WHEELS</text>
     </g>`;
   return el;
 }

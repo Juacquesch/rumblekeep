@@ -38,7 +38,7 @@ export function carve(h, cx, cy, r) {
           changed = true;
         }
       }
-    } else if (dx < rimR && h[i] <= cy + r * 0.6 && h[i] >= cy - r) {
+    } else if (r >= 20 && dx < rimR && h[i] <= cy + r * 0.6 && h[i] >= cy - r) {
       // A raised lip around the crater makes the ground harder to cross.
       const k = (dx - r) / (rimR - r);
       h[i] = Math.max(CEIL_Y, h[i] - Math.sin(k * Math.PI) * r * 0.16);

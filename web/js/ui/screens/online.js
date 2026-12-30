@@ -1,6 +1,7 @@
 // Playing a friend: host a room, share the code, start when both are ready.
 import { h, heroPortrait, icon } from '../dom.js';
 import { app, register, header, rerender, show, toast } from '../app.js';
+import { wallName } from '../../core/walls.js';
 import { openRoom, cleanCode, validCode, PROTOCOL } from '../../net/session.js';
 import { loadoutOf } from '../../core/profile.js';
 import { sanitizeLoadout, castleSize } from '../../core/castle.js';
@@ -25,7 +26,7 @@ function fairLoadout(l) {
   return sanitizeLoadout({
     ...l,
     castleLevel: 8,
-    fort: 6,
+    walls: Array(9).fill(3), // plain stone all round
     wheels: { id: l.wheels.id, level: 3 },
     perks: Object.fromEntries(Object.keys(l.perks).map((k) => [k, 2])),
     crew: l.crew.map((m) => ({ ...m, level: 4 })),
@@ -136,7 +137,7 @@ function crewLine(title, loadout) {
   return h('div', { class: 'item' },
     h('div', { class: 'grow' },
       h('b', null, title),
-      h('small', null, `Castle ${loadout.castleLevel} (${size.cols}×${size.rows}) · walls ${loadout.fort}`),
+      h('small', null, `Castle ${loadout.castleLevel} (${size.cols}×${size.rows}) · ${wallName(Math.round(loadout.walls.reduce((a, b) => a + b, 0) / loadout.walls.length))} walls`),
       h('div', { class: 'row wrap' }, loadout.crew.map((m) => h('span', { class: 'chip', title: HERO_BY_ID[m.type].name }, heroPortrait(m.type, 34), `${m.level}`)))));
 }
 
@@ -152,7 +153,7 @@ register('online', (root, params) => {
   }
   const body = h('div', { class: 'columns center' });
   // Leaving this screen for the menu closes the room, so nobody waits on us.
-  root.append(header('Play a friend', () => { leaveRoom(); show('menu'); }), body);
+  root.append(header('Online PvP', () => { leaveRoom(); show('menu'); }), body);
 
   if (!room.net) {
     const input = h('input', {

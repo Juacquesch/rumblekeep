@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultProfile, repairProfile, loadoutOf } from '../web/js/core/profile.js';
+import { MAX_WALL, wallHealth } from '../web/js/core/walls.js';
 import * as progression from '../web/js/core/progression.js';
 import { ensureQuests, claimQuest, claimBonus, dayKey, weekKey, progressQuests } from '../web/js/core/quests.js';
 import { ensureSeason, claimTier, seasonIndex, SEASON_TIERS } from '../web/js/core/season.js';
@@ -63,7 +64,7 @@ test('nothing can be bought without the money, and nothing goes negative', () =>
   const p = fresh();
   p.wallet = { coins: 0, wood: 0, stone: 0, diamonds: 0 };
   assert.equal(progression.upgradeCastle(p).ok, false);
-  assert.equal(progression.upgradeFort(p).ok, false);
+  assert.equal(progression.upgradeWall(p, 0).ok, false);
   assert.equal(progression.upgradePerk(p, 'powder').ok, false);
   assert.equal(progression.buyWheels(p, 'iron').ok, false);
   assert.equal(progression.trainStaff(p, 'builder').ok, false);
@@ -76,9 +77,10 @@ test('every upgrade track can be taken all the way to the top', () => {
   for (const h of HEROES) addCards(p, h.id, 2000);
   let guard = 0;
   while (progression.upgradeCastle(p).ok && guard++ < 50);
-  while (progression.upgradeFort(p).ok && guard++ < 100);
+  for (let slot = 0; slot < 16; slot++) while (progression.upgradeWall(p, slot).ok && guard++ < 400);
   assert.equal(p.castle.level, 20);
-  assert.equal(p.castle.fort, 20);
+  assert.ok(p.castle.walls.every((w) => w === MAX_WALL));
+  assert.equal(loadoutOf(p).walls.length, 16);
   assert.equal(p.castle.crew.length, 6, 'new places are filled');
   for (const perk of PERKS) while (progression.upgradePerk(p, perk.id).ok);
   for (const w of WHEELS) {
@@ -233,4 +235,26 @@ test('the season pass pays each step once and hands out leftovers on rollover', 
   assert.ok(p.cosmetics.owned.banner.length > banner, 'tier 5 banner was delivered');
   assert.equal(p.season.wins, 0);
   assert.equal(ensureSeason(p, now).rolledOver, false, 'a clock set back does not reset the season');
+});
+
+test('old saves keep the strength of their walls, room by room', () => {
+  const old = JSON.parse(JSON.stringify(defaultProfile()));
+  delete old.castle.walls;
+  old.castle.fort = 9;
+  const p = repairProfile(old);
+  assert.ok(p.castle.walls.every((w) => w === 5));
+  assert.equal(wallHealth(5, 1), Math.round(100 * (1 + 0.08 * 8)), 'the same health as fortification 9 gave');
+  assert.equal(p.castle.fort, undefined);
+});
+
+test('walls are fortified one room at a time, and new rooms are never the weak spot', () => {
+  const p = rich();
+  assert.ok(progression.upgradeWall(p, 0).ok);
+  assert.ok(progression.upgradeWall(p, 0).ok);
+  assert.deepEqual([p.castle.walls[0], p.castle.walls[1], p.castle.walls[4]], [3, 1, 1]);
+  assert.equal(progression.upgradeWall(p, 2).ok, false, 'a 2x2 keep has no third column');
+  for (const slot of [1, 4, 5]) progression.upgradeWall(p, slot);
+  progression.upgradeCastle(p);
+  progression.upgradeCastle(p);
+  assert.equal(p.castle.walls[2], 2, 'the new column matches the weakest room');
 });

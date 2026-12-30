@@ -2,21 +2,23 @@
 import { h, icon, priceTag, bar } from '../dom.js';
 import { app, register, header, rerender, buy } from '../app.js';
 import {
-  castleSize, perkSlots, cellHealth, FORT_TIERS, fortTier, MAX_CASTLE_LEVEL, MAX_FORT_LEVEL,
-  sanitizeLoadout, buildCastle, buildCrew,
+  castleSize, perkSlots, builtSlots, GRID_COLS, MAX_CASTLE_LEVEL, sanitizeLoadout, buildCastle, buildCrew,
 } from '../../core/castle.js';
 import { PERKS, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from '../../core/data/perks.js';
 import { WHEELS, wheelStats, MAX_WHEEL_LEVEL } from '../../core/data/wheels.js';
 import {
-  priceOf, staffDiscount, upgradeCastle, upgradeFort, upgradePerk, togglePerk,
+  priceOf, staffDiscount, upgradeCastle, upgradeWall, upgradePerk, togglePerk,
   buyWheels, upgradeWheels, equipWheels, trainStaff,
 } from '../../core/progression.js';
 import { loadoutOf } from '../../core/profile.js';
-import { drawCastle, drawRunningGear } from '../../render/castleart.js';
+import { drawCastle, drawRunningGear, wallImage } from '../../render/castleart.js';
+import { MAX_WALL, wallName, wallHealth } from '../../core/walls.js';
+import { CELL_W, CELL_H, BASE_H } from '../../core/config.js';
 import { canAfford } from '../../core/wallet.js';
 import { play } from '../../audio/sound.js';
 
 let tab = 'keep';
+let chosenRoom = null; // grid slot picked for fortifying
 
 /** Redraws a canvas while it is on screen. */
 function animate(canvas, paint) {
@@ -28,7 +30,8 @@ function animate(canvas, paint) {
   return canvas;
 }
 
-export function castlePreview(loadout, width = 400, height = 360) {
+/** `marked` picks out one room: its place in the loadout's wall list. */
+export function castlePreview(loadout, width = 400, height = 360, marked = -1) {
   const canvas = h('canvas', { width: width * 2, height: height * 2, style: `width:${width}px;height:${height}px`, class: 'preview' });
   const ctx = canvas.getContext('2d');
   return animate(canvas, (t) => {
@@ -44,6 +47,13 @@ export function castlePreview(loadout, width = 400, height = 360) {
     ctx.ellipse(0, 6, castle.cols * 42, 14, 0, 0, Math.PI * 2);
     ctx.fill();
     drawCastle(ctx, { castle, crew }, { t, cutaway: false });
+    if (marked >= 0) {
+      const col = marked % castle.cols;
+      const row = Math.floor(marked / castle.cols);
+      ctx.strokeStyle = '#ffe066';
+      ctx.lineWidth = 3 + Math.sin(t * 5);
+      ctx.strokeRect(-(castle.cols * CELL_W) / 2 + col * CELL_W + 2, -(BASE_H + (row + 1) * CELL_H) + 2, CELL_W - 4, CELL_H - 4);
+    }
   });
 }
 
@@ -61,21 +71,57 @@ const delta = (rows) => h('div', { class: 'delta' }, rows.map(([name, now, next]
   'span', null, `${name} ${now}`, next !== undefined && next !== now ? h('em', null, ` → ${next}`) : null,
 )));
 
+/** The keep's rooms as a grid, to pick which wall the masons work on next. */
+function wallCard(p, slots, picked) {
+  const { cols, rows } = castleSize(p.castle.level);
+  const level = p.castle.walls[picked];
+  const maxed = level >= MAX_WALL;
+  const bonus = picked < GRID_COLS ? 1 + 0.1 * (p.equipped.includes('bulwark') ? p.perks.bulwark : 0) : 1;
+  const health = (wall) => Math.round(wallHealth(wall, p.castle.level) * bonus);
+  const swatch = (wall) => `background-image:url(${wallImage(wall)})`;
+  const room = (slot) => h('button', {
+    class: `wall-room${slot === picked ? ' on' : ''}`,
+    style: swatch(p.castle.walls[slot]),
+    title: `${wallName(p.castle.walls[slot])} · ${p.castle.walls[slot]} of ${MAX_WALL}`,
+    'aria-label': `Room ${slot + 1}: ${wallName(p.castle.walls[slot])}`,
+    onclick: () => {
+      chosenRoom = slot;
+      play('click');
+      rerender();
+    },
+  }, h('b', null, String(p.castle.walls[slot])));
+  return h('div', { class: 'wall-card' },
+    h('h3', null, 'Walls', h('em', null, 'one room at a time')),
+    h('div', { class: 'wall-work' },
+      // Top floor first, back of the keep on the left.
+      h('div', { class: 'wall-grid', style: `grid-template-columns:repeat(${cols}, auto)` },
+        Array.from({ length: rows }, (_, i) => rows - 1 - i).flatMap((row) => slots.slice(row * cols, (row + 1) * cols).map(room))),
+      h('div', { class: 'grow' },
+        h('b', null, wallName(level)),
+        maxed ? h('p', null, 'As strong as walls get.') : h('p', null, `Next: ${wallName(level + 1)}`),
+        delta([['Room health', health(level), maxed ? undefined : health(level + 1)]]),
+        maxed
+          ? h('span', { class: 'maxed' }, icon('check', 24), 'Max')
+          : upgradeButton('Fortify', priceOf.wall(p, picked), (q) => upgradeWall(q, picked), `${wallName(level + 1)} walls raised.`))),
+    h('div', { class: 'ladder', title: 'Every material, weakest to strongest' },
+      Array.from({ length: MAX_WALL }, (_, i) => h('i', { class: i + 1 === level ? 'on' : '', style: swatch(i + 1), title: wallName(i + 1) }))));
+}
+
 function keepTab(p) {
   const size = castleSize(p.castle.level);
   const maxCastle = p.castle.level >= MAX_CASTLE_LEVEL;
-  const maxFort = p.castle.fort >= MAX_FORT_LEVEL;
   const next = castleSize(Math.min(MAX_CASTLE_LEVEL, p.castle.level + 1));
   const slots = perkSlots(p.castle.level);
   const nextSlots = perkSlots(Math.min(MAX_CASTLE_LEVEL, p.castle.level + 1));
-  const hp = cellHealth(p.castle.fort, p.castle.level);
+  const built = builtSlots(p.castle.level);
+  // Until a room is picked, offer the weakest one.
+  const picked = built.includes(chosenRoom) ? chosenRoom : built.reduce((a, b) => (p.castle.walls[b] < p.castle.walls[a] ? b : a));
   return h('div', { class: 'columns' },
     h('section', { class: 'panel grow stage' },
-      castlePreview(loadoutOf(p), 460, Math.round(Math.max(330, Math.min(540, innerHeight * 0.6)))),
+      castlePreview(loadoutOf(p), 460, Math.round(Math.max(330, Math.min(540, innerHeight * 0.6))), built.indexOf(picked)),
       h('div', { class: 'stat-chips' },
         h('span', { class: 'chip' }, icon('castle', 20), `${size.cols}×${size.rows} rooms`),
-        h('span', { class: 'chip' }, icon('helm', 20), `${size.crew} heroes`),
-        h('span', { class: 'chip' }, icon('heart', 20), `${hp} per room`))),
+        h('span', { class: 'chip' }, icon('helm', 20), `${size.crew} heroes`))),
     h('section', { class: 'panel', style: 'width:520px;flex:none;max-width:52%' },
       h('div', { class: 'upgrade-card' },
         emblem('castle', `Level ${p.castle.level}`),
@@ -89,14 +135,7 @@ function keepTab(p) {
             ['Perk slots', slots.offense + slots.defense, maxCastle ? undefined : nextSlots.offense + nextSlots.defense],
           ])),
         maxCastle ? h('span', { class: 'maxed' }, icon('check', 24), 'Max') : upgradeButton('Enlarge', priceOf.castle(p), upgradeCastle, 'Your castle has grown!')),
-      h('div', { class: 'upgrade-card' },
-        emblem('shield', `Level ${p.castle.fort}`),
-        h('div', { class: 'grow' },
-          h('h3', null, `Walls · ${FORT_TIERS[fortTier(p.castle.fort)]}`),
-          h('p', null, 'Tougher rooms. A new material every four levels.'),
-          bar(p.castle.fort / MAX_FORT_LEVEL, `${p.castle.fort} / ${MAX_FORT_LEVEL}`),
-          delta([['Room health', hp, maxFort ? undefined : cellHealth(p.castle.fort + 1, p.castle.level)]])),
-        maxFort ? h('span', { class: 'maxed' }, icon('check', 24), 'Max') : upgradeButton('Fortify', priceOf.fort(p), upgradeFort, 'The masons are done. Walls reinforced!'))));
+      wallCard(p, built, picked)));
 }
 
 function perkTab(p) {

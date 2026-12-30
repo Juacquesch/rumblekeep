@@ -13,8 +13,9 @@ import {
   sanitizeLoadout, buildCastle, buildCrew, settle, driveCastle, heroPos, cellCentre,
   castleHealth, inLiquid,
 } from './castle.js';
-import { newTally, damageCell, damageHero, settleCastle } from './damage.js';
+import { newTally, damageCell, damageHero, settleCastle, mendCell } from './damage.js';
 import { makeProjectile, stepProjectile, lightningStrike } from './projectiles.js';
+import { refreshRings, offerSigils, syncSigils, clearSpent } from './rings.js';
 
 export const OMENS = {
   meteors: { name: 'Meteor Shower', desc: 'Burning rocks fall across the field.' },
@@ -29,54 +30,13 @@ const OMEN_LENGTH = 4;
 
 export const omenActive = (state, id) => !!state.omen && state.omen.id === id && state.round < state.omen.until;
 
+/** The stretch of sky over the middle ground, where rings and balloons turn up. */
 function fieldRegion(state) {
   const a = state.sides[0].castle.x;
   const b = state.sides[1].castle.x;
   const lo = Math.min(a, b) + (Math.abs(b - a)) * 0.2;
   const hi = Math.max(a, b) - (Math.abs(b - a)) * 0.2;
   return { lo, hi };
-}
-
-function rollFields(state) {
-  const { lo, hi } = fieldRegion(state);
-  const types = Object.keys(FIELDS);
-  const out = [];
-  let tries = 0;
-  const count = 3;
-  while (out.length < count && tries++ < 60) {
-    const x = range(state.rng, lo, hi);
-    const ground = Math.min(heightAt(state.h, x), 1100);
-    const y = clamp(ground - range(state.rng, 190, 470), 300, 860);
-    if (out.some((f) => Math.hypot(f.x - x, f.y - y) < 170)) continue;
-    // Keep at least one helpful ring and one hazard on the field.
-    let pool = types;
-    if (out.length === 0) pool = types.filter((t) => FIELDS[t].good);
-    if (out.length === 1) pool = types.filter((t) => !FIELDS[t].good);
-    out.push({
-      id: state.nextId++,
-      type: weighted(state.rng, pool, (t) => FIELDS[t].weight),
-      x, y,
-      dx: range(state.rng, -26, 26),
-      dy: range(state.rng, -16, 16),
-    });
-  }
-  return out;
-}
-
-function driftFields(state) {
-  const { lo, hi } = fieldRegion(state);
-  for (const f of state.fields) {
-    f.x += f.dx;
-    f.y += f.dy;
-    if (f.x < lo || f.x > hi) {
-      f.dx = -f.dx;
-      f.x = clamp(f.x, lo, hi);
-    }
-    if (f.y < 300 || f.y > 860 || f.y > heightAt(state.h, f.x) - 110) {
-      f.dy = -f.dy;
-      f.y = clamp(Math.min(f.y, heightAt(state.h, f.x) - 110), 300, 860);
-    }
-  }
 }
 
 function makeBalloon(state, kind) {
@@ -111,7 +71,10 @@ export function createBattle({ seed, biomeId, sides, first }) {
     h: map.heights,
     liquidY: map.liquidY,
     obstacles: map.obstacles,
-    fields: [],
+    fields: [], // power rings in the air
+    pickups: [], // sigils on the ground
+    owed: null, // the side due a sigil next, to even things up
+    ringT: 0, // the clock the rings move by
     balloons: [],
     wind: 0,
     gravityMult: biome.gravity,
@@ -143,7 +106,6 @@ export function createBattle({ seed, biomeId, sides, first }) {
       tally: newTally(),
     });
   }
-  state.fields = rollFields(state);
   state.active = first === 0 || first === 1 ? first : int(rng, 0, 1);
   // Going second is a disadvantage, so that side starts with some Royal Fury banked.
   state.sides[1 - state.active].fury = 35;
@@ -184,10 +146,9 @@ function burnAndRecover(state, side, events) {
       }
     });
     if (worst) {
-      const before = worst.hp;
-      worst.hp = Math.min(worst.max, worst.hp + 7 * repair);
+      const amount = mendCell(worst, 7 * repair);
       const p = cellCentre(castle, index);
-      events.push({ type: 'repair', x: p.x, y: p.y, side, amount: worst.hp - before });
+      events.push({ type: 'repair', x: p.x, y: p.y, side, amount });
     }
   }
 
@@ -249,7 +210,7 @@ function startOmen(state, events) {
         const p = heroPos(s.castle, hero);
         if (gain) events.push({ type: 'heal', x: p.x, y: p.y, amount: gain, side });
       }
-      for (const cell of s.castle.cells) if (cell.hp > 0) cell.hp = Math.min(cell.max, cell.hp + 15);
+      for (const cell of s.castle.cells) if (cell.hp > 0) mendCell(cell, 15);
     });
   } else if (id === 'quake') {
     for (let i = 0; i < 7; i++) {
@@ -271,9 +232,10 @@ function startTurn(state, events) {
   const biome = BIOME_BY_ID[state.biomeId];
   me.turns++;
 
+  refreshRings(state);
+  offerSigils(state, side, events);
+  syncSigils(state, events);
   if (state.round > 1) {
-    if (state.round % 4 === 1) state.fields = rollFields(state);
-    else driftFields(state);
     for (const b of state.balloons) b.x += b.dx;
     state.balloons = state.balloons.filter((b) => b.x > 100 && b.x < WORLD_W - 100);
   }
@@ -348,7 +310,7 @@ export function shotSpec(state, side, member, fury) {
     spec.charDmg *= 1.5;
     spec.radius *= 1.3;
     spec.crater = (spec.crater || 0) * 1.2;
-    if (spec.kind === 'arrow') spec.count += 4;
+    if (spec.count > 1) spec.count += 2; // a fuller volley for those who fire one
     if (spec.repair) spec.repair *= 1.8;
     if (spec.heal) spec.heal *= 1.8;
     if (spec.mound) spec.mound *= 1.3;
@@ -400,7 +362,9 @@ export function drive(state, distance) {
     BIOME_BY_ID[state.biomeId],
   );
   state.sides[side].tally.distance += Math.abs(result.moved);
-  return result;
+  const events = [];
+  if (result.moved) syncSigils(state, events);
+  return { ...result, events };
 }
 
 export function fire(state, action, events = []) {
@@ -413,6 +377,8 @@ export function fire(state, action, events = []) {
   if (!Number.isFinite(action.angle) || !Number.isFinite(action.power)) {
     return { ok: false, error: 'Bad aim.' };
   }
+  // The rings are where they were when the shooter let go.
+  if (Number.isFinite(action.t) && action.t >= 0 && action.t < 1e7) state.ringT = action.t;
   const power = clamp(action.power, 0.15, 1);
   const fury = !!action.fury && me.fury >= FURY_MAX;
   const spec = shotSpec(state, side, member, fury);
@@ -468,6 +434,9 @@ function finishResolution(state, events) {
     state.phase = 'done';
     return;
   }
+  state.ringT += state.resolveTime;
+  clearSpent(state);
+  syncSigils(state, events);
   if (state.resolveKind === 'omen') {
     state.phase = 'aim';
     state.resolveKind = null;
@@ -497,6 +466,23 @@ export function step(state, events) {
     state.delayed = [];
   }
   if (!state.projectiles.length && !state.delayed.length) finishResolution(state, events);
+  return events;
+}
+
+/**
+ * The practice range: after a shot (run with `simulate` on) the same side goes again.
+ * Fires and acid left on the target still take their toll, so their worth can be seen.
+ */
+export function practiceAgain(state, events = []) {
+  if (state.phase !== 'done') return events;
+  state.ringT += state.resolveTime;
+  state.resolveTime = 0;
+  for (const ring of state.fields) ring.spent = false;
+  burnAndRecover(state, 1, events);
+  for (const hero of state.sides[1].crew) hero.stun = 0;
+  state.active = 0;
+  state.phase = 'aim';
+  state.resolveKind = null;
   return events;
 }
 

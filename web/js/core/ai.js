@@ -4,7 +4,11 @@ import { GRAVITY, DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, FURY_MAX
 import { makeRng, next, range, int, chance, pick, gauss } from './rng.js';
 import { heightAt } from './terrain.js';
 import { toLocal, heroPos, castleWidth, castleHeight, castleSize, perkSlots, MAX_CASTLE_LEVEL } from './castle.js';
+import { standsOn } from './rings.js';
+import { FIELDS } from './data/fields.js';
 import { distanceToCell } from './damage.js';
+import { solidAt } from './projectiles.js';
+import { cover, clampWall } from './walls.js';
 import { fire, resolveAll, shotSpec, muzzle, usableHeroes, drive } from './battle.js';
 import { HEROES, HERO_BY_ID } from './data/heroes.js';
 import { PERKS } from './data/perks.js';
@@ -41,7 +45,7 @@ function traceShot(state, side, spec, origin, angle, speed) {
       const col = clamp(Math.floor((local.x + half) / CELL_W), 0, castle.cols - 1);
       const row = clamp(Math.floor((-local.y - BASE_H) / CELL_H), 0, castle.rows - 1);
       const index = row * castle.cols + col;
-      if (castle.cells[index].hp > 0) return { x, y, type: 'room' };
+      if (solidAt(castle, castle.cells[index], local)) return { x, y, type: 'room' };
       const hero = crew.find((h) => h.alive && h.cell === index);
       if (hero) {
         const p = heroPos(castle, hero);
@@ -72,7 +76,7 @@ function traceShot(state, side, spec, origin, angle, speed) {
 /** How much the AI "knows" about a hero's position: walls hide them until they act. */
 function knowledge(state, enemy, hero, skill) {
   const castle = state.sides[enemy].castle;
-  if (castle.cells[hero.cell].hp <= 0) return 1;
+  if (cover(castle.cells[hero.cell]) < 0.5) return 1; // they can be seen
   if (hero.revealed) return 0.35 + 0.65 * skill;
   return 0.18;
 }
@@ -97,8 +101,8 @@ function estimate(state, side, spec, hit, skill) {
     const d = Math.max(0, Math.hypot(p.x - hit.x, p.y - hit.y) - CHAR_R);
     nearest = Math.min(nearest, d);
     if (d > radius) continue;
-    const exposed = foe.castle.cells[hero.cell].hp <= 0;
-    const dmg = spec.charDmg * (1 - 0.6 * (d / radius)) * (exposed ? 1 : 0.22);
+    const shelter = cover(foe.castle.cells[hero.cell]);
+    const dmg = spec.charDmg * (1 - 0.6 * (d / radius)) * (1 - 0.78 * shelter);
     const k = knowledge(state, enemy, hero, skill);
     score += 2 * Math.min(hero.hp, dmg) * k + (dmg >= hero.hp ? 70 * k : 0);
   }
@@ -171,10 +175,10 @@ function evaluate(before, after, side, state, skill) {
 const elevationToAngle = (facing, elevation) => (facing > 0 ? -elevation : -Math.PI + elevation);
 
 /**
- * Generator so the UI can spread the search over several frames.
- * Returns { crew, angle, power, fury } or null when nothing can act.
+ * Generator so the UI can spread the search over several frames. `t` is the ring clock
+ * at which the shot will be let go. Returns { crew, angle, power, fury, t } or null.
  */
-export function* planShot(state, { skill, rng }) {
+export function* planShot(state, { skill, rng, t = state.ringT }) {
   const side = state.active;
   const me = state.sides[side];
   let usable = usableHeroes(state, side);
@@ -225,7 +229,7 @@ export function* planShot(state, { skill, rng }) {
   }
   if (!candidates.length) {
     return {
-      crew: usable[0], angle: elevationToAngle(me.castle.facing, Math.PI / 4), power: 0.8, fury: false,
+      crew: usable[0], angle: elevationToAngle(me.castle.facing, Math.PI / 4), power: 0.8, fury: false, t,
     };
   }
 
@@ -234,7 +238,7 @@ export function* planShot(state, { skill, rng }) {
     const sim = structuredClone(state);
     sim.simulate = true;
     sim.rng = makeRng(int(rng, 1, 1e9)); // the AI may not peek at the real dice
-    fire(sim, { crew: c.crew, angle: c.angle, power: c.power, fury: useFury });
+    fire(sim, { crew: c.crew, angle: c.angle, power: c.power, fury: useFury, t });
     resolveAll(sim);
     c.score = evaluate(before, sim, side, state, skill) + c.rough * 0.04;
     if (++done % 4 === 0) yield;
@@ -252,6 +256,7 @@ export function* planShot(state, { skill, rng }) {
     angle: choice.angle + gauss(rng) * (0.115 * sloppiness + 0.004),
     power: clamp(choice.power + gauss(rng) * (0.075 * sloppiness + 0.003), 0.15, 1),
     fury: useFury,
+    t,
   };
 }
 
@@ -262,10 +267,26 @@ export function planShotNow(state, options) {
   return r.value;
 }
 
+/** The drive that would put the keep over `x`, or null if it is too far for this turn. */
+function driveOnto(castle, x) {
+  const need = Math.abs(x - castle.x) - (castleWidth(castle) / 2 - 16);
+  return need > 0 && need <= castle.driveLeft ? Math.sign(x - castle.x) * need : null;
+}
+
 /** Decides whether to reposition before shooting. Returns a signed distance. */
 export function planDrive(state, { skill, rng }) {
   const castle = state.sides[state.active].castle;
   if (castle.rooted > 0 || castle.frozen > 0) return 0;
+  // Sigils first: fetch a helpful one, and get off a harmful one.
+  for (const sigil of state.pickups) {
+    if (FIELDS[sigil.type].good) {
+      const d = driveOnto(castle, sigil.x);
+      if (d !== null && chance(rng, 0.25 + 0.7 * skill)) return d;
+    } else if (standsOn(castle, sigil.x) && chance(rng, 0.2 + 0.8 * skill)) {
+      return (castle.x >= sigil.x ? 1 : -1) * castleWidth(castle);
+    }
+  }
+  if (state.fields.some((f) => f.side === state.active && FIELDS[f.type].good)) return 0; // staying put
   const here = heightAt(state.h, castle.x);
   const left = heightAt(state.h, castle.x - 150);
   const right = heightAt(state.h, castle.x + 150);
@@ -298,7 +319,9 @@ export function aiLoadout(player, rng) {
   if (castleLevel > 1 && !chance(rng, 0.3 + skill * 0.6)) castleLevel--;
   castleLevel = clamp(castleLevel, 1, MAX_CASTLE_LEVEL);
   const size = castleSize(castleLevel);
-  const fort = clamp((player.fort || 1) - (chance(rng, 0.5) ? 1 : 0), 1, 20);
+  // Built from the same stock as the player's keep, a shade weaker here and there.
+  const stock = player.walls?.length ? player.walls : [1];
+  const walls = Array.from({ length: size.cols * size.rows }, () => clampWall(pick(rng, stock) - (chance(rng, 0.35) ? 1 : 0)));
 
   const owned = new Set(player.owned || []);
   const pool = HEROES.filter((h) => RARITY_LEVEL[h.rarity] <= level || owned.has(h.id));
@@ -347,7 +370,7 @@ export function aiLoadout(player, rng) {
   return {
     name: AI_NAMES[int(rng, 0, AI_NAMES.length - 1)],
     castleLevel,
-    fort,
+    walls,
     wheels: { id: pick(rng, wheels), level: clamp(1 + Math.floor((level - 1) / 4), 1, 10) },
     perks,
     crew,

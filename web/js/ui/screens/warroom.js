@@ -1,7 +1,9 @@
 // Before battle: place heroes in the keep, pick a world, see what is at stake.
 import { h, heroPortrait, icon, rewardChips } from '../dom.js';
 import { app, show, register, header, rerender, save, toast } from '../app.js';
-import { castleSize, cellHealth, FORT_TIERS, fortTier } from '../../core/castle.js';
+import { castleSize, builtSlots, GRID_COLS } from '../../core/castle.js';
+import { wallName, wallHealth } from '../../core/walls.js';
+import { wallImage } from '../../render/castleart.js';
 import { HERO_BY_ID, HEROES, RARITIES } from '../../core/data/heroes.js';
 import { WHEEL_BY_ID } from '../../core/data/wheels.js';
 import { PERK_BY_ID } from '../../core/data/perks.js';
@@ -12,6 +14,14 @@ import { aiSkill } from '../../core/ai.js';
 import { play } from '../../audio/sound.js';
 
 let held = null; // hero type waiting to be placed
+
+/** "Stone to Iron walls", or one name when every room matches. */
+function wallSummary(p) {
+  const walls = builtSlots(p.castle.level).map((slot) => p.castle.walls[slot]);
+  const low = Math.min(...walls);
+  const high = Math.max(...walls);
+  return low === high ? `${wallName(low)} walls` : `${wallName(low)} to ${wallName(high)}`;
+}
 let world = 'random';
 
 export const chosenWorld = () => (world === 'random' ? undefined : world);
@@ -99,8 +109,11 @@ register('warroom', (root, params) => {
   for (let row = size.rows - 1; row >= 0; row--) {
     for (let col = 0; col < size.cols; col++) {
       const member = p.castle.crew.find((m) => m.col === col && m.row === row);
+      const wall = p.castle.walls[row * GRID_COLS + col];
       grid.append(h('button', {
         class: `room${member ? ' filled' : ''}${held && member?.type === held ? ' held' : ''}`,
+        style: `--wall:url(${wallImage(wall)})`,
+        title: `${wallName(wall)} room · ${wallHealth(wall, p.castle.level)} health`,
         draggable: member ? 'true' : null,
         onclick: () => {
           if (held) drop(held, col, row);
@@ -162,7 +175,7 @@ register('warroom', (root, params) => {
   }));
 
   root.append(
-    header(params.local ? 'Two players, one Mac' : 'War room'),
+    header(params.local ? 'Local PvP' : 'War room'),
     h('div', { class: 'columns' },
       h('section', { class: 'panel grow keep-panel' },
         h('h2', null, `Your keep · ${p.castle.crew.length}/${size.crew} heroes`),
@@ -195,7 +208,7 @@ register('warroom', (root, params) => {
           worlds,
           h('h2', { style: 'margin-top:14px' }, 'Your keep'),
           h('div', { class: 'summary' },
-            h('span', { class: 'chip' }, icon('shield', 18), `${FORT_TIERS[fortTier(p.castle.fort)]} · ${cellHealth(p.castle.fort, p.castle.level)}`),
+            h('span', { class: 'chip' }, icon('shield', 18), wallSummary(p)),
             h('span', { class: 'chip' }, icon('wheel', 18), `${wheels.name} ${p.wheels.owned[wheels.id]}`),
             p.equipped.map((id) => h('span', { class: 'chip' }, icon(id, 18), `${PERK_BY_ID[id].name} ${p.perks[id]}`))),
           h('button', { class: 'btn small plain', style: 'margin-top:10px', onclick: () => show('workshop') }, 'Change keep')),

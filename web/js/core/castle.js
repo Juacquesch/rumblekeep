@@ -6,9 +6,9 @@ import { heightAt, pave } from './terrain.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL, heroToughness } from './data/heroes.js';
 import { wheelStats } from './data/wheels.js';
 import { PERKS, MAX_PERK_LEVEL } from './data/perks.js';
+import { clampWall, wallHealth } from './walls.js';
 
 export const MAX_CASTLE_LEVEL = 20;
-export const MAX_FORT_LEVEL = 20;
 
 export function castleSize(level) {
   if (level >= 16) return { cols: 4, rows: 4, crew: 6 };
@@ -19,16 +19,21 @@ export function castleSize(level) {
   return { cols: 2, rows: 2, crew: 3 };
 }
 
+export const GRID_COLS = 4; // the war room grid at its largest
+export const GRID_SLOTS = GRID_COLS * GRID_COLS;
+
+/** The places in the war room grid that a castle of this level has rooms in. */
+export function builtSlots(level) {
+  const { cols, rows } = castleSize(level);
+  return Array.from({ length: cols * rows }, (_, i) => Math.floor(i / cols) * GRID_COLS + (i % cols));
+}
+
 export function perkSlots(level) {
   return {
     offense: level >= 10 ? 3 : level >= 4 ? 2 : 1,
     defense: level >= 12 ? 3 : level >= 6 ? 2 : 1,
   };
 }
-
-export const FORT_TIERS = ['Timber', 'Fieldstone', 'Granite', 'Ironbound', 'Runestone'];
-export const fortTier = (fort) => Math.min(FORT_TIERS.length - 1, Math.floor((fort - 1) / 4));
-export const cellHealth = (fort, level) => Math.round(100 * (1 + 0.08 * (fort - 1)) * (1 + 0.015 * (level - 1)));
 
 const int = (v, lo, hi, dflt) => (Number.isFinite(v) ? clamp(Math.round(v), lo, hi) : dflt);
 
@@ -79,7 +84,8 @@ export function sanitizeLoadout(raw) {
   return {
     name: String(src.name || 'Castellan').replace(/[<>\u0000-\u001f]/g, '').slice(0, 20) || 'Castellan',
     castleLevel,
-    fort: int(src.fort, 1, MAX_FORT_LEVEL, 1),
+    // One wall level per room, row by row, columns counted from the back.
+    walls: Array.from({ length: size.cols * size.rows }, (_, i) => clampWall(Array.isArray(src.walls) ? src.walls[i] : 1)),
     wheels: { id: wheels.id, level: wheels.level },
     perks,
     crew,
@@ -91,13 +97,14 @@ export function sanitizeLoadout(raw) {
 export function buildCastle(loadout, side, x) {
   const size = castleSize(loadout.castleLevel);
   const facing = side === 0 ? 1 : -1;
-  const hp = cellHealth(loadout.fort, loadout.castleLevel);
   const bulwark = loadout.perks.bulwark || 0;
   const cells = [];
   for (let r = 0; r < size.rows; r++) {
     for (let c = 0; c < size.cols; c++) {
+      const wall = loadout.walls[r * size.cols + (facing > 0 ? c : size.cols - 1 - c)];
+      const hp = wallHealth(wall, loadout.castleLevel);
       const max = r === 0 ? Math.round(hp * (1 + 0.1 * bulwark)) : hp;
-      cells.push({ c, r, hp: max, max, burn: 0, acid: 0 });
+      cells.push({ c, r, hp: max, max, burn: 0, acid: 0, wall, broken: 0 });
     }
   }
   const ward = loadout.perks.ward || 0;
@@ -110,8 +117,6 @@ export function buildCastle(loadout, side, x) {
     cols: size.cols,
     rows: size.rows,
     level: loadout.castleLevel,
-    fort: loadout.fort,
-    tier: fortTier(loadout.fort),
     cells,
     wheels: wheelStats(loadout.wheels.id, loadout.wheels.level),
     perks: { ...loadout.perks },

@@ -171,9 +171,10 @@ const SOUNDS = {
     tone(g, { freq: 140, to: 46, len: 0.36, gain: 0.42, attack: 0.006, wet: 0.2 });
     air(g, { len: 0.34, gain: 0.3, from: 850, to: 90, attack: 0.006, wet: 0.25 });
   },
-  bow: (g) => {
-    tone(g, { freq: 300, to: 170, type: 'triangle', len: 0.18, gain: 0.18, attack: 0.004 });
-    air(g, { len: 0.3, gain: 0.1, from: 700, to: 1900, type: 'bandpass', attack: 0.06 });
+  pixie: (g) => [12, 16, 19, 23, 26].forEach((n, i) => bell(g, step(n), { at: i * 0.035, gain: 0.045, len: 0.4 })),
+  laser: (g) => {
+    tone(g, { freq: 1150, to: 260, type: 'triangle', len: 0.3, gain: 0.13, attack: 0.006, wet: 0.3 });
+    tone(g, { at: 0.02, freq: 580, to: 150, len: 0.32, gain: 0.12, attack: 0.008 });
   },
   magic: (g) => [0, 4, 7, 11].forEach((n, i) => bell(g, step(n), { at: i * 0.05, gain: 0.07, len: 0.6 })),
   boom: (g) => {
@@ -243,6 +244,7 @@ const SOUNDS = {
     for (const n of [-12, -8, -5]) tone(g, { at: 0.97, freq: step(n), type: 'triangle', len: 1.6, gain: 0.08, attack: 0.15, wet: 0.5 });
   },
   defeat: (g) => [0, -2, -5, -9].forEach((n, i) => tone(g, { at: i * 0.3, freq: step(n - 12), type: 'triangle', len: 0.9, gain: 0.13, attack: 0.05, wet: 0.5 })),
+  tick: (g) => knock(g, 620, { gain: 0.09 }),
   drive: (g) => air(g, { len: 0.2, gain: 0.13, from: 300, to: 110, attack: 0.04 }),
   creak: (g) => tone(g, { freq: 170, to: 225, type: 'triangle', len: 0.09, gain: 0.05, attack: 0.02 }),
 };
@@ -275,12 +277,12 @@ export async function renderSound(name, seconds = 2.5, sampleRate = 44100) {
   return (await ac.startRendering()).getChannelData(0);
 }
 
-const FIRE_SOUNDS = { ball: 'cannon', bomb: 'cannon', mortar: 'cannon', arrow: 'bow', bolt: 'bow', drill: 'cannon', egg: 'cannon' };
+const FIRE_SOUNDS = { ball: 'cannon', bomb: 'cannon', mortar: 'cannon', pixie: 'pixie', laser: 'laser', drill: 'cannon', egg: 'cannon' };
 
 export function playEvent(ev) {
   switch (ev.type) {
     case 'fire': play(FIRE_SOUNDS[ev.kind] || 'magic'); break;
-    case 'explosion': play(ev.kind === 'arrow' || ev.kind === 'bolt' ? 'hit' : 'boom'); break;
+    case 'explosion': play(ev.kind === 'pixie' || ev.kind === 'laser' ? 'hit' : 'boom'); break;
     case 'breach': play('crack'); break;
     case 'death': play('death'); break;
     case 'lightning': play('thunder'); break;
@@ -289,7 +291,8 @@ export function playEvent(ev) {
     case 'ring': play(['weaken', 'heavy', 'jinx', 'mirror'].includes(ev.ring) ? 'hex' : 'ring'); break;
     case 'repair': case 'heal': play('heal'); break;
     case 'ward': case 'gargoyle': play('ward'); break;
-    case 'loot': play('coin'); break;
+    case 'loot': case 'sigil': play('coin'); break;
+    case 'claim': play('ring'); break;
     case 'omen': case 'sudden': play('omen'); break;
     case 'drill': case 'mound': play('crack'); break;
     default: break;

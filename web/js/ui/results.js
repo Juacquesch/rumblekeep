@@ -117,7 +117,7 @@ export function showResults(state, ev, outcome, params) {
       : h('p', { class: 'hint' }, 'The battle ended too early for a payout.'),
     h('div', { class: 'progress' },
       progress('star', `Level ${p.level}`, `+${summary.xp} XP`, p.xp / xpToNext(p.level), `${p.xp} / ${xpToNext(p.level)} XP`, 'xp'),
-      progress('trophy', rank.name, `+${summary.rankGain || 0} trophies`, rank.progress, rank.next ? `${p.rankPoints} / ${rank.next.at}` : `${p.rankPoints}`, 'rank')),
+      progress('trophy', rank.name, `+${summary.rankGain || 0} trophies`, rank.progress, rank.next ? `${p.rankPoints} / ${rank.next.at}` : `${p.rankPoints}`, 'trophies')),
     news.length ? h('div', { class: 'news' }, news.map(([art, text]) => h('div', { class: 'joy' }, icon(art, 18), text))) : null,
     h('div', { class: 'row' }, button('Menu', 'plain', leave), openChest, again));
   tiles.slice(0, 12).forEach((_, i) => setTimeout(() => el.isConnected && play('reveal'), 900 + i * 100));

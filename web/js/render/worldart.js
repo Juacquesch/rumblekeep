@@ -3,6 +3,7 @@ import { COL_W, WORLD_W, WORLD_H, CEIL_Y, clamp } from '../core/config.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { FIELDS, FIELD_R } from '../core/data/fields.js';
 import { heightAt, TERRAIN_COLS } from '../core/terrain.js';
+import { ringAt, ringClock, standsOn } from '../core/rings.js';
 import { rr, circle, poly, inked, shade, rgba, noise, star, flame, INK } from './draw.js';
 
 const EDGE = 1400; // scenery continues past the playable edges
@@ -80,13 +81,14 @@ export function drawTerrain(ctx, state, view) {
         ctx.strokeStyle = g.topDark;
         ctx.lineWidth = 2.4;
         ctx.beginPath();
+        const sway = Math.sin(view.t * 2.1 + x * 0.05) * 2.6;
         for (const d of [-5, 0, 5]) {
           ctx.moveTo(gx, y);
-          ctx.quadraticCurveTo(gx + d * 0.6, y - 7, gx + d, y - 9 - n * 6);
+          ctx.quadraticCurveTo(gx + d * 0.6, y - 7, gx + d + sway, y - 9 - n * 6);
         }
         ctx.stroke();
         if (n > 0.86) {
-          circle(ctx, gx, y - 14, 3.4);
+          circle(ctx, gx + sway, y - 14, 3.4);
           inked(ctx, noise(x, 80) > 0.5 ? '#ffe066' : '#ff9ec4', 1.4);
         }
         break;
@@ -104,7 +106,7 @@ export function drawTerrain(ctx, state, view) {
         inked(ctx, '#d7b3ff', 1.4);
         break;
       case 'glowcap':
-        circle(ctx, gx, y - 7, 3 + n * 2);
+        circle(ctx, gx, y - 7, 3 + n * 2 + Math.sin(view.t * 3 + x) * 0.8);
         inked(ctx, noise(x, 81) > 0.5 ? '#ff85b5' : '#8ff5ff', 1.4);
         break;
       default:
@@ -217,12 +219,25 @@ export function drawObstacles(ctx, state, view) {
   }
 }
 
+/** The line a ring travels, so its next position can be read and timed. */
+function ringTrail(ctx, state, f, color) {
+  ctx.fillStyle = rgba(color, 0.55);
+  for (let i = 0; i < 26; i++) {
+    const p = ringAt(state, f, (i / 26) * f.period);
+    circle(ctx, p.x, p.y, 2.6);
+    ctx.fill();
+  }
+}
+
 export function drawFields(ctx, state, view) {
+  const clock = ringClock(state);
   for (const f of state.fields) {
     const def = FIELDS[f.type];
-    const bob = Math.sin(view.t * 2 + f.id) * 3;
-    const x = f.x;
-    const y = f.y + bob;
+    const { x, y } = ringAt(state, f, clock);
+    ctx.save();
+    // A ring that has been used fades while the rest of the volley is in the air.
+    if (f.spent) ctx.globalAlpha = 0.35;
+    else ringTrail(ctx, state, f, def.color);
     const glow = ctx.createRadialGradient(x, y, 8, x, y, FIELD_R * 1.7);
     glow.addColorStop(0, rgba(def.color, def.good ? 0.4 : 0.55));
     glow.addColorStop(1, rgba(def.color, 0));
@@ -254,14 +269,51 @@ export function drawFields(ctx, state, view) {
       circle(ctx, x, y, FIELD_R * 0.62);
       ctx.fill();
     }
-    ctx.font = '900 19px "Trebuchet MS", system-ui';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = 4.5;
-    ctx.strokeStyle = INK;
-    ctx.strokeText(def.label, x, y + 1);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(def.label, x, y + 1);
+    label(ctx, def.label, x, y + 1, 19);
+    ctx.restore();
+  }
+}
+
+function label(ctx, text, x, y, size) {
+  ctx.font = `900 ${size}px "Trebuchet MS", system-ui`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = INK;
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(text, x, y);
+}
+
+/** Sigils glowing on the ground. Drawn under the keeps, so wheels can stand on them. */
+export function drawSigils(ctx, state, view) {
+  for (const s of state.pickups) {
+    const def = FIELDS[s.type];
+    const y = heightAt(state.h, s.x);
+    const taken = state.sides.some((side) => standsOn(side.castle, s.x));
+    const pulse = 0.5 + 0.5 * Math.sin(view.t * 4 + s.id);
+    const beam = ctx.createLinearGradient(0, y - 120, 0, y);
+    beam.addColorStop(0, rgba(def.color, 0));
+    beam.addColorStop(1, rgba(def.color, taken ? 0.25 : 0.4 + 0.2 * pulse));
+    ctx.fillStyle = beam;
+    ctx.fillRect(s.x - 30, y - 120, 60, 120);
+    ctx.beginPath();
+    ctx.ellipse(s.x, y + 2, 40, 11, 0, 0, Math.PI * 2);
+    inked(ctx, rgba(def.color, 0.85), 3);
+    ctx.beginPath();
+    ctx.ellipse(s.x, y + 2, 26 + pulse * 4, 6 + pulse, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    if (taken) continue;
+    const by = y - 62 + Math.sin(view.t * 2.6 + s.id) * 6;
+    // A round token for a gift, a spiked one for a curse.
+    if (def.good) circle(ctx, s.x, by, 23);
+    else star(ctx, s.x, by, 30, 9, 0.74);
+    inked(ctx, def.good ? def.color : '#5b3a86', 3);
+    label(ctx, def.label, s.x, by + 1, 16);
+    poly(ctx, [[s.x - 9, by + 30], [s.x + 9, by + 30], [s.x, by + 42]]);
+    inked(ctx, '#ffffff', 2);
   }
 }
 
@@ -329,28 +381,30 @@ export function drawProjectile(ctx, p, t) {
     ctx.fill();
   }
   switch (p.kind) {
-    case 'arrow':
-      ctx.rotate(a);
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(-14, 0);
-      ctx.lineTo(8, 0);
-      ctx.stroke();
-      ctx.strokeStyle = '#d9b26a';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      poly(ctx, [[8, -5], [17, 0], [8, 5]]);
-      inked(ctx, '#c3ccd8', 1.6);
-      poly(ctx, [[-14, 0], [-20, -5], [-11, 0], [-20, 5]]);
-      inked(ctx, '#f25f5c', 1.4);
+    case 'pixie': {
+      const hue = ['#ff9bd2', '#ffe066', '#9fe8ff'][p.id % 3];
+      const g = ctx.createRadialGradient(0, 0, 1, 0, 0, 13);
+      g.addColorStop(0, rgba(hue, 0.95));
+      g.addColorStop(1, rgba(hue, 0));
+      ctx.fillStyle = g;
+      circle(ctx, 0, 0, 13);
+      ctx.fill();
+      ctx.rotate(t * 7 + p.id);
+      star(ctx, 0, 0, 7, 4, 0.36);
+      inked(ctx, '#ffffff', 1.4, hue);
       break;
-    case 'bolt':
+    }
+    case 'laser':
       ctx.rotate(a);
-      rr(ctx, -18, -2.5, 30, 5, 2.5);
-      inked(ctx, '#bfefff', 1.8, '#1c4a70');
-      poly(ctx, [[10, -5], [21, 0], [10, 5]]);
-      inked(ctx, '#ffffff', 1.6, '#1c4a70');
+      for (const [w, color] of [[10, 'rgba(255,60,50,0.35)'], [5.5, '#ff4b3a'], [2, '#ffffff']]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = w;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-34, 0);
+        ctx.lineTo(8, 0);
+        ctx.stroke();
+      }
       break;
     case 'mortar':
       ctx.rotate(t * 5);
@@ -465,7 +519,7 @@ export function drawProjectile(ctx, p, t) {
 }
 
 export const TRAIL_COLORS = {
-  ball: 'rgba(220,220,230,0.55)', arrow: 'rgba(255,255,255,0.45)', bolt: 'rgba(140,220,255,0.8)',
+  ball: 'rgba(220,220,230,0.55)', pixie: 'rgba(255,180,230,0.75)', laser: 'rgba(255,90,70,0.6)',
   mortar: 'rgba(200,180,140,0.55)', bomb: 'rgba(90,90,100,0.5)', drill: 'rgba(230,160,80,0.5)',
   acid: 'rgba(150,230,60,0.65)', bloom: 'rgba(130,230,130,0.7)', fire: 'rgba(255,140,40,0.75)',
   frost: 'rgba(180,235,255,0.75)', gust: 'rgba(255,255,255,0.55)', egg: 'rgba(130,230,200,0.6)',

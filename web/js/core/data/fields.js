@@ -1,4 +1,4 @@
-// Floating rings between the castles. Each shot can trigger each ring once.
+// Rings that drift between the castles. A shot through one uses it up.
 export const FIELD_R = 40;
 
 export const FIELDS = {

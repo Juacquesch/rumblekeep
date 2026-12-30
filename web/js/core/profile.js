@@ -4,9 +4,10 @@ import { WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
 import { PERKS, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
 import { CHEST_ORDER } from './chests.js';
 import { CURRENCIES, MAX_PLAYER_LEVEL } from './economy.js';
-import { MAX_CASTLE_LEVEL, MAX_FORT_LEVEL, sanitizeLoadout, perkSlots } from './castle.js';
+import { MAX_CASTLE_LEVEL, GRID_SLOTS, builtSlots, sanitizeLoadout, perkSlots } from './castle.js';
+import { clampWall } from './walls.js';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 const zeroWallet = () => ({ coins: 0, wood: 0, stone: 0, diamonds: 0 });
 
@@ -38,7 +39,7 @@ export function defaultProfile(now = new Date()) {
     heroes,
     castle: {
       level: 1,
-      fort: 1,
+      walls: Array(GRID_SLOTS).fill(1), // one level per room of the war room grid
       crew: [
         { type: 'cannoneer', col: 1, row: 0 },
         { type: 'bowyer', col: 1, row: 1 },
@@ -99,7 +100,9 @@ export function repairProfile(raw, now = new Date()) {
   for (const k of CURRENCIES) p.wallet[k] = whole(p.wallet[k], 0, 1e9);
   for (const k of CHEST_ORDER) p.chests[k] = whole(p.chests[k], 0, 1e6);
   p.castle.level = whole(p.castle.level, 1, MAX_CASTLE_LEVEL);
-  p.castle.fort = whole(p.castle.fort, 1, MAX_FORT_LEVEL);
+  // Saves from before 1.2 had one level for every wall; give each room its equal.
+  const fort = raw?.castle?.walls ? NaN : raw?.castle?.fort;
+  p.castle.walls = Array.from({ length: GRID_SLOTS }, (_, i) => clampWall(Number.isFinite(fort) ? 1 + Math.round((fort - 1) / 2) : p.castle.walls[i]));
   for (const h of HEROES) {
     const hero = p.heroes[h.id];
     hero.level = whole(hero.level, 1, MAX_HERO_LEVEL);
@@ -149,7 +152,7 @@ export function loadoutOf(p) {
   return sanitizeLoadout({
     name: p.name,
     castleLevel: p.castle.level,
-    fort: p.castle.fort,
+    walls: builtSlots(p.castle.level).map((slot) => p.castle.walls[slot]),
     wheels: { id: p.wheels.equipped, level: p.wheels.owned[p.wheels.equipped] },
     perks,
     crew: p.castle.crew.map((m) => ({ ...m, level: p.heroes[m.type].level })),

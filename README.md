@@ -27,37 +27,41 @@ You win by knocking out every enemy hero or bringing their castle to 0%. After 2
 
 ### Heroes
 
-| Hero | Calling | Rarity | Their shot |
+| Hero | Creature | Rarity | Their shot |
 | --- | --- | --- | --- |
-| Brom | Cannoneer | common | Heavy iron ball on a high arc. |
-| Wren | Bowyer | common | Three arrows in a tight fan. |
-| Mortimer | Mason | common | Mortar that repairs your keep or raises a mound. |
-| Sela | Sharpshooter | rare | Flat, fast bolt with a long aim line. |
-| Pippa | Bombardier | rare | Bouncing keg with a huge blast. |
-| Tock | Tinker | rare | Drilling charge for the ground under their wheels. |
-| Hemlock | Alchemist | rare | Acid that makes rooms take more damage. |
-| Ivy | Druid | rare | Seed that heals your heroes or snares their wheels. |
-| Ignatius | Pyromancer | epic | Fire that keeps burning. |
-| Yrsa | Frostweaver | epic | Ice that freezes wheels and stuns. |
-| Zephyr | Gale Witch | epic | Gust that shoves a whole keep. |
-| Kaz | Drake Keeper | legendary | Egg that splits into three hatchlings. |
-| Thora | Stormcaller | legendary | Lightning straight down through the floors. |
+| Brom | Ogre Cannoneer | common | One heavy iron ball on a high arc. |
+| Wren | Pixie | common | Five motes of pixie dust that drift on the wind and slip through gaps. |
+| Mortimer | Gnome Mason | common | Mortar that repairs your keep, or raises a rampart just ahead of it. |
+| Sela | Caped Marksman | rare | Twin eye beams, nearly dead straight, with a long aim line. |
+| Pippa | Goblin Bombardier | rare | Bouncing keg with a huge blast. |
+| Tock | Mole Tinker | rare | Drilling charge for the ground under their wheels. |
+| Hemlock | Toad Alchemist | rare | Two flasks of acid that make rooms take more damage. |
+| Ivy | Sapling Druid | rare | Seed that heals your heroes or snares their wheels. |
+| Ignatius | Imp Pyromancer | epic | Three fireballs that keep burning. |
+| Yrsa | Yeti Frostweaver | epic | Three icicles that freeze wheels and stun. |
+| Zephyr | Gale Djinn | epic | Gust that shoves a whole keep. |
+| Kaz | Drake Whelp | legendary | Egg that splits into three hatchlings. |
+| Thora | Storm Unicorn | legendary | Lightning straight down through the floors. |
+
+**Heroes > Test character** puts any of them on a practice range, against a copy of your own keep.
 
 ### The twists
 
-- **Rings and hazards** drift between the keeps. Fly through them to split your shot, hit harder or go faster, or get hexed, weighed down or bounced back.
+- **Moving rings and hazards** glide between the keeps. Fly through one to split your shot, hit harder or go faster, or get hexed, weighed down or bounced back. A ring is gone once used.
+- **Ground sigils**: drive onto one to raise its ring in front of your keep. Each side gets its turn at one.
+- **Walls break piece by piece.** A gap can show who is hiding behind it, and a shot through the gap hits them.
 - **Omens** at rounds 7, 13 and 19: meteors, gales, a low moon, fog, blessings, quakes or a treasure drake.
 - **Royal Fury** builds as you deal and take damage.
 - **Treasure balloons** drift past; pop one for extra loot.
-- **The ground remembers.** Craters strand heavy keeps, and a mason's mound can block the road.
+- **The ground remembers.** Craters strand heavy keeps, and a mason's rampart can block the road.
 
 ### Between battles
 
-Wood builds the castle and its perks, stone fortifies the walls, guilders pay the workers, and diamonds go on wheels, war gear and workers. Hero cards come mostly for the heroes you actually use. Upgrades are instant. Daily and weekly quests are sized to your level, every win moves you along the season pass, and trophies raise your rank.
+Wood builds the castle and its perks, stone fortifies the walls one room at a time (timber up to adamant), guilders pay the workers, and diamonds go on wheels, war gear and workers. Hero cards come mostly for the heroes you actually use. Upgrades are instant. Daily and weekly quests are sized to your level, every win moves you along the season pass, and trophies raise your rank.
 
-## Playing a friend online
+## Online PvP
 
-Choose **Play a friend online**, create a room and send the 7-character code. Your friend joins with it.
+Choose **Online PvP**, create a room and send the 7-character code. Your friend joins with it, on the same version of the game. Each turn has 25 seconds. **Local PvP** is two players on one Mac.
 
 Moves travel through a free public MQTT relay (EMQX, HiveMQ or Mosquitto), encrypted with a key derived from the room code. The relay can see that two connections are talking, but not what they say. What is sent to your friend is your game name, your keep and your moves. Share codes only with the person you want to play. **Fair fight** sets both keeps and heroes to the same level.
 

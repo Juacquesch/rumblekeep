@@ -41,8 +41,7 @@ register('menu', (root) => {
       rail('castle', 'Castle', 'workshop'),
       rail('helm', 'Heroes', 'barracks', counts.heroes),
       rail('scroll', 'Quests', 'quests', counts.quests),
-      rail('banner', 'Season', 'season', counts.season),
-      rail('person', 'Profile', 'profile')),
+      rail('banner', 'Season', 'season', counts.season)),
     h('div', { class: 'lobby-bottom' },
       h('div', { class: 'shelf' }, CHEST_ORDER.map((type) => {
         const n = p.chests[type];
@@ -63,8 +62,8 @@ register('menu', (root) => {
         h('small', null, waiting ? `${waiting} reward${waiting > 1 ? 's' : ''} to collect` : 'Win to move along the pass'))),
     h('div', { class: 'play-stack' },
       h('div', { class: 'mode-row' },
-        h('button', { class: 'btn', onclick: go('online') }, icon('globe', 30), 'Friend online'),
-        h('button', { class: 'btn plain', onclick: go('warroom', { local: true }) }, icon('duo', 30), 'Same Mac')),
+        h('button', { class: 'btn', onclick: go('online') }, icon('globe', 30), 'Online PvP'),
+        h('button', { class: 'btn plain', onclick: go('warroom', { local: true }) }, icon('duo', 30), 'Local PvP')),
       h('button', { class: `btn huge gold battle-btn${p.stats.matches ? '' : ' glow'}`, onclick: go('warroom') },
         h('span', { class: 'big-word' }, icon('swords', 46), 'BATTLE'),
         h('small', null, 'against the computer'))),

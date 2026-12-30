@@ -16,7 +16,8 @@ export const winReward = (level) => ({
 export const RESULT_SHARE = { win: 1, draw: 0.7, loss: 0.5 };
 
 export const castleCost = (level) => ({ wood: round5(130 * level ** 1.55), coins: round5(100 * level ** 1.5) });
-export const fortCost = (fort) => ({ stone: round5(90 * fort ** 1.55), coins: round5(70 * fort ** 1.5) });
+/** Raising one room's wall from `level` to the next. */
+export const wallCost = (level) => ({ stone: round5(55 * level ** 1.5), coins: round5(40 * level ** 1.45) });
 
 export const perkCost = (perk, target) => (perk.gear
   ? { diamonds: 6 * target, coins: round5(220 * target ** 1.5) }
