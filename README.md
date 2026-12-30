@@ -85,7 +85,7 @@ npm test               # rules, economy and 300 random battles
 bash scripts/install.sh  # build and put it in Applications
 ```
 
-To try changes in the installed app without rebuilding, point it at your `web` folder:
+To try changes in the installed app without rebuilding, quit it and point it at your `web` folder:
 
 ```bash
 open -a Rumblekeep --args --web "$PWD/web"
