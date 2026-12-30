@@ -28,9 +28,10 @@ node --test tests/*.test.js
 bash scripts/package.sh
 bash scripts/selftest.sh build/selftest.png
 
-git push origin HEAD
+# Over HTTPS this uses the gh login; over SSH your key, as usual.
+git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD
 gh release create "$TAG" "dist/Rumblekeep-$VERSION.dmg" "dist/Rumblekeep-$VERSION.zip" dist/SHA256SUMS.txt \
   --target "$(git rev-parse HEAD)" --title "Rumblekeep $VERSION" --notes-file "$NOTES"
-git fetch --tags origin
+git fetch --quiet --tags origin
 rm -f "$NOTES"
 echo "Released $TAG"
