@@ -621,14 +621,14 @@ function heroBar(ctx, x, y, hero, trail) {
 
 function hero_(ctx, castle, x, y, hero, i, opts) {
   const { t, selected, charge = 0, firing } = opts;
-  drawHero(ctx, hero.type, x + CELL_W / 2 - 3 * castle.facing, y + CELL_H - 5, {
+  drawHero(ctx, hero.type, x + CELL_W / 2 - 2 * castle.facing, y + CELL_H - 5, {
     facing: castle.facing,
     t,
     phase: i * 1.7,
     selected: selected === i,
     charge: selected === i ? charge : 0,
     recoil: firing?.index === i ? firing.recoil : 0,
-    scale: 0.95,
+    scale: 1.06,
   });
 }
 
@@ -647,6 +647,22 @@ function room(ctx, castle, cell, index, occupant, opts, paint) {
     rubble(ctx, cell.wall, x, y, Math.min(7, Math.floor(brokenCount(cell) / 2)), seed);
   }
 
+  const front = () => {
+    const at = lattice(x, y, seed);
+    ctx.save();
+    if (torn) {
+      standingPath(ctx, cell, at);
+      ctx.clip();
+    }
+    if (cutaway) ctx.globalAlpha = 0.2;
+    drawWall(ctx, cell.wall, x, y, CELL_W, CELL_H, seed, t, paint);
+    ctx.restore();
+    if (torn) brokenEdges(ctx, cell, at, cutaway ? 1.4 : 2.6);
+  };
+  // Your own walls are see-through: the faint wall goes behind your heroes, so that
+  // no window or seam ever runs across a face. Everyone else's stands in front.
+  if (cutaway && !gone) front();
+
   if (occupant && (torn || cutaway)) {
     const { hero, i } = occupant;
     if (selected === i) {
@@ -664,18 +680,7 @@ function room(ctx, castle, cell, index, occupant, opts, paint) {
     if (hero.burn > 0) flame(ctx, x + CELL_W / 2, y + CELL_H - 6, 18, t, index);
   }
 
-  if (!gone) {
-    const at = lattice(x, y, seed);
-    ctx.save();
-    if (torn) {
-      standingPath(ctx, cell, at);
-      ctx.clip();
-    }
-    if (cutaway) ctx.globalAlpha = 0.16;
-    drawWall(ctx, cell.wall, x, y, CELL_W, CELL_H, seed, t, paint);
-    ctx.restore();
-    if (torn) brokenEdges(ctx, cell, at, cutaway ? 1.4 : 2.6);
-  }
+  if (!cutaway && !gone) front();
   if (!gone && (!torn || cutaway)) {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.6;

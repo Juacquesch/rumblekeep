@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.2.1
+
+Heroes
+- All thirteen creatures are redrawn: smaller, so each fits its room with space to spare, and friendlier, with one shared look of round heads, small bright eyes and rosy cheeks.
+- Your own see-through walls now sit behind your heroes, so windows and brickwork no longer cross their faces. Enemy walls still hide whoever is inside.
+
 ## 1.2.0
 
 Walls

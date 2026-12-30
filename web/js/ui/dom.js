@@ -123,7 +123,7 @@ export function heroPortrait(type, size = 76, locked = false) {
   ctx.ellipse(31, 59, 19, 4.5, 0, 0, 7);
   ctx.fill();
   if (locked) ctx.filter = 'brightness(0.22)';
-  drawHero(ctx, type, 29, 59, { scale: 1 });
+  drawHero(ctx, type, 31, 59, { scale: 1.25 });
   return c;
 }
 
