@@ -4,14 +4,16 @@ import CryptoKit
 /// Fetches newer releases from the game's GitHub repository and swaps the app for them.
 ///
 /// A download is only installed if it came over HTTPS from the release feed, matches
-/// the SHA-256 GitHub reports for it, is this app (same identifier), carries exactly
-/// the newer version number, and has an intact code signature.
+/// the SHA-256 GitHub reports for it, is signed with the developer's update key, is
+/// this app (same identifier), carries exactly the newer version number, and has an
+/// intact code signature.
 final class Updater {
     struct Release {
         let version: String
         let notes: String
         let archive: URL
         let sha256: String
+        let signature: URL
     }
 
     struct Problem: LocalizedError {
@@ -71,13 +73,21 @@ final class Updater {
         latest = nil
         if available {
             let assets = json["assets"] as? [[String: Any]] ?? []
-            guard let asset = assets.first(where: { $0["name"] as? String == "Rumblekeep-\(version).zip" }),
-                  let link = asset["browser_download_url"] as? String,
-                  let archive = URL(string: link), trusted(archive),
-                  let digest = asset["digest"] as? String, digest.hasPrefix("sha256:") else {
+            let name = "Rumblekeep-\(version).zip"
+            func asset(_ name: String) -> (url: URL, digest: String?)? {
+                guard let found = assets.first(where: { $0["name"] as? String == name }),
+                      let link = found["browser_download_url"] as? String,
+                      let url = URL(string: link), trusted(url) else { return nil }
+                return (url, found["digest"] as? String)
+            }
+            guard let zip = asset(name), let digest = zip.digest, digest.hasPrefix("sha256:") else {
                 throw Problem("Version \(version) is out, but its download is not ready yet.")
             }
-            latest = Release(version: version, notes: notes, archive: archive, sha256: String(digest.dropFirst(7)).lowercased())
+            guard let signature = asset(name + ".sig") else {
+                throw Problem("Version \(version) is out, but it is not signed, so it cannot be installed.")
+            }
+            latest = Release(version: version, notes: notes, archive: zip.url,
+                             sha256: String(digest.dropFirst(7)).lowercased(), signature: signature.url)
         }
         return ["available": available, "current": current, "latest": version, "notes": notes]
     }
@@ -119,6 +129,12 @@ final class Updater {
         progress("Checking the download…", 0.6)
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         guard digest == release.sha256 else { throw Problem("The download was damaged or changed. Nothing was installed.") }
+        // GitHub's digest only says the file arrived intact. This says who made it.
+        let signed = String(decoding: try await fetch(release.signature, accept: "application/octet-stream"), as: UTF8.self)
+        guard let signature = Data(base64Encoded: signed.trimmingCharacters(in: .whitespacesAndNewlines)),
+              UpdateKey.accepts(signature, for: data) else {
+            throw Problem("This download is not signed by Rumblekeep's developer. Nothing was installed.")
+        }
 
         let archive = staging.appendingPathComponent("update.zip")
         try data.write(to: archive)

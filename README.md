@@ -66,7 +66,9 @@ This relies on those free services being up. It suits friendly games, not compet
 
 **Settings > Updates**, or **Check for Updates…** in the app menu. The game also looks once at start-up and shows a note when a new version is out.
 
-An update is installed only if it comes over HTTPS from this repository's releases, matches the SHA-256 GitHub reports for it, has the same app identifier and a newer version number, and has an intact signature. There is no separate developer signing key, so anyone able to publish a release here can publish an update: keep the GitHub account protected.
+An update is installed only if it comes over HTTPS from this repository's releases, is signed with the developer's update key (Ed25519), matches the SHA-256 GitHub reports for it, has the same app identifier and a newer version number, and passes macOS's integrity check. The private key is not in this repository, so publishing a release here is not enough to get an update installed.
+
+This covers updates, not the first install: a `.dmg` downloaded by hand is only as trustworthy as the page it came from.
 
 ## Your data
 
@@ -112,4 +114,14 @@ Where to look:
 2. Add a `## <number>` section to `CHANGELOG.md`. Those are the release notes players see.
 3. Commit, then run `bash scripts/release.sh`.
 
-It tests, builds, checks the app starts, and publishes. Installed copies then offer the new version.
+It tests, builds, checks the app starts, signs the download and publishes. Installed copies then offer the new version.
+
+### The signing key
+
+Releasing needs the private key in `~/.config/rumblekeep/update-signing.key` (or set `RUMBLEKEEP_SIGNING_KEY`). **Keep a copy somewhere safe**, such as a password manager, and never commit it. To put it on the clipboard:
+
+```bash
+pbcopy < ~/.config/rumblekeep/update-signing.key
+```
+
+If it is lost, installed copies cannot accept new updates. Make a new one with `swift scripts/sign.swift keygen <file>`, put the printed public key in `mac/Sources/UpdateKey.swift`, and install that version by hand once. A fork needs its own key the same way, and its own feed address in `mac/Sources/Options.swift`.

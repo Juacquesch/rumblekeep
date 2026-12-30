@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.0.2
+
+- Updates are now signed. The game only installs a download that was signed with the developer's own key.
+
 ## 1.0.1
 
 - Settings and Check for Updates in the menu bar now tell you why they wait while a battle is on screen.
