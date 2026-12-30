@@ -243,6 +243,23 @@ test('a ring works for the whole volley and is gone afterwards', () => {
   assert.ok(!st.fields.some((f) => f.id === 999), 'used rings disappear');
 });
 
+test('a shot takes one buff, however many rings it flies through', () => {
+  const st = battle();
+  st.h.fill(1000);
+  st.wind = 0;
+  st.obstacles = [];
+  st.balloons = [];
+  const first = ringInTheWay(st, 'power');
+  const hero = heroPos(st.sides[0].castle, st.sides[0].crew[0]);
+  // A second gift right on top of the first, so that any shot through one is through both.
+  st.fields = [first, { ...first, id: 998, type: 'giant' }];
+  assert.ok(fire(st, { crew: 0, angle: Math.atan2(first.y - hero.y, first.x - hero.x), power: 1 }).ok);
+  const events = [];
+  while (st.phase === 'resolve') step(st, events);
+  assert.equal(events.filter((e) => e.type === 'ring').length, 1);
+  assert.deepEqual(st.fields.filter((f) => f.id >= 998).map((f) => f.id), [998], 'the other ring is still there');
+});
+
 test('rings move, and a shot meets them where they were when it was let go', () => {
   const st = battle();
   const ring = { id: 1, type: 'power', x: 900, y: 600, ax: 100, ay: 60, seed: 4242, beat: 1.5 };
@@ -290,7 +307,12 @@ test('a sigil raises its ring only while its keep stands on it, and only for tha
   st.h.fill(1000);
   const castle = st.sides[0].castle;
   st.fields = [];
-  st.pickups = [{ id: 50, type: 'multiply2', x: castle.x + 110, until: 99 }];
+  st.pickups = [{ id: 50, type: 'multiply2', x: castle.x + 110, side: 1, until: 99 }];
+  drive(st, 70);
+  assert.equal(st.fields.length, 0, 'the other side cannot use it');
+  drive(st, -70);
+  castle.driveLeft = castle.wheels.drive; // that used up the fuel
+  st.pickups = [{ id: 50, type: 'multiply2', x: castle.x + 110, side: 0, until: 99 }];
   assert.deepEqual(syncSigils(st), [], "the friend's screen plays back what this returns");
   assert.equal(st.fields.length, 0);
   const res = drive(st, 70);
@@ -317,7 +339,11 @@ test('whenever one side is offered a sigil, the other gets one on the next turn'
       const fresh = st.pickups.filter((p) => !before.has(p.id));
       if (st.phase !== 'aim') break;
       assert.equal(st.active, 1 - side);
-      if (owed === st.active && st.sides[st.active].castle.frozen === 0) {
+      assert.ok(st.pickups.length <= 1 && st.pickups.every((p) => p.side === st.active), 'one circle, for the side to play');
+      assert.ok(st.pickups.every((p) => !before.has(p.id)), 'a circle is gone after its turn');
+      assert.ok(st.fields.filter((f) => f.side !== undefined).length <= 1, 'and so is its ring');
+      const { frozen, rooted } = st.sides[st.active].castle;
+      if (owed === st.active && !frozen && !rooted) {
         assert.equal(fresh.length, 1, `seed ${seed} turn ${turn}: the second sigil of the pair`);
       }
       owed = st.owed;

@@ -72,8 +72,8 @@ Sela's beam burns for under a second, longer the further you draw. The rooms abo
 
 ### The twists
 
-- **Wandering rings and hazards** drift about between the keeps. Fly through one to split your shot, hit harder or go faster, or get hexed, weighed down or bounced back. A ring is gone once used.
-- **Ground sigils**: drive onto one to raise its ring in front of your keep. Each side gets its turn at one.
+- **Wandering rings and hazards** drift about between the keeps. Fly through one to split your shot, hit harder or go faster, or get hexed, weighed down or bounced back. A shot takes one buff at most, and a ring is gone once used.
+- **Ground sigils**: yours alone, and only for that turn. Drive onto it to raise its ring in front of your keep; the other side gets one on their turn.
 - **Walls break piece by piece.** A gap can show who is hiding behind it, and a shot through the gap hits them.
 - **Cave-ins.** Take out the rooms underneath and the ones above come down, unless a solid room beside them can hold them. Heroes caught in it are hurt and ride down with the rubble.
 - **Foundations.** Buy up to three in the workshop (100, 5,000 and 30,000 guilders) and lay each under an upper room. Whatever happens below, that room and those above it stay up.

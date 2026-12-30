@@ -890,7 +890,7 @@ register('battle', (root, params) => {
   const TIPS = [
     'Press near your hero, drag back like a slingshot, and let go.',
     'Nice shot! Next time, try driving with the arrows (or A and D) before you fire.',
-    'The rings move, so time your release. Drive onto a sigil on the ground to raise your own.',
+    'The rings move, so time your release. Drive onto your sigil before the turn ends to raise a ring of your own.',
   ];
   let tipShown = -1;
   function updateCoach(live) {

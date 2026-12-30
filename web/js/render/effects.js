@@ -206,7 +206,7 @@ export function handleEvent(fx, ev, state) {
     case 'sigil':
     case 'claim': {
       const def = FIELDS[ev.ring];
-      floatText(fx, ev.x, ev.y - 105, ev.type === 'claim' ? `${def.label} ring raised!` : `${def.label} sigil!`, def.color, 26);
+      floatText(fx, ev.x, ev.y - 105, ev.type === 'claim' ? `${def.label} ring raised!` : `${def.label} sigil, this turn only!`, def.color, 26);
       burst(fx, 18, ev.x, ev.y - 30, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(30, 160), vy: Math.sin(a) * rand(30, 160) - 60, g: 260, life: rand(0.5, 1), color: def.color, size: rand(3, 6) }));
       break;
     }

@@ -1,5 +1,5 @@
-// Power rings that drift through the air, and the sigils on the ground that raise
-// one in front of whichever keep drives onto them.
+// Power rings that drift through the air, and the sigils on the ground: each one is
+// for one side and one turn, and raises a ring in front of that keep if it drives on.
 //
 // A ring rambles about its own patch of sky. Its place depends only on its own
 // numbers and the ring clock, so two machines (and the computer opponent) agree on
@@ -12,7 +12,6 @@ import { FIELDS, FIELD_R } from './data/fields.js';
 import { BIOME_BY_ID } from './data/biomes.js';
 
 const RING_ROUNDS = 6; // an unused ring drifts away after this long
-const SIGIL_ROUNDS = 6;
 const SIGIL_CHANCE = 0.45;
 const COVER = 12; // a keep stands on a sigil once it is this far inside the wheels
 
@@ -102,6 +101,10 @@ export function refreshRings(state) {
   if (free().length < 3 && (state.round === 1 || chance(state.rng, 0.6))) add(false);
 }
 
+/** One buff to a volley: true if this ring is a gift and the volley already has another. */
+export const secondHelping = (state, ring) => FIELDS[ring.type].good
+  && state.fields.some((other) => other !== ring && other.spent && FIELDS[other.type].good);
+
 export const standsOn = (castle, x) => Math.abs(x - castle.x) <= castleWidth(castle) / 2 - COVER + 0.5;
 
 /** How far a keep could get this turn in one direction, without moving it. */
@@ -121,37 +124,38 @@ function laySigil(state, side, events) {
   const x = castle.x + dir * (castleWidth(castle) / 2 - COVER + range(state.rng, 30, far * 0.9));
   const y = heightAt(state.h, x);
   if (y > state.liquidY - 20) return false;
-  const good = chance(state.rng, 0.78);
-  // A mirror at your own door would be no fun at all, so that one stays in the sky.
-  const pool = Object.keys(FIELDS).filter((type) => type !== 'mirror' && FIELDS[type].good === good);
+  // Always a gift: a curse that binds only its owner, for one turn, would never be trodden on.
+  const pool = Object.keys(FIELDS).filter((type) => FIELDS[type].good);
   const type = weighted(state.rng, pool, (t) => FIELDS[t].weight);
-  state.pickups.push({ id: state.nextId++, type, x, until: state.round + SIGIL_ROUNDS });
+  state.pickups.push({ id: state.nextId++, type, x, side, until: state.round + 1 });
   events.push({ type: 'sigil', ring: type, side, x, y });
   return true;
 }
 
 /**
- * At the start of a turn a sigil may appear for that side. Whenever one does, the
- * other side is owed one on the very next turn, so neither gets ahead by luck.
+ * At the start of a turn a sigil may appear for that side, and it is gone when the turn
+ * is over. Whenever one does, the other side is owed one on their next turn, so neither
+ * gets ahead by luck. A side whose wheels are stuck is not offered what it cannot reach.
  */
 export function offerSigils(state, side, events) {
   state.pickups = state.pickups.filter((p) => p.until > state.round);
+  const castle = state.sides[side].castle;
+  if (castle.frozen > 0 || castle.rooted > 0) return;
   if (state.owed === side) {
     state.owed = null;
     laySigil(state, side, events);
-  } else if (state.owed === null && state.round >= 2 && state.pickups.length < 2 && chance(state.rng, SIGIL_CHANCE)) {
+  } else if (state.owed === null && state.round >= 2 && chance(state.rng, SIGIL_CHANCE)) {
     if (laySigil(state, side, events)) state.owed = 1 - side;
   }
 }
 
-/** A sigil's ring is up exactly while a keep stands on it. Call after anything moves. */
+/** A sigil's ring is up exactly while its owner stands on it. Call after anything moves. */
 export function syncSigils(state, events = []) {
   state.fields = state.fields.filter((f) => f.side === undefined
     || state.pickups.some((p) => p.id === f.pickup && standsOn(state.sides[f.side].castle, p.x)));
   for (const p of state.pickups) {
-    if (state.fields.some((f) => f.pickup === p.id)) continue;
-    const side = [state.active, 1 - state.active].find((s) => standsOn(state.sides[s].castle, p.x));
-    if (side === undefined) continue;
+    const { side } = p;
+    if (state.fields.some((f) => f.pickup === p.id) || !standsOn(state.sides[side].castle, p.x)) continue;
     state.fields.push({
       id: state.nextId++, pickup: p.id, side, type: p.type, x: 0, y: 0,
       ax: 16, ay: 120, beat: 1.4, seed: p.id * 7919 + 1, spent: false,

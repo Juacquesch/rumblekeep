@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.5.1
+
+Rings
+- A shot gets one buff at most: the first gift ring it touches. The others fade until the shot is over. Hazard clouds still affect it, and Royal Fury still counts on top.
+- A circle on the ground now lasts one turn and only works for the side whose name is above it. It is always a power-up, and none is offered while your wheels are frozen or snared.
+- Online play needs this version on both Macs.
+
 ## 1.5.0
 
 Season pass

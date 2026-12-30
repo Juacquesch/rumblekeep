@@ -25,8 +25,8 @@ export function howToPlay() {
       card('flame', 'Royal Fury', 'Dealing and taking damage fills the meter. When it is full, press F for a super shot.'),
       card('skull', 'Omens', 'At rounds 7, 13 and 19 something strange happens: meteors, gales, quakes, a treasure drake and more.'),
       card('gear', 'Keyboard', '1 to 6 pick a hero, ↑ ↓ change the angle, ← → the power, Space fires. From round 23 every shot hits 30% harder.'),
-      card('star', 'Helpful rings', 'They wander about their own patch of sky, and nothing tells you where one is going next. One volley uses a ring up.', rings(true), true),
-      card('wheel', 'Ground sigils', 'Drive onto a glowing sigil and its ring rises in front of your keep, for your shots only. When one side is offered a sigil, the other gets one next turn.', null, true),
+      card('star', 'Helpful rings', 'They wander about their own patch of sky, and nothing tells you where one is going next. A shot gets one buff: the first ring it touches.', rings(true), true),
+      card('wheel', 'Ground sigils', 'A glowing sigil is yours alone, and only for this turn. Drive onto it and its ring rises in front of your keep. Whenever one side gets a sigil, the other gets one on their turn.', null, true),
       card('shield', 'Hazard rings', 'Keep your shots out of these.', rings(false), true)),
   });
 }

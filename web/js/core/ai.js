@@ -4,7 +4,6 @@ import { DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, FURY_MAX, clamp }
 import { makeRng, next, range, int, chance, pick, gauss } from './rng.js';
 import { heightAt } from './terrain.js';
 import { toLocal, heroPos, castleWidth, castleHeight, castleSize, perkSlots, MAX_CASTLE_LEVEL } from './castle.js';
-import { standsOn } from './rings.js';
 import { FIELDS } from './data/fields.js';
 import { distanceToCell } from './damage.js';
 import { solidAt, rollStep, startRoll } from './projectiles.js';
@@ -363,14 +362,11 @@ function driveOnto(castle, x) {
 export function planDrive(state, { skill, rng }) {
   const castle = state.sides[state.active].castle;
   if (castle.rooted > 0 || castle.frozen > 0) return 0;
-  // Sigils first: fetch a helpful one, and get off a harmful one.
+  // Its own sigil first: it will be gone after this turn.
   for (const sigil of state.pickups) {
-    if (FIELDS[sigil.type].good) {
-      const d = driveOnto(castle, sigil.x);
-      if (d !== null && chance(rng, 0.25 + 0.7 * skill)) return d;
-    } else if (standsOn(castle, sigil.x) && chance(rng, 0.2 + 0.8 * skill)) {
-      return (castle.x >= sigil.x ? 1 : -1) * castleWidth(castle);
-    }
+    if (sigil.side !== state.active) continue;
+    const d = driveOnto(castle, sigil.x);
+    if (d !== null && chance(rng, 0.25 + 0.7 * skill)) return d;
   }
   if (state.fields.some((f) => f.side === state.active && FIELDS[f.type].good)) return 0; // staying put
   const here = heightAt(state.h, castle.x);

@@ -10,7 +10,7 @@ import {
 import { heightAt, mound, pit, carve } from './terrain.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL, heroPower } from './data/heroes.js';
 import { fieldRadius } from './data/fields.js';
-import { ringAt } from './rings.js';
+import { ringAt, secondHelping } from './rings.js';
 import { MAX_WALL, cover, isBroken, pieceAt } from './walls.js';
 import { canStand } from './structure.js';
 import { flightOf, fly, startBurrow, burrowStep } from './flight.js';
@@ -749,7 +749,7 @@ function aimBeam(state, p, events) {
     if (x < -250 || x > WORLD_W + 250 || y > WORLD_H || y < -500) break;
     if (x >= 0 && x <= WORLD_W && y >= heightAt(state.h, x)) break;
     for (const ring of rings) {
-      if (p.rings.includes(ring.id) || (ring.side !== undefined && ring.side !== p.side)) continue;
+      if (p.rings.includes(ring.id) || (ring.side !== undefined && ring.side !== p.side) || secondHelping(state, ring)) continue;
       const at = ringAt(state, ring, clock);
       if (Math.hypot(x - at.x, y - at.y) > fieldRadius(ring.type) + 3 * p.size) continue;
       p.rings.push(ring.id);
@@ -1168,7 +1168,7 @@ export function stepProjectile(state, p, events) {
 
   // Only players' shots use rings, and a ring raised by a sigil only serves its own side.
   for (const ring of p.side === 0 || p.side === 1 ? state.fields : []) {
-    if (p.rings.includes(ring.id) || (ring.side !== undefined && ring.side !== p.side)) continue;
+    if (p.rings.includes(ring.id) || (ring.side !== undefined && ring.side !== p.side) || secondHelping(state, ring)) continue;
     const at = ringAt(state, ring, state.ringT + state.resolveTime);
     if (Math.hypot(p.x - at.x, p.y - at.y) <= fieldRadius(ring.type) + 3 * p.size) {
       p.rings.push(ring.id);
