@@ -8,12 +8,14 @@ import { PERKS, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from '../../core/data/p
 import { WHEELS, wheelStats, MAX_WHEEL_LEVEL } from '../../core/data/wheels.js';
 import {
   priceOf, staffDiscount, upgradeCastle, upgradeWall, upgradePerk, togglePerk,
+  buyFoundation, placeFoundation, foundationSpots,
   buyWheels, upgradeWheels, equipWheels, trainStaff,
 } from '../../core/progression.js';
 import { loadoutOf } from '../../core/profile.js';
 import { drawCastle, drawRunningGear, wallImage } from '../../render/castleart.js';
 import { MAX_WALL, wallName, wallHealth } from '../../core/walls.js';
-import { CELL_W, CELL_H, BASE_H } from '../../core/config.js';
+import { CELL_W, CELL_H, BASE_H, MAX_FOUNDATIONS } from '../../core/config.js';
+import { foundationCost } from '../../core/economy.js';
 import { canAfford } from '../../core/wallet.js';
 import { play } from '../../audio/sound.js';
 
@@ -30,6 +32,8 @@ function animate(canvas, paint) {
   return canvas;
 }
 
+const previewScale = (cols, rows, width, height) => Math.min(2, (width - 90) / (cols * CELL_W + 60), (height - 40) / (rows * CELL_H + 130));
+
 /** `marked` picks out one room: its place in the loadout's wall list. */
 export function castlePreview(loadout, width = 400, height = 360, marked = -1) {
   const canvas = h('canvas', { width: width * 2, height: height * 2, style: `width:${width}px;height:${height}px`, class: 'preview' });
@@ -39,7 +43,7 @@ export function castlePreview(loadout, width = 400, height = 360, marked = -1) {
     const crew = buildCrew(sanitizeLoadout(loadout), castle, 0);
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const k = Math.min(2, (width - 90) / (castle.cols * 60 + 60), (height - 40) / (castle.rows * 54 + 130));
+    const k = previewScale(castle.cols, castle.rows, width, height);
     ctx.translate(width / 2, height - 30);
     ctx.scale(k, k);
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -138,6 +142,55 @@ function keepTab(p) {
       wallCard(p, built, picked)));
 }
 
+/** The keep with a button in every gap a foundation can go. */
+function foundationStage(p, width, height) {
+  const { cols, rows } = castleSize(p.castle.level);
+  const k = previewScale(cols, rows, width, height);
+  const spots = foundationSpots(p.castle.level).map((slot) => {
+    const col = slot % GRID_COLS;
+    const row = Math.floor(slot / GRID_COLS);
+    const laid = p.castle.beams.includes(slot);
+    // The gap under this room, in the same terms the preview draws it.
+    const left = width / 2 + k * (col - cols / 2) * CELL_W;
+    const middle = height - 30 - k * (BASE_H + row * CELL_H);
+    const name = `column ${col + 1}, under floor ${row + 1}`;
+    return h('button', {
+      class: `beam-spot${laid ? ' on' : ''}`,
+      style: `left:${((left + 4) / width) * 100}%;top:${((middle - 13) / height) * 100}%;width:${((k * CELL_W - 8) / width) * 100}%;height:${(26 / height) * 100}%`,
+      title: laid ? `Take up the foundation in ${name}` : `Lay a foundation in ${name}`,
+      'aria-label': laid ? `Foundation in ${name}. Take it up` : `Lay a foundation in ${name}`,
+      onclick: () => buy((q) => placeFoundation(q, slot)),
+    }, laid ? '' : '+');
+  });
+  return h('div', { class: 'beam-stage', style: `width:${width}px;aspect-ratio:${width}/${height}` },
+    castlePreview(loadoutOf(p), width, height), spots);
+}
+
+function foundationTab(p) {
+  const owned = p.castle.foundations;
+  const laid = p.castle.beams.length;
+  const height = Math.round(Math.max(330, Math.min(540, innerHeight * 0.6)));
+  return h('div', { class: 'columns' },
+    h('section', { class: 'panel grow stage' },
+      foundationStage(p, 460, height),
+      h('div', { class: 'stat-chips' },
+        h('span', { class: 'chip' }, icon('castle', 20), `${laid} of ${owned} laid`),
+        h('span', { class: 'chip' }, 'Click a gap to lay or lift one'))),
+    h('section', { class: 'panel', style: 'width:430px;flex:none;max-width:48%' },
+      h('div', { class: 'upgrade-card' },
+        emblem('shield', `${owned} / ${MAX_FOUNDATIONS}`),
+        h('div', { class: 'grow' },
+          h('h3', null, 'Foundations'),
+          h('p', null, 'A room falls when the ones under it are gone and no solid room beside it can hold it. A foundation holds up its room, and everything above, whatever happens below.'),
+          owned >= MAX_FOUNDATIONS
+            ? h('span', { class: 'maxed' }, icon('check', 24), 'All three owned')
+            : upgradeButton('Buy', priceOf.foundation(p), buyFoundation, 'Foundation laid. Click another gap to move it.'))),
+      h('div', { class: 'tiers' }, Array.from({ length: MAX_FOUNDATIONS }, (_, i) => h(
+        'div', { class: `tier${i < owned ? ' got' : ''}` },
+        h('b', null, `${['First', 'Second', 'Third'][i]} foundation`),
+        i < owned ? h('span', null, icon('check', 18), 'Owned') : h('span', null, icon('coins', 18), foundationCost(i + 1).coins.toLocaleString('en-GB')))))));
+}
+
 function perkTab(p) {
   const slots = perkSlots(p.castle.level);
   const column = (side, title) => {
@@ -214,8 +267,8 @@ function staffTab(p) {
 
 register('workshop', (root) => {
   const p = app.profile;
-  const tabs = [['keep', 'Keep', 'castle'], ['perks', 'Offense & defense', 'swords'], ['wheels', 'Wheels', 'wheel'], ['staff', 'Workers', 'hammer']];
-  const views = { keep: keepTab, perks: perkTab, wheels: wheelTab, staff: staffTab };
+  const tabs = [['keep', 'Keep', 'castle'], ['foundations', 'Foundations', 'shield'], ['perks', 'Offense & defense', 'swords'], ['wheels', 'Wheels', 'wheel'], ['staff', 'Workers', 'hammer']];
+  const views = { keep: keepTab, foundations: foundationTab, perks: perkTab, wheels: wheelTab, staff: staffTab };
   root.append(
     header('Castle workshop'),
     h('nav', { class: 'seg' }, tabs.map(([id, label, art]) => h('button', {

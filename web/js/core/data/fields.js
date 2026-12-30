@@ -1,5 +1,7 @@
 // Rings that drift between the castles. A shot through one uses it up.
 export const FIELD_R = 40;
+/** Clouds are a little smaller than rings, so there is always a way round them. */
+export const fieldRadius = (type) => (FIELDS[type].good ? FIELD_R : FIELD_R * 0.8);
 
 export const FIELDS = {
   multiply2: { name: 'Twin Ring', label: 'x2', color: '#46d8ff', good: true, weight: 5, desc: 'The shot splits in two.' },

@@ -63,7 +63,7 @@ register('menu', (root) => {
     h('div', { class: 'play-stack' },
       h('div', { class: 'mode-row' },
         h('button', { class: 'btn', onclick: go('online') }, icon('globe', 30), 'Online PvP'),
-        h('button', { class: 'btn plain', onclick: go('warroom', { local: true }) }, icon('duo', 30), 'Local PvP')),
+        h('button', { class: 'btn plain', onclick: go('local') }, icon('duo', 30), 'Local PvP')),
       h('button', { class: `btn huge gold battle-btn${p.stats.matches ? '' : ' glow'}`, onclick: go('warroom') },
         h('span', { class: 'big-word' }, icon('swords', 46), 'BATTLE'),
         h('small', null, 'against the computer'))),

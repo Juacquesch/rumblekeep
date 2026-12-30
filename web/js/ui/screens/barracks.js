@@ -59,7 +59,7 @@ function detail(p, id) {
   const level = hero.level;
   const s = def.shot;
   const more = level < MAX_HERO_LEVEL ? level + 1 : level;
-  const count = s.count > 1 ? s.count : 1;
+  const count = (s.count > 1 ? s.count : 1) * (s.bursts || 1);
   const hp = (l) => Math.round(CHAR_HP * heroToughness(l));
   const walls = (l) => Math.round(s.dmg * heroPower(l)) * count;
   const hurt = (l) => Math.round(s.charDmg * heroPower(l)) * count;

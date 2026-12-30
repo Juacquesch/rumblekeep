@@ -363,7 +363,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         """
         do {
             await picture("menu", after: 3)
-            for screen in ["warroom", "workshop", "barracks", "chests", "quests", "season", "profile", "settings", "online"] {
+            for screen in ["warroom", "local", "workshop", "barracks", "chests", "quests", "season", "profile", "settings", "online"] {
                 _ = try await run("globalThis.__show('\(screen)');")
                 await picture(screen)
                 if screen == "barracks" {

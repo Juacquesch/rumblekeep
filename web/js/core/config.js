@@ -22,6 +22,7 @@ export const BASE_H = 30; // wheels and axle below the first floor
 export const CHAR_R = 16;
 export const CHAR_HP = 125;
 export const FURY_MAX = 100;
+export const MAX_FOUNDATIONS = 3;
 export const MAX_PROJECTILES = 24;
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

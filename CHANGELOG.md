@@ -1,5 +1,25 @@
 # Release notes
 
+## 1.3.0
+
+Castles
+- Cave-ins: when the rooms underneath are gone and no solid room beside them can hold them, the rooms above come down. Heroes inside are hurt and ride down with them.
+- Foundations: buy up to three in the workshop (100, 5,000 and 30,000 guilders) and lay them under upper rooms to hold everything above.
+
+Heroes
+- Four new creatures: Pim the Snowball Penguin, Bodil the Bear Beekeeper, Mirela the Star Cat and Ember the Little Phoenix. Try them with Test character before you have recruited them.
+- Sela now fires one laser beam that keeps burning into whatever it meets for a moment. A hero in the way stops it, and the higher Sela's level is above theirs, the more it hurts. It only cuts clean through walls that Sela far out-levels.
+
+Power-ups
+- The rings and hazards are slower and wander about their own patch of sky, so they are harder to time but never impossible. There is at most one hazard cloud at a time, so you can always miss it.
+
+Local PvP
+- A setup screen for both players: your friend gets their own name, heroes, room layout, foundations, wheels, perks and colours, with a copy of your upgrades.
+
+Feel
+- Broken pieces fly off the walls and bounce, explosions shake harder, the keep kicks back when it fires, and cave-ins and the winning shot play in slow motion.
+- Online play needs this version on both Macs.
+
 ## 1.2.1
 
 Heroes

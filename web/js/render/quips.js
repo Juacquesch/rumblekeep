@@ -13,6 +13,10 @@ export const QUIPS = {
   gale: { fire: ['Whoosh!', 'Your wish: WIND'], hurt: ['Poof!', 'Careful, smoke'], down: ['Back in the lamp…'] },
   drakekeeper: { fire: ['Rawr-r!', 'Egg away!'], hurt: ['Muuum!', 'Scale scratch'], down: ['Five more minutes…'] },
   stormcaller: { fire: ['Behold!', 'Thunder, darling!'], hurt: ['Not the mane!'], down: ['Still fabulous…'] },
+  penguin: { fire: ['Roll with it!', 'Chill out!'], hurt: ['Brr-ouch!', 'My tummy!'], down: ['Slid off…'] },
+  beekeeper: { fire: ['Buzz off!', 'Go on, girls'], hurt: ['Sticky!', 'Oof, my honey'], down: ['Hibernating…'] },
+  starcaller: { fire: ['Make a wish!', 'Meow-teor!'], hurt: ['Hisss!', 'Rude.'], down: ['Eight lives left…'] },
+  phoenix: { fire: ['Flame on!', 'Cheep cheep!'], hurt: ['Singed?!'], down: ['Back in a bit…'] },
 };
 
 export function quip(type, moment) {

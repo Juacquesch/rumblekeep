@@ -32,7 +32,7 @@ export function validState(s) {
         && side.castle.cells.every((c) => c.wall >= 1 && c.wall <= MAX_WALL && c.broken >= 0 && c.broken <= 0xffff)
         && side.crew.length <= 6
         && side.crew.every((h) => !!HERO_BY_ID[h.type] && h.cell >= 0 && h.cell < side.castle.cells.length))
-      && s.fields.every((f) => !!FIELDS[f.type] && f.period > 0 && (f.side === undefined || f.side === 0 || f.side === 1))
+      && s.fields.every((f) => !!FIELDS[f.type] && f.beat > 0 && (f.side === undefined || f.side === 0 || f.side === 1))
       && s.pickups.length <= 8 && s.pickups.every((p) => !!FIELDS[p.type])
       && typeof s.ringT === 'number'
       && s.projectiles.length <= 40

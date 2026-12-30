@@ -4,7 +4,7 @@ import { castleHealth } from '../core/castle.js';
 import { createBackground, drawBackground, drawAmbient } from './background.js';
 import { drawTerrain, drawLiquid, drawObstacles, drawSigils, drawFields, drawBalloons, drawProjectile } from './worldart.js';
 import { drawCastle, drawHeroBars } from './castleart.js';
-import { createEffects, updateEffects, drawEffects } from './effects.js';
+import { createEffects, updateEffects, drawEffects, shed } from './effects.js';
 import { INK, trailing } from './draw.js';
 
 export function createScene(state) {
@@ -269,6 +269,7 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
   scene.t += dt;
   const { t, camera, fx, bg } = scene;
   updateCamera(scene, W, H, dt);
+  shed(fx, state);
   updateEffects(fx, dt);
   for (const o of state.obstacles) if (o.squash) o.squash = Math.max(0, o.squash - dt * 0.9);
 
@@ -295,13 +296,19 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
   // The shooter acts out the shot for a moment after letting go.
   const recoil = state.phase === 'resolve' && state.resolveKind === 'shot' && state.shot ? 1 - state.resolveTime / 0.8 : 0;
   state.sides.forEach((side, i) => {
+    const firing = recoil > 0 && state.shot.side === i ? { index: state.shot.crew, recoil } : null;
+    // The whole keep rocks back on its wheels as a shot leaves.
+    const kick = firing && recoil > 0.62 ? Math.sin(((1 - recoil) / 0.38) * Math.PI) * 6 : 0;
+    ctx.save();
+    ctx.translate(-kick * side.castle.facing, 0);
     drawCastle(ctx, side, {
       t,
       cutaway: view.cutaway === i,
       selected: view.selected && view.selected.side === i ? view.selected.crew : -1,
       charge: view.charge || 0,
-      firing: recoil > 0 && state.shot.side === i ? { index: state.shot.crew, recoil } : null,
+      firing,
     });
+    ctx.restore();
   });
   drawLiquid(ctx, state, bounds);
   drawFields(ctx, state, bounds);

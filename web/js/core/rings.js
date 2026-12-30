@@ -1,20 +1,39 @@
 // Power rings that drift through the air, and the sigils on the ground that raise
 // one in front of whichever keep drives onto them.
 //
-// A ring's place depends only on its own numbers and the ring clock, so two
-// machines (and the computer opponent) agree on where it is at any moment.
+// A ring rambles about its own patch of sky. Its place depends only on its own
+// numbers and the ring clock, so two machines (and the computer opponent) agree on
+// where it is at any moment.
 import { clamp } from './config.js';
 import { range, int, chance, weighted } from './rng.js';
 import { heightAt } from './terrain.js';
 import { castleWidth, driveCastle } from './castle.js';
-import { FIELDS } from './data/fields.js';
+import { FIELDS, FIELD_R } from './data/fields.js';
 import { BIOME_BY_ID } from './data/biomes.js';
 
-const PATHS = ['sway', 'bob', 'orbit', 'eight'];
 const RING_ROUNDS = 6; // an unused ring drifts away after this long
 const SIGIL_ROUNDS = 6;
 const SIGIL_CHANCE = 0.45;
 const COVER = 12; // a keep stands on a sigil once it is this far inside the wheels
+
+/** A fixed, scattered number in -1..1 for waypoint `k`, leaning towards the ends. */
+function waypoint(seed, k, axis) {
+  let n = Math.imul(seed ^ Math.imul(k + 1, 0x27d4eb2d), 0x85ebca6b) ^ Math.imul(axis + 1, 0xc2b2ae35);
+  n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d);
+  n = Math.imul(n ^ (n >>> 13), 0x297a2d39);
+  const u = ((n ^ (n >>> 16)) >>> 0) / 2147483648 - 1;
+  return Math.sign(u) * Math.sqrt(Math.abs(u));
+}
+
+/** A smooth ramble past those waypoints (a cubic B-spline), which never leaves -1..1. */
+function wander(seed, axis, s) {
+  const k = Math.floor(s);
+  const f = s - k;
+  return (waypoint(seed, k, axis) * (1 - f) ** 3
+    + waypoint(seed, k + 1, axis) * (3 * f ** 3 - 6 * f * f + 4)
+    + waypoint(seed, k + 2, axis) * (-3 * f ** 3 + 3 * f * f + 3 * f + 1)
+    + waypoint(seed, k + 3, axis) * f ** 3) / 6;
+}
 
 /** Where a ring is at time `t` on the ring clock. */
 export function ringAt(state, ring, t) {
@@ -25,56 +44,62 @@ export function ringAt(state, ring, t) {
     x = castle.x + castle.facing * (castleWidth(castle) / 2 + 105);
     y = castle.y - 175;
   }
-  const a = (Math.PI * 2 * t) / ring.period + ring.phase;
-  switch (ring.path) {
-    case 'sway': return { x: x + Math.sin(a) * ring.ax, y };
-    case 'bob': return { x, y: y + Math.sin(a) * ring.ay };
-    case 'orbit': return { x: x + Math.cos(a) * ring.ax, y: y + Math.sin(a) * ring.ay };
-    default: return { x: x + Math.sin(a) * ring.ax, y: y + Math.sin(a * 2) * ring.ay * 0.6 };
-  }
+  const s = t / ring.beat;
+  return { x: x + wander(ring.seed, 0, s) * ring.ax, y: y + wander(ring.seed, 1, s) * ring.ay };
 }
 
 /** The ring clock runs on while a shot is in the air. */
 export const ringClock = (state) => state.ringT + (state.phase === 'resolve' ? state.resolveTime : 0);
 
-function makeRing(state, good) {
+/**
+ * A new ring with a patch of sky to itself, so that a cloud never sits on top of a
+ * ring worth hitting. Returns null if there is no clear patch and none was demanded.
+ */
+function makeRing(state, good, must) {
   const [a, b] = state.sides.map((s) => s.castle.x);
-  const lo = Math.min(a, b) + Math.abs(b - a) * 0.22;
-  const hi = Math.max(a, b) - Math.abs(b - a) * 0.22;
-  const pool = Object.keys(FIELDS).filter((type) => good === undefined || FIELDS[type].good === good);
-  const path = PATHS[int(state.rng, 0, PATHS.length - 1)];
-  let x = 0;
-  let y = 0;
-  for (let tries = 0; tries < 12; tries++) {
-    x = range(state.rng, lo, hi);
-    y = clamp(Math.min(heightAt(state.h, x), 1100) - range(state.rng, 240, 400), 320, 820);
-    if (state.fields.every((f) => f.side !== undefined || Math.hypot(f.x - x, f.y - y) > 190)) break;
+  const gap = Math.abs(b - a);
+  const lo = Math.min(a, b) + gap * 0.17;
+  const hi = Math.max(a, b) - gap * 0.17;
+  const others = state.fields.filter((f) => f.side === undefined);
+  let best = null;
+  for (let tries = 0; tries < 24 && !(best?.clear >= 0); tries++) {
+    const shrink = 1 - tries / 60;
+    const ax = clamp(gap * 0.11, 60, 125) * range(state.rng, 0.8, 1) * shrink;
+    const ay = range(state.rng, 50, 80) * shrink;
+    const x = lo + ax < hi - ax ? range(state.rng, lo + ax, hi - ax) : (lo + hi) / 2;
+    const y = clamp(Math.min(heightAt(state.h, x), 1100) - range(state.rng, 240, 400), 320, 820);
+    const clear = Math.min(Infinity, ...others.map((f) => Math.max(
+      Math.abs(f.x - x) - f.ax - ax, Math.abs(f.y - y) - f.ay - ay,
+    ) - FIELD_R * 2));
+    if (!best || clear > best.clear) best = { x, y, ax, ay, clear };
   }
+  if (!must && best.clear < 0) return null;
+  const pool = Object.keys(FIELDS).filter((type) => FIELDS[type].good === good);
   return {
     id: state.nextId++,
     type: weighted(state.rng, pool, (type) => FIELDS[type].weight),
-    x,
-    y,
-    path,
-    ax: path === 'bob' ? 0 : range(state.rng, 70, 140),
-    ay: path === 'sway' ? 0 : range(state.rng, 45, 90),
-    period: range(state.rng, 3.4, 5.6),
-    phase: range(state.rng, 0, 6.28),
+    x: best.x,
+    y: best.y,
+    ax: best.ax,
+    ay: best.ay,
+    seed: int(state.rng, 1, 1e9),
+    beat: range(state.rng, 1.3, 1.8), // seconds between waypoints
     until: state.round + RING_ROUNDS,
     spent: false,
   };
 }
 
-/** Keeps two or three rings in the sky, with something to aim for and something to dodge. */
+/** Keeps two or three rings in the sky: something to aim for, and one cloud to dodge. */
 export function refreshRings(state) {
   state.fields = state.fields.filter((f) => f.side !== undefined || f.until > state.round);
   const free = () => state.fields.filter((f) => f.side === undefined);
-  const add = () => {
+  const add = (must) => {
     const has = (good) => free().some((f) => FIELDS[f.type].good === good);
-    state.fields.push(makeRing(state, !has(true) ? true : !has(false) ? false : undefined));
+    const ring = makeRing(state, !has(true) || has(false), must);
+    if (ring) state.fields.push(ring);
   };
-  while (free().length < 2) add();
-  if (free().length < 3 && (state.round === 1 || chance(state.rng, 0.6))) add();
+  while (free().length < 2) add(true);
+  if (free().length < 3 && (state.round === 1 || chance(state.rng, 0.6))) add(false);
 }
 
 export const standsOn = (castle, x) => Math.abs(x - castle.x) <= castleWidth(castle) / 2 - COVER + 0.5;
@@ -129,7 +154,7 @@ export function syncSigils(state, events = []) {
     if (side === undefined) continue;
     state.fields.push({
       id: state.nextId++, pickup: p.id, side, type: p.type, x: 0, y: 0,
-      path: 'bob', ax: 0, ay: 105, period: 4.2, phase: -Math.PI / 2, spent: false,
+      ax: 16, ay: 120, beat: 1.4, seed: p.id * 7919 + 1, spent: false,
     });
     events.push({ type: 'claim', ring: p.type, side, x: p.x, y: heightAt(state.h, p.x) });
   }

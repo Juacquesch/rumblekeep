@@ -3,6 +3,7 @@ import { h, heroPortrait, bar, clear, icon } from './dom.js';
 import { app, register, show, modal, confirmBox, toast, save } from './app.js';
 import { howToPlay } from './screens/help.js';
 import { showResults, showLocalResults } from './results.js';
+import { guestLoadout } from '../core/guest.js';
 import { leaveRoom } from './screens/online.js';
 import { DT, MAX_ROUNDS, FURY_MAX, SUDDEN_DEATH_ROUND, clamp } from '../core/config.js';
 import {
@@ -36,6 +37,7 @@ export function playerSummary(p) {
     rankPoints: p.rankPoints,
     castleLevel: p.castle.level,
     walls: loadoutOf(p).walls,
+    foundations: p.castle.beams.length,
     heroLevel: crew.reduce((a, b) => a + b, 0) / Math.max(1, crew.length),
     perkLevels: p.equipped.reduce((a, id) => a + p.perks[id], 0),
     owned: Object.keys(p.heroes).filter((id) => p.heroes[id].unlocked),
@@ -48,9 +50,7 @@ function newMatch(params) {
     return createBattle(params.setup);
   }
   const mine = loadoutOf(p);
-  const foe = params.mode === 'ai'
-    ? aiLoadout(playerSummary(p), app.rng)
-    : { ...mine, name: 'Player 2', paint: mine.paint === 'azure' ? 'classic' : 'azure', banner: mine.banner === 'star' ? 'lion' : 'star' };
+  const foe = params.mode === 'ai' ? aiLoadout(playerSummary(p), app.rng) : guestLoadout(p);
   const biomeId = params.biomeId;
   return createBattle({
     seed: aiNextSeed(app.rng),
@@ -157,6 +157,7 @@ register('battle', (root, params) => {
     ai: null,
     turnDelay: 0,
     hitStop: 0,
+    slow: 0, // seconds of slow motion left, for the moments worth watching
     paused: false,
     finished: false,
     acc: 0,
@@ -310,6 +311,10 @@ register('battle', (root, params) => {
         c.aim = null;
       } else if (ev.type === 'explosion' && ev.radius > 55) {
         c.hitStop = Math.max(c.hitStop, 0.05);
+      } else if (ev.type === 'collapse') {
+        // Let a keep coming down be seen.
+        c.hitStop = Math.max(c.hitStop, 0.13);
+        c.slow = 0.9;
       } else if (ev.type === 'death') {
         // A beat of stillness so a knock-out lands.
         c.hitStop = 0.16;
@@ -327,6 +332,7 @@ register('battle', (root, params) => {
   function finish(ev) {
     if (c.finished) return;
     c.finished = true;
+    c.slow = 1.4;
     c.aim = null;
     c.ai = null;
     const won = ev.winner === mySide;
@@ -691,7 +697,7 @@ register('battle', (root, params) => {
       c.aim = pull(c.pointer, at, viewport().W);
       if (c.aim && Math.abs(c.aim.power - c.creakAt) > 0.11) {
         c.creakAt = c.aim.power;
-        play('creak');
+        play('creak', c.aim.power);
       }
     } else {
       const cam = scene.camera;
@@ -977,7 +983,7 @@ register('battle', (root, params) => {
       if (c.hitStop > 0) {
         c.hitStop -= dt;
       } else if (state.phase === 'resolve' && c.turnDelay <= 0) {
-        c.acc += dt;
+        c.acc += c.slow > 0 ? dt * 0.4 : dt;
         const events = [];
         const roundBefore = state.round;
         const mineFired = net && state.resolveKind === 'shot' && state.shot?.side === mySide;
@@ -1020,12 +1026,14 @@ register('battle', (root, params) => {
     }
 
     advance(dt);
+    if (!c.paused) c.slow = Math.max(0, c.slow - dt);
 
     // Between shots the view follows the keeps as they drive, or as the window changes.
     if (state.phase === 'aim' && !c.userCamera && !c.finished && c.turnDelay <= 0 && c.pointer?.mode !== 'aim') showAll();
 
     // The camera chases whatever is flying unless the player has taken over.
-    const flying = state.projectiles.filter((p) => !p.dead);
+    // A beam is the exception: it joins the two keeps, so the view holds still and shows both.
+    const flying = state.projectiles.filter((p) => !p.dead && p.kind !== 'beam');
     if (state.phase === 'resolve' && flying.length && !c.userCamera && c.turnDelay <= 0) {
       const x = flying.reduce((a, p) => a + p.x, 0) / flying.length;
       const y = flying.reduce((a, p) => a + p.y, 0) / flying.length;
@@ -1041,7 +1049,7 @@ register('battle', (root, params) => {
     };
     aimView(view);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawScene(ctx, scene, state, view, W, H, c.paused ? 0 : dt);
+    drawScene(ctx, scene, state, view, W, H, c.paused ? 0 : c.slow > 0 ? dt * 0.55 : dt);
     updateClock();
     if (++c.frame % 4 === 1 || c.hudKey === '') updateHud();
   }

@@ -14,7 +14,7 @@ import {
   castleHealth, inLiquid,
 } from './castle.js';
 import { newTally, damageCell, damageHero, settleCastle, mendCell } from './damage.js';
-import { makeProjectile, stepProjectile, lightningStrike } from './projectiles.js';
+import { makeProjectile, stepProjectile, lightningStrike, dropStar } from './projectiles.js';
 import { refreshRings, offerSigils, syncSigils, clearSpent } from './rings.js';
 
 export const OMENS = {
@@ -320,12 +320,16 @@ export function shotSpec(state, side, member, fury) {
     if (spec.corrode) spec.corrode += 1;
     if (spec.bounces) spec.bounces += 1;
     if (spec.pierce) spec.pierce += 1;
+    if (spec.bursts) spec.bursts += 2;
   }
   return spec;
 }
 
 export function muzzle(state, side, member, angle) {
-  const p = heroPos(state.sides[side].castle, member);
+  const castle = state.sides[side].castle;
+  const p = heroPos(castle, member);
+  // A beam comes straight out of the eyes.
+  if (HERO_BY_ID[member.type].shot.kind === 'beam') return { x: p.x + 8 * castle.facing, y: p.y - 9 };
   return { x: p.x + Math.cos(angle) * 20, y: p.y - 4 + Math.sin(angle) * 20 };
 }
 
@@ -337,7 +341,8 @@ export function previewPath(state, crewIndex, angle, power, side = state.active)
   const castle = state.sides[side].castle;
   let seconds = spec.preview * (1 + 0.12 * (castle.perks.watchtower || 0));
   if (omenActive(state, 'fog')) seconds *= 0.45;
-  const speed = spec.speed * clamp(power, 0.15, 1);
+  // A beam reaches as far however hard it is drawn: the draw only holds it longer.
+  const speed = spec.speed * (spec.kind === 'beam' ? 1 : clamp(power, 0.15, 1));
   let { x, y } = muzzle(state, side, member, angle);
   let vx = Math.cos(angle) * speed;
   let vy = Math.sin(angle) * speed;
@@ -382,6 +387,8 @@ export function fire(state, action, events = []) {
   const power = clamp(action.power, 0.15, 1);
   const fury = !!action.fury && me.fury >= FURY_MAX;
   const spec = shotSpec(state, side, member, fury);
+  spec.draw = power; // how long a beam is held
+  Object.assign(spec, { hero: member.type, level: member.level });
   const origin = muzzle(state, side, member, action.angle);
   const spread = (spec.spread || 0) * (Math.PI / 180);
   state.projectiles = [];
@@ -453,6 +460,7 @@ export function step(state, events) {
   for (const d of state.delayed) {
     d.t -= DT;
     if (d.t <= 0 && d.type === 'lightning') lightningStrike(state, d, events);
+    if (d.t <= 0 && d.type === 'wish') dropStar(state, d);
   }
   state.delayed = state.delayed.filter((d) => d.t > 0);
   // Children appended during the loop are stepped in the same pass.

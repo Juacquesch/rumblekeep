@@ -2,6 +2,7 @@
 import { CELL_W, CELL_H, BASE_H } from '../core/config.js';
 import { PAINT_BY_ID, BANNER_BY_ID } from '../core/data/cosmetics.js';
 import { heroPos } from '../core/castle.js';
+import { grounded } from '../core/structure.js';
 import { wallMaterial, cover, isBroken, brokenCount, PIECES } from '../core/walls.js';
 import { rr, circle, poly, inked, shade, noise, star, flame, trailing, INK } from './draw.js';
 import { drawHero } from './heroart.js';
@@ -291,15 +292,58 @@ function rubble(ctx, level, x, y, count, seed) {
   }
 }
 
-/** What stands where a room has been destroyed: broken posts and rubble, open to the sky. */
-function ruin(ctx, level, x, y, seed, holdingUp) {
+/** What is left on the floor where a room has been destroyed: broken stubs and rubble. */
+function ruin(ctx, level, x, y, seed, heap) {
   rect(ctx, x + 2, y + CELL_H - 5, CELL_W - 4, 5, '#5b3b22');
   for (const [px, k] of [[x + 2, 1], [x + CELL_W - 8, 2]]) {
-    const height = holdingUp ? CELL_H : 14 + noise(seed, k) * 22;
-    poly(ctx, [[px, y + CELL_H], [px, y + CELL_H - height], [px + 3, y + CELL_H - height + (holdingUp ? 0 : 6)], [px + 6, y + CELL_H - height + (holdingUp ? 0 : 1)], [px + 6, y + CELL_H]]);
+    const height = 14 + noise(seed, k) * 22;
+    poly(ctx, [[px, y + CELL_H], [px, y + CELL_H - height], [px + 3, y + CELL_H - height + 6], [px + 6, y + CELL_H - height + 1], [px + 6, y + CELL_H]]);
     inked(ctx, '#7a5030', 1.8);
   }
-  rubble(ctx, level, x, y, 8, seed);
+  rubble(ctx, level, x, y, heap, seed);
+}
+
+/** A foundation: a brass-bound girder under a room, on iron legs once the floor below is gone. */
+function foundation(ctx, castle, cell, index, x, y) {
+  const floor = y + CELL_H;
+  let drop = 0;
+  for (let i = index - castle.cols; i >= 0 && castle.cells[i].hp <= 0; i -= castle.cols) drop += CELL_H;
+  if (drop) {
+    for (const px of [x + 4, x + CELL_W - 11]) {
+      rr(ctx, px, floor, 7, drop, 2);
+      inked(ctx, '#6d7486', 2);
+      for (let k = 14; k < drop; k += 18) rect(ctx, px + 1, floor + k, 5, 2.5, '#454b5c');
+    }
+    ctx.strokeStyle = '#6d7486';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x + 8, floor + drop - 4);
+    ctx.lineTo(x + CELL_W - 8, floor + 8);
+    ctx.stroke();
+  }
+  rr(ctx, x - 2, floor - 5, CELL_W + 4, 9, 3);
+  inked(ctx, '#e0a93a', 2.2);
+  rect(ctx, x + 1, floor - 3.5, CELL_W - 2, 2, 'rgba(255,255,255,0.45)');
+  for (let k = 0; k < 4; k++) {
+    circle(ctx, x + 8 + k * 14.7, floor + 0.5, 1.7);
+    ctx.fillStyle = '#7a5418';
+    ctx.fill();
+  }
+}
+
+/** A room left hanging is shored against the neighbour that carries it. */
+function brace(ctx, x, y, dir) {
+  const floor = y + CELL_H;
+  const wall = dir > 0 ? x + CELL_W : x;
+  ctx.lineCap = 'round';
+  for (const [width, color] of [[8, INK], [4.5, '#9b6a3e']]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(wall, floor + 22);
+    ctx.lineTo(wall - dir * 28, floor + 2);
+    ctx.stroke();
+  }
 }
 function wheel(ctx, id, x, r, angle) {
   ctx.save();
@@ -619,9 +663,26 @@ function heroBar(ctx, x, y, hero, trail) {
   ctx.fillText(String(hero.hp), x, y + 5);
 }
 
+// Where each hero was last drawn standing, so that a fall can be watched.
+const footing = new WeakMap();
+
+function fallingTo(hero, floor) {
+  const now = performance.now();
+  const seen = footing.get(hero);
+  if (!seen || floor <= seen.y) {
+    footing.set(hero, { y: floor, v: 0, at: now });
+    return floor;
+  }
+  const dt = Math.min(0.05, (now - seen.at) / 1000);
+  seen.v += 1400 * dt;
+  seen.y = Math.min(floor, seen.y + seen.v * dt);
+  seen.at = now;
+  return seen.y;
+}
+
 function hero_(ctx, castle, x, y, hero, i, opts) {
   const { t, selected, charge = 0, firing } = opts;
-  drawHero(ctx, hero.type, x + CELL_W / 2 - 2 * castle.facing, y + CELL_H - 5, {
+  drawHero(ctx, hero.type, x + CELL_W / 2 - 2 * castle.facing + (hero.nudge || 0), fallingTo(hero, y + CELL_H - 5), {
     facing: castle.facing,
     t,
     phase: i * 1.7,
@@ -632,7 +693,7 @@ function hero_(ctx, castle, x, y, hero, i, opts) {
   });
 }
 
-function room(ctx, castle, cell, index, occupant, opts, paint) {
+function room(ctx, castle, cell, index, occupants, opts, paint) {
   const { t, cutaway, selected } = opts;
   const half = (castle.cols * CELL_W) / 2;
   const x = -half + cell.c * CELL_W;
@@ -640,9 +701,13 @@ function room(ctx, castle, cell, index, occupant, opts, paint) {
   const seed = castle.side * 97 + index * 13;
   const gone = cell.hp <= 0;
   const torn = cell.broken !== 0;
-  const above = castle.cells[index + castle.cols];
-  if (gone) ruin(ctx, cell.wall, x, y, seed, !!above && above.hp > 0);
-  else if (torn || cutaway) {
+  if (gone) {
+    // Where the room below has gone too, this one fell with it and left only air.
+    const above = castle.cells[index + castle.cols];
+    if (cell.r === 0 || cell.beam || castle.cells[index - castle.cols].hp > 0) {
+      ruin(ctx, cell.wall, x, y, seed, above && above.hp <= 0 ? 13 : 8);
+    }
+  } else if (torn || cutaway) {
     interior(ctx, x, y, CELL_W, CELL_H, seed);
     rubble(ctx, cell.wall, x, y, Math.min(7, Math.floor(brokenCount(cell) / 2)), seed);
   }
@@ -663,8 +728,7 @@ function room(ctx, castle, cell, index, occupant, opts, paint) {
   // no window or seam ever runs across a face. Everyone else's stands in front.
   if (cutaway && !gone) front();
 
-  if (occupant && (torn || cutaway)) {
-    const { hero, i } = occupant;
+  for (const { hero, i } of occupants && (torn || cutaway) ? occupants : []) {
     if (selected === i) {
       const pulse = 0.6 + 0.4 * Math.sin(t * 6);
       rect(ctx, x + 2, y + 2, CELL_W - 4, CELL_H - 4, `rgba(255,224,102,${0.35 * pulse})`);
@@ -674,10 +738,10 @@ function room(ctx, castle, cell, index, occupant, opts, paint) {
     }
     hero_(ctx, castle, x, y, hero, i, opts);
     if (hero.stun > 0) {
-      rr(ctx, x + 12, y + 6, CELL_W - 24, CELL_H - 10, 8);
+      rr(ctx, x + 12 + (hero.nudge || 0), y + 6, CELL_W - 24, CELL_H - 10, 8);
       inked(ctx, 'rgba(160,225,255,0.5)', 2, '#d8f4ff');
     }
-    if (hero.burn > 0) flame(ctx, x + CELL_W / 2, y + CELL_H - 6, 18, t, index);
+    if (hero.burn > 0) flame(ctx, x + CELL_W / 2 + (hero.nudge || 0), y + CELL_H - 6, 18, t, index);
   }
 
   if (!cutaway && !gone) front();
@@ -724,12 +788,21 @@ export function drawCastle(ctx, side, opts = {}) {
 
   const heroAt = new Map();
   crew.forEach((hero, i) => {
-    if (hero.alive) heroAt.set(hero.cell, { hero, i });
+    if (hero.alive) heroAt.set(hero.cell, [...(heroAt.get(hero.cell) || []), { hero, i }]);
   });
 
   const acting = { t, cutaway, selected, charge, firing };
   castle.cells.forEach((cell, index) => {
     room(ctx, castle, cell, index, heroAt.get(index), acting, paint);
+  });
+
+  // Braces and foundations go on last, over the edges of the rooms they carry.
+  const firm = grounded(castle);
+  castle.cells.forEach((cell, index) => {
+    const x = -half + cell.c * CELL_W;
+    const y = -(BASE_H + (cell.r + 1) * CELL_H);
+    if (cell.hp > 0 && !firm[index]) brace(ctx, x, y, cell.c > 0 && firm[index - 1] ? -1 : 1);
+    if (cell.beam) foundation(ctx, castle, cell, index, x, y);
   });
 
   roofworks(ctx, castle, half, top, paint, t);

@@ -7,10 +7,12 @@ import {
 } from '../web/js/core/castle.js';
 import { createBattle, fire, skip, resolveAll, step, drive, forfeit, previewPath, practiceAgain } from '../web/js/core/battle.js';
 import { damageCell, damageHero, explode, mendCell } from '../web/js/core/damage.js';
+import { repairCastle } from '../web/js/core/projectiles.js';
 import { generateMap } from '../web/js/core/mapgen.js';
 import { BIOMES, BIOME_BY_ID } from '../web/js/core/data/biomes.js';
 import { ringAt, syncSigils, standsOn } from '../web/js/core/rings.js';
 import { brokenCount, missingPieces, isBroken } from '../web/js/core/walls.js';
+import { FIELDS } from '../web/js/core/data/fields.js';
 
 const loadout = (extra = {}) => ({
   name: 'Tester',
@@ -216,7 +218,7 @@ function resolveStep(st, events) {
 /** A still ring right in the path of a level shot from the first keep's cannoneer. */
 function ringInTheWay(st, type) {
   const castle = st.sides[0].castle;
-  return { id: 999, type, x: castle.x + 190, y: castle.y - 120, path: 'bob', ax: 0, ay: 0, period: 4, phase: 0, until: 99, spent: false };
+  return { id: 999, type, x: castle.x + 190, y: castle.y - 120, ax: 0, ay: 0, seed: 1, beat: 1, until: 99, spent: false };
 }
 
 test('a ring works for the whole volley and is gone afterwards', () => {
@@ -243,9 +245,20 @@ test('a ring works for the whole volley and is gone afterwards', () => {
 
 test('rings move, and a shot meets them where they were when it was let go', () => {
   const st = battle();
-  const ring = { id: 1, type: 'power', x: 900, y: 600, path: 'sway', ax: 100, ay: 0, period: 4, phase: 0 };
-  assert.equal(ringAt(st, ring, 0).x, 900);
-  assert.equal(Math.round(ringAt(st, ring, 1).x), 1000);
+  const ring = { id: 1, type: 'power', x: 900, y: 600, ax: 100, ay: 60, seed: 4242, beat: 1.5 };
+  let last = ringAt(st, ring, 0);
+  let widest = 0;
+  let fastest = 0;
+  for (let t = 0.05; t < 600; t += 0.05) {
+    const at = ringAt(st, ring, t);
+    assert.ok(Math.abs(at.x - ring.x) <= ring.ax && Math.abs(at.y - ring.y) <= ring.ay, 'it keeps to its own patch');
+    widest = Math.max(widest, Math.abs(at.x - ring.x));
+    fastest = Math.max(fastest, Math.hypot(at.x - last.x, at.y - last.y) / 0.05);
+    last = at;
+  }
+  assert.ok(widest > 60, `it roams most of the patch, saw ${widest}`);
+  assert.ok(fastest < 120, `it drifts gently, peaked at ${fastest}`);
+  assert.deepEqual(ringAt(st, ring, 33.3), ringAt(st, structuredClone(ring), 33.3));
   const a = structuredClone(st);
   const b = structuredClone(st);
   b.ringT = 77;
@@ -254,6 +267,22 @@ test('rings move, and a shot meets them where they were when it was let go', () 
     resolveAll(copy);
   }
   assert.deepEqual(a, b, 'two screens with different clocks agree once the shot is sent');
+});
+
+test('the sky holds rings in patches of their own and never more than one cloud', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const st = battle(seed);
+    const free = st.fields.filter((f) => f.side === undefined);
+    assert.ok(free.length >= 2 && free.length <= 3);
+    assert.equal(free.filter((f) => !FIELDS[f.type].good).length, 1, `seed ${seed}`);
+    for (const a of free) {
+      for (const b of free) {
+        if (a.id >= b.id) continue;
+        const apart = Math.abs(a.x - b.x) >= a.ax + b.ax || Math.abs(a.y - b.y) >= a.ay + b.ay;
+        assert.ok(apart, `seed ${seed}: two patches overlap`);
+      }
+    }
+  }
 });
 
 test('a sigil raises its ring only while its keep stands on it, and only for that side', () => {
@@ -388,4 +417,157 @@ test('a blast hits the room it lands on harder than the rooms around it', () => 
   const around = lost.filter((n, i) => i && n > 0);
   assert.ok(around.length, 'neighbours feel it');
   assert.ok(around.every((n) => n < lost[0] * 0.7), 'but much less');
+});
+
+/** A three-wide, two-high keep to knock about, with a hero upstairs at the back. */
+function tallBattle(extra = {}) {
+  const keep = loadout({ castleLevel: 3, crew: [{ type: 'cannoneer', level: 1, col: 0, row: 1 }, { type: 'bowyer', level: 1, col: 1, row: 0 }], ...extra });
+  const st = createBattle({ seed: 9, biomeId: 'vale', first: 0, sides: [{ loadout: loadout() }, { loadout: keep }] });
+  resolveAll(st);
+  const { castle, crew } = st.sides[1];
+  const at = (c, r) => castle.cells.findIndex((cell) => cell.c === c && cell.r === r);
+  const smash = (c, r, events = []) => damageCell(st, 1, at(c, r), 9999, 0, events);
+  return { st, castle, crew, at, smash, standing: (c, r) => castle.cells[at(c, r)].hp > 0 };
+}
+
+test('a room with no column under it hangs from a solid neighbour, or caves in', () => {
+  const { castle, at, smash, standing } = tallBattle();
+  // Heroes sit where the loadout put them; columns here are counted across the screen.
+  smash(1, 0);
+  assert.ok(standing(1, 1), 'held from both sides');
+  const events = [];
+  smash(0, 0, events);
+  assert.ok(!standing(0, 1), 'its only neighbour is itself only hanging');
+  assert.ok(standing(1, 1), 'still held by the solid column beside it');
+  assert.ok(events.some((e) => e.type === 'collapse' && e.rooms.some((r) => r.index === at(0, 1))));
+  assert.equal(castle.cells[at(0, 1)].broken, 0xffff);
+});
+
+test('taking out the whole bottom row brings the keep down', () => {
+  const { st, castle, smash } = tallBattle();
+  for (const c of [0, 1, 2]) smash(c, 0);
+  assert.equal(castleHealth(castle), 0);
+  assert.equal(st.sides[0].tally.roomsSmashed, 6);
+  skip(st);
+  assert.equal(st.result.winner, 0);
+});
+
+test('whoever is upstairs rides a cave-in down and is hurt by it', () => {
+  const { castle, crew, at, smash } = tallBattle();
+  const upstairs = crew.find((h) => castle.cells[h.cell].r === 1);
+  const column = castle.cells[upstairs.cell].c;
+  const ground = at(column, 0);
+  const before = upstairs.hp;
+  // Both rooms of the hero's column and of the one beside it, from the ground.
+  smash(column, 0);
+  smash(column === 0 ? 1 : column - 1, 0);
+  assert.equal(upstairs.cell, ground, 'on the rubble at the bottom');
+  assert.equal(before - upstairs.hp, 50);
+  const crowd = crew.filter((h) => h.alive && h.cell === ground);
+  assert.equal(new Set(crowd.map((h) => h.nudge)).size, crowd.length, 'nobody stands inside anyone else');
+});
+
+test('a foundation keeps everything above it standing', () => {
+  const { castle, at, smash, standing } = tallBattle();
+  castle.cells[at(0, 1)].beam = true;
+  for (const c of [0, 1, 2]) smash(c, 0);
+  assert.ok(standing(0, 1), 'resting on its foundation');
+  assert.ok(standing(1, 1), 'and carrying the room beside it');
+  assert.ok(!standing(2, 1));
+});
+
+test('mortar rebuilds a fallen column only from the ground up', () => {
+  const { st, castle, at, smash, standing } = tallBattle();
+  smash(0, 0);
+  smash(1, 0);
+  const upper = at(0, 1);
+  const spot = cellCentre(castle, upper);
+  repairCastle(st, 1, spot.x, spot.y, 40, []);
+  assert.ok(standing(0, 0) && standing(0, 1), 'ground floor first, then the room on it');
+});
+
+/** One full-draw beam, dead level, into the middle floor of a four-wide keep. */
+function beamShot({ shooter = 1, wall = 1, guard = null } = {}) {
+  const keep = (crew) => ({ castleLevel: 12, walls: Array(16).fill(wall), crew });
+  const st = createBattle({ seed: 3, biomeId: 'vale', first: 0, sides: [
+    { loadout: keep([{ type: 'sharpshooter', level: shooter, col: 3, row: 1 }]) },
+    { loadout: keep([{ type: 'cannoneer', level: 1, col: 0, row: 2 }]) },
+  ] });
+  Object.assign(st, { obstacles: [], balloons: [], fields: [], wind: 0, simulate: true });
+  st.h.fill(1000);
+  st.sides.forEach((side, i) => Object.assign(side.castle, { x: 1800 + i * 760, y: 1000 }));
+  const { castle, crew } = st.sides[1];
+  // Columns are counted across the screen, so 0 is the one facing the shooter.
+  if (guard !== null) Object.assign(crew[0], { cell: castle.cols + guard });
+  assert.ok(fire(st, { crew: 0, angle: 0, power: 1, t: 0 }).ok);
+  resolveAll(st);
+  const row = castle.cells.filter((c) => c.r === 1);
+  return { touched: row.filter((c) => c.broken).length, broken: row.map((c) => brokenCount(c)), hurt: crew[0].max - crew[0].hp };
+}
+
+test('an evenly matched beam bores one room, not the row', () => {
+  for (const [shooter, wall] of [[1, 1], [8, 6], [15, 11]]) {
+    const { touched, broken } = beamShot({ shooter, wall });
+    assert.ok(broken[0] >= 7, `level ${shooter} tears open the first room of wall ${wall}: ${broken}`);
+    assert.equal(touched, 1, `level ${shooter} gets no further against wall ${wall}: ${broken}`);
+  }
+});
+
+test('a veteran beam cuts clean through timber', () => {
+  assert.equal(beamShot({ shooter: 12, wall: 1 }).touched, 4);
+  assert.equal(beamShot({ shooter: 12, wall: 9 }).touched <= 2, true, 'the same hero against a keep upgraded to match');
+});
+
+test('a hero in the way stops the beam and is hurt more by a higher level shooter', () => {
+  const rookie = beamShot({ shooter: 1, wall: 1, guard: 1 });
+  const veteran = beamShot({ shooter: 12, wall: 1, guard: 1 });
+  assert.equal(veteran.touched, 2, `nothing behind the hero is touched: ${veteran.broken}`);
+  assert.ok(rookie.hurt < veteran.hurt, `${rookie.hurt} < ${veteran.hurt}`);
+  assert.ok(veteran.hurt > 40);
+});
+
+/** One hero shooting from a level field, with everything that happened. */
+function shot(type, elevation, power = 1) {
+  const keep = (crew) => ({ castleLevel: 8, walls: Array(9).fill(1), crew });
+  const st = createBattle({ seed: 5, biomeId: 'vale', first: 0, sides: [
+    { loadout: keep([{ type, level: 1, col: 2, row: 1 }]) },
+    { loadout: keep([{ type: 'cannoneer', level: 1, col: 1, row: 2 }]) },
+  ] });
+  Object.assign(st, { obstacles: [], balloons: [], fields: [], wind: 0, simulate: true });
+  st.h.fill(1000);
+  st.sides.forEach((side, i) => Object.assign(side.castle, { x: 1800 + i * 700, y: 1000 }));
+  const events = [];
+  assert.ok(fire(st, { crew: 0, angle: (-elevation * Math.PI) / 180, power, t: 0 }, events).ok);
+  for (let n = 0; n < 4000 && st.phase === 'resolve'; n++) step(st, events);
+  assert.notEqual(st.phase, 'resolve', `${type} finishes its shot`);
+  return { st, events, foe: st.sides[1] };
+}
+
+test('every hero can take a shot and the turn moves on', async () => {
+  const { HEROES } = await import('../web/js/core/data/heroes.js');
+  for (const def of HEROES) shot(def.id, 30, 0.7);
+});
+
+test('a snowball lands short, rolls on and hits the foot of the keep', () => {
+  const { events, foe } = shot('penguin', 8, 0.6);
+  assert.ok(events.some((e) => e.type === 'bounce' && e.kind === 'snow'), 'it touched down first');
+  const hurt = foe.castle.cells.filter((c) => c.hp < c.max);
+  assert.ok(hurt.length && hurt.every((c) => c.r <= 1), 'only the lower floors are struck');
+  assert.ok(hurt.some((c) => c.r === 0));
+});
+
+test('a hive bursts into bees and a wish brings down stars', () => {
+  const aim = (type) => {
+    for (let elevation = 20; elevation <= 60; elevation += 2) {
+      const result = shot(type, elevation, 0.75);
+      if (result.foe.castle.cells.some((c) => c.hp < c.max)) return result;
+    }
+    return assert.fail(`${type} never reached the keep`);
+  };
+  const hive = aim('beekeeper');
+  assert.ok(hive.events.some((e) => e.type === 'swarm'));
+  assert.ok(hive.events.some((e) => e.type === 'sting'), 'at least one bee finds something');
+  const wish = aim('starcaller');
+  assert.ok(wish.events.some((e) => e.type === 'wish'));
+  assert.ok(wish.events.filter((e) => e.type === 'explosion').length >= 3, 'the stars land after the first burst');
 });

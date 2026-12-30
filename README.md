@@ -32,24 +32,34 @@ You win by knocking out every enemy hero or bringing their castle to 0%. After 2
 | Brom | Ogre Cannoneer | common | One heavy iron ball on a high arc. |
 | Wren | Pixie | common | Five motes of pixie dust that drift on the wind and slip through gaps. |
 | Mortimer | Gnome Mason | common | Mortar that repairs your keep, or raises a rampart just ahead of it. |
-| Sela | Caped Marksman | rare | Twin eye beams, nearly dead straight, with a long aim line. |
+| Sela | Caped Marksman | rare | A laser from the eyes that burns into walls until a hero stops it. |
 | Pippa | Goblin Bombardier | rare | Bouncing keg with a huge blast. |
 | Tock | Mole Tinker | rare | Drilling charge for the ground under their wheels. |
 | Hemlock | Toad Alchemist | rare | Two flasks of acid that make rooms take more damage. |
 | Ivy | Sapling Druid | rare | Seed that heals your heroes or snares their wheels. |
+| Pim | Snowball Penguin | rare | A snowball that rolls along the ground into the foot of the keep. |
+| Bodil | Bear Beekeeper | rare | A hive that bursts into six bees, which go looking for heroes. |
 | Ignatius | Imp Pyromancer | epic | Three fireballs that keep burning. |
 | Yrsa | Yeti Frostweaver | epic | Three icicles that freeze wheels and stun. |
 | Zephyr | Gale Djinn | epic | Gust that shoves a whole keep. |
+| Mirela | Star Cat | epic | A wishing star, then four more raining on the same spot. |
 | Kaz | Drake Whelp | legendary | Egg that splits into three hatchlings. |
 | Thora | Storm Unicorn | legendary | Lightning straight down through the floors. |
+| Ember | Little Phoenix | legendary | A firebird that flies through two rooms before bursting. |
 
-**Heroes > Test character** puts any of them on a practice range, against a copy of your own keep.
+**Heroes > Test character** puts any of them on a practice range, against a copy of your own keep, even before you have recruited them.
+
+### The laser
+
+Sela's beam burns for under a second, longer the further you draw. A hero in its way stops it and is hurt, more so the higher Sela's level is above theirs. How deep it cuts depends on Sela's level against the wall's: evenly matched, it tears into one room; well above, two; far above (a veteran against timber), it goes clean through. Fortify your walls to keep up.
 
 ### The twists
 
-- **Moving rings and hazards** glide between the keeps. Fly through one to split your shot, hit harder or go faster, or get hexed, weighed down or bounced back. A ring is gone once used.
+- **Wandering rings and hazards** drift about between the keeps. Fly through one to split your shot, hit harder or go faster, or get hexed, weighed down or bounced back. A ring is gone once used.
 - **Ground sigils**: drive onto one to raise its ring in front of your keep. Each side gets its turn at one.
 - **Walls break piece by piece.** A gap can show who is hiding behind it, and a shot through the gap hits them.
+- **Cave-ins.** Take out the rooms underneath and the ones above come down, unless a solid room beside them can hold them. Heroes caught in it are hurt and ride down with the rubble.
+- **Foundations.** Buy up to three in the workshop (100, 5,000 and 30,000 guilders) and lay each under an upper room. Whatever happens below, that room and those above it stay up.
 - **Omens** at rounds 7, 13 and 19: meteors, gales, a low moon, fog, blessings, quakes or a treasure drake.
 - **Royal Fury** builds as you deal and take damage.
 - **Treasure balloons** drift past; pop one for extra loot.
@@ -61,7 +71,11 @@ Wood builds the castle and its perks, stone fortifies the walls one room at a ti
 
 ## Online PvP
 
-Choose **Online PvP**, create a room and send the 7-character code. Your friend joins with it, on the same version of the game. Each turn has 25 seconds. **Local PvP** is two players on one Mac.
+Choose **Online PvP**, create a room and send the 7-character code. Your friend joins with it, on the same version of the game. Each turn has 25 seconds.
+
+## Local PvP
+
+Two players on one Mac. Before the fight, each gets their own tab: a name, heroes (any you have recruited), where they stand, foundations, wheels, perks and colours. Both keeps use your walls and upgrades, and your hero levels. Changes on Player 1's tab change your own keep; your friend's setup is remembered for next time. No rewards or records.
 
 Moves travel through a free public MQTT relay (EMQX, HiveMQ or Mosquitto), encrypted with a key derived from the room code. The relay can see that two connections are talking, but not what they say. What is sent to your friend is your game name, your keep and your moves. Share codes only with the person you want to play. **Fair fight** sets both keeps and heroes to the same level.
 

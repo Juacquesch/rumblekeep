@@ -286,16 +286,6 @@ const CREATURES = {
         dot(ctx, x, -23.8, 1.9, '#ff6444');
       }
     }
-    if (recoil > 0.05) {
-      for (const x of [2.6, 9.1]) {
-        for (const [color, width] of [['255,70,50', 3], ['255,255,255', 1.2]]) {
-          stroke(ctx, `rgba(${color},${recoil})`, width, () => {
-            ctx.moveTo(x, -23.8);
-            ctx.lineTo(x + 30, -25.5);
-          });
-        }
-      }
-    }
     limb(ctx, '#5289ea', 2.8, -5.5, -14, -8, -8.5, -2);
     limb(ctx, '#5289ea', 2.8, 7.5, -14, 9, -8.5, 2.5);
     ball(ctx, -7.6, -8, 2.3, 2.3, '#dda67a', 1.2);
@@ -672,6 +662,173 @@ const CREATURES = {
       glint(ctx, 14 + Math.cos(a) * (4 + power * 4), -39 + Math.sin(a) * (3 + power * 4), 1.8 + power * 1.8, '#fff6a8');
     }
     flash(ctx, 15, -40, recoil, '#b9a8ff');
+  },
+
+  // Pim: a round penguin in a bobble hat, patting the next snowball into shape.
+  penguin(ctx, { t, recoil, charge }) {
+    const coat = '#3d4f78';
+    const sway = Math.sin(t * 3) * 0.8;
+    for (const x of [-4.5, 5.5]) ball(ctx, x, -2, 4.6, 2.4, '#ffa23a', 1.3);
+    ball(ctx, -9.5, -13 + sway, 3, 7.5, coat, 1.4, 0.45);
+    blob(ctx, coat, -31, -3, () => {
+      ctx.moveTo(-10, -5);
+      ctx.bezierCurveTo(-14, -20, -9, -31, 1.5, -31);
+      ctx.bezierCurveTo(12, -31, 15.5, -20, 11, -5);
+      ctx.quadraticCurveTo(0.5, -1, -10, -5);
+    });
+    ball(ctx, 2.8, -13.5, 8.2, 10.4, '#f6fbff', 1.1);
+    face(ctx, t, 1.6, -23.6, 7);
+    poly(ctx, [[5, -21], [12.6, -18.8], [5.4, -16.8]]);
+    inked(ctx, '#ffa23a', 1.2);
+    blob(ctx, '#2fb3a8', -38, -28, () => {
+      ctx.moveTo(-7.5, -28.5);
+      ctx.quadraticCurveTo(-6, -38, 2, -37.5);
+      ctx.quadraticCurveTo(10, -38, 11.5, -28.5);
+    }, 1.4);
+    rr(ctx, -8.6, -30.4, 21.2, 3.6, 1.8);
+    inked(ctx, '#f6fbff', 1.2);
+    ball(ctx, 2 - recoil * 3, -38.6, 3, 3, '#f6fbff', 1.2);
+    if (recoil < 0.4) ball(ctx, 13.5, -8 - charge * 2, 5 + charge * 1.6, 5 + charge * 1.6, '#eef8ff', 1.3);
+    ball(ctx, 8.6, -8.6, 2.8, 5.4, coat, 1.3, 0.9 - recoil);
+    flash(ctx, 17, -11, recoil, '#cfeeff');
+  },
+
+  // Bodil: a bear in a straw hat, carrying a very busy hive.
+  beekeeper(ctx, { t, recoil, charge }) {
+    const fur = '#b7804f';
+    feet(ctx, fur, -5.5, 6);
+    ball(ctx, 0, -10, 9.6, 8.4, fur);
+    ball(ctx, 1.5, -8.6, 5.4, 5.4, '#e9c9a0', 1);
+    for (const x of [-7.2, 10.2]) {
+      ball(ctx, x, -29.5, 3.6, 3.6, fur, 1.4);
+      dot(ctx, x, -29.5, 1.6, '#e9a98a');
+    }
+    ball(ctx, 1.5, -23, 10.6, 9.4, fur);
+    ball(ctx, 5.4, -19.8, 5.2, 4, '#f0d6b0', 1.2);
+    ball(ctx, 7.4, -21.4, 2, 1.5, '#4a2f22', 0.8);
+    smile(ctx, 6.6, -19.4, 1.6);
+    beadEye(ctx, t, 0.6, -25.4);
+    beadEye(ctx, t, 8.4, -25.6);
+    cheek(ctx, -2.6, -21.4);
+    blob(ctx, '#ffdd7a', -38, -30, () => {
+      ctx.moveTo(-6, -30.5);
+      ctx.quadraticCurveTo(-5, -38.5, 2, -38);
+      ctx.quadraticCurveTo(9, -38.5, 10, -30.5);
+    }, 1.3);
+    ball(ctx, 2, -30.4, 13.4, 2.4, '#ffdd7a', 1.3);
+    stroke(ctx, '#d9772b', 1.6, () => {
+      ctx.moveTo(-5.6, -32.8);
+      ctx.lineTo(9.6, -32.8);
+    });
+    if (recoil < 0.4) {
+      ctx.save();
+      ctx.translate(12.5, -9 - charge * 2);
+      ctx.rotate(Math.sin(t * 8) * 0.05 * (1 + charge * 3));
+      for (const [y, w] of [[3.6, 5.6], [0, 6.6], [-3.6, 5.4], [-6.6, 3.2]]) ball(ctx, 0, y, w, 2.5, '#f2b32e', 1.1);
+      dot(ctx, 0.5, 1.8, 1.9, '#5a3a1a');
+      ctx.restore();
+    }
+    ball(ctx, 8.4, -6.6, 3.2, 2.8, fur, 1.3);
+    // Two of the girls are already up and about.
+    for (const [r, speed, phase] of [[9, 4.2, 0], [6.5, -5.3, 2.2]]) {
+      const a = t * speed + phase;
+      const x = 12 + Math.cos(a) * r * (1 + charge * 0.5);
+      const y = -20 + Math.sin(a * 1.3) * r * 0.7;
+      ball(ctx, x - 0.3, y - 2, 1.7, 1.2, '#eaf8ff', 0.7);
+      ball(ctx, x, y, 2.3, 1.7, '#ffd23f', 0.9);
+      dot(ctx, x + 0.3, y, 0.8, INK);
+    }
+    flash(ctx, 17, -12, recoil, '#ffd65a');
+  },
+
+  // Mirela: a cat in a night-sky cape who keeps a wishing star on a string.
+  starcaller(ctx, { t, recoil, charge }) {
+    const fur = '#c7b4ee';
+    const swish = Math.sin(t * 3.2) * 3;
+    limb(ctx, fur, 3.4, -7, -5, -15, -17 + swish, -3);
+    feet(ctx, fur, -4, 5);
+    blob(ctx, '#3f3a8c', -18, -3, () => {
+      ctx.moveTo(-3, -18);
+      ctx.lineTo(5, -18);
+      ctx.quadraticCurveTo(10, -10, 9.5, -4);
+      ctx.quadraticCurveTo(0, -2, -10 - recoil * 5, -4 - recoil * 3);
+      ctx.quadraticCurveTo(-7, -11, -3, -18);
+    }, 1.4);
+    for (const [x, y, r] of [[-4.5, -7, 2], [4, -9, 1.6], [0, -13, 1.3]]) glint(ctx, x, y, r, '#ffe680');
+    for (const [outer, lining] of [
+      [[[-9, -26], [-7.5, -37], [-0.5, -31.5]], [[-6.8, -29.5], [-6.6, -34], [-3, -31]]],
+      [[[4, -32], [11.5, -37], [12, -26.5]], [[6.8, -31.8], [10.2, -34], [10.4, -29.6]]],
+    ]) {
+      poly(ctx, outer);
+      inked(ctx, fur, 1.4);
+      poly(ctx, lining);
+      inked(ctx, '#f3a7c4', 0);
+    }
+    ball(ctx, 1.5, -23.5, 11, 9.6, fur);
+    ball(ctx, 5.6, -20, 4.6, 3, '#f4eeff', 0);
+    face(ctx, t, 1.8, -24.4, 7);
+    poly(ctx, [[4.4, -21.4], [6.6, -21.4], [5.5, -20]]);
+    inked(ctx, '#ef7fa8', 0.8);
+    smile(ctx, 4.2, -19.2, 1.3);
+    smile(ctx, 6.8, -19.2, 1.3);
+    for (const dy of [-1, 1.4]) {
+      stroke(ctx, INK, 0.8, () => {
+        ctx.moveTo(10.5, -20.4 + dy);
+        ctx.lineTo(15.5, -21 + dy * 2);
+      });
+    }
+    const sx = 15 + recoil * 3;
+    const sy = -13 - charge * 7 + Math.sin(t * 2.6) * 1.4;
+    stroke(ctx, '#f6e7b0', 0.8, () => {
+      ctx.moveTo(8, -11);
+      ctx.quadraticCurveTo(12, -10, sx, sy);
+    });
+    ball(ctx, 8, -11, 2.4, 2.3, fur, 1.2);
+    if (recoil < 0.4) {
+      star(ctx, sx, sy, 4.6 + charge * 2, 5, 0.48);
+      inked(ctx, '#ffe36e', 1.2);
+    }
+    flash(ctx, sx + 1, sy, recoil, '#ffe36e');
+  },
+
+  // Ember: a chick of a phoenix, all fluff and flame, never quite touching the floor.
+  phoenix(ctx, { t, recoil, charge }) {
+    ctx.translate(0, -3 + Math.sin(t * 4.4) * 1.2);
+    const flap = Math.sin(t * 9) * 3.4 - recoil * 6;
+    const heat = 1 + charge * 0.5;
+    for (const [x, y, size, seed] of [[-10, -8, 13, 1], [-12.5, -13, 10, 2], [-7, -5, 9, 3]]) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-1.15);
+      flame(ctx, 0, 0, size * heat, t, seed);
+      ctx.restore();
+    }
+    blob(ctx, '#ff7a2f', -28, -12, () => {
+      ctx.moveTo(-5, -15);
+      ctx.quadraticCurveTo(-16, -25 + flap, -18, -19 + flap);
+      ctx.quadraticCurveTo(-13, -17 + flap * 0.5, -14, -13 + flap * 0.4);
+      ctx.quadraticCurveTo(-9, -12, -5, -10);
+    }, 1.4);
+    ball(ctx, -0.5, -10.5, 8.8, 8, '#ff9b2f');
+    ball(ctx, 1.6, -8.6, 5.2, 5, '#ffd873', 0.9);
+    flame(ctx, 1, -28, 12 * heat, t, 4);
+    ball(ctx, 1.8, -22, 10.6, 9.8, '#ff9b2f');
+    face(ctx, t, 2.4, -23.4, 6.6);
+    poly(ctx, [[5.6, -21], [12.4, -19], [6, -17]]);
+    inked(ctx, '#ffd23f', 1.2);
+    for (const x of [-2.5, 4]) {
+      stroke(ctx, '#d9772b', 1.6, () => {
+        ctx.moveTo(x, -3);
+        ctx.lineTo(x + 0.6, 0.4);
+        ctx.lineTo(x + 3, 0.6);
+      });
+    }
+    blob(ctx, '#ffb13d', -18, -5, () => {
+      ctx.moveTo(-3, -13);
+      ctx.quadraticCurveTo(-13, -14 + flap * 0.6, -11.5, -5 + flap * 0.5);
+      ctx.quadraticCurveTo(-4, -5, 1, -9);
+    }, 1.2);
+    flash(ctx, 15, -19, recoil, '#ff9b3d');
   },
 };
 

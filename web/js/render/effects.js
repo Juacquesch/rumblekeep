@@ -1,5 +1,9 @@
 // Particles and one-off visuals spawned from battle events.
 import { BIOME_BY_ID } from '../core/data/biomes.js';
+import { CELL_W, CELL_H } from '../core/config.js';
+import { cellRect, toWorld } from '../core/castle.js';
+import { heightAt } from '../core/terrain.js';
+import { PIECES } from '../core/walls.js';
 import { FIELDS } from '../core/data/fields.js';
 import { circle, inked, rgba, star, flame, INK, poly } from './draw.js';
 import { TRAIL_COLORS } from './worldart.js';
@@ -11,7 +15,35 @@ const MAX_PARTICLES = 700;
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export function createEffects() {
-  return { parts: [], shake: 0, flash: 0 };
+  return { parts: [], shake: 0, flash: 0, masks: new WeakMap() };
+}
+
+const MAX_CHUNKS_A_FRAME = 64;
+
+/** Every piece of wall that has just been knocked out flies off as a block of its own. */
+export function shed(fx, state) {
+  let room = MAX_CHUNKS_A_FRAME;
+  for (const { castle } of state.sides) {
+    for (const cell of castle.cells) {
+      const before = fx.masks.get(cell);
+      fx.masks.set(cell, cell.broken);
+      const fresh = before === undefined ? 0 : cell.broken & ~before;
+      if (!fresh) continue;
+      const rect = cellRect(castle, cell);
+      for (let k = 0; k < PIECES * PIECES && room > 0; k++) {
+        if (!(fresh >> k & 1)) continue;
+        room--;
+        const dx = (k % PIECES) + 0.5 - PIECES / 2;
+        const dy = Math.floor(k / PIECES) + 0.5 - PIECES / 2;
+        const at = toWorld(castle, rect.x0 + ((k % PIECES) + 0.5) * (CELL_W / PIECES), rect.y0 + (Math.floor(k / PIECES) + 0.5) * (CELL_H / PIECES));
+        add(fx, {
+          type: 'chunk', x: at.x, y: at.y, vx: dx * rand(40, 95) + rand(-45, 45), vy: dy * 40 - rand(40, 230),
+          g: 900, vr: rand(-9, 9), life: rand(1.1, 2), size: rand(9, 14), color: wallColor(cell.wall),
+          floor: heightAt(state.h, at.x + rand(-40, 40)) - 3,
+        });
+      }
+    }
+  }
 }
 
 function add(fx, p) {
@@ -39,9 +71,10 @@ function say(fx, hero, moment, x, y, chance) {
 }
 
 export function trail(fx, p) {
+  if (p.kind === 'beam' || p.kind === 'bee') return;
   add(fx, {
-    type: 'puff', x: p.x, y: p.y, life: p.kind === 'laser' ? 0.16 : 0.42,
-    size: (p.kind === 'pixie' ? 2.5 : p.kind === 'laser' ? 3 : 4.5) * p.size, color: TRAIL_COLORS[p.kind] || TRAIL_COLORS.ball,
+    type: 'puff', x: p.x, y: p.y, life: 0.42,
+    size: (p.kind === 'pixie' ? 2.5 : 4.5) * p.size, color: TRAIL_COLORS[p.kind] || TRAIL_COLORS.ball,
   });
   if (p.kind === 'pixie' && Math.random() < 0.5) {
     add(fx, { type: 'spark', x: p.x, y: p.y, vx: rand(-25, 25), vy: rand(-10, 45), life: 0.6, color: ['#ff9bd2', '#ffe066', '#9fe8ff'][p.id % 3], size: 3 });
@@ -54,28 +87,51 @@ export function trail(fx, p) {
 export function handleEvent(fx, ev, state) {
   const biome = BIOME_BY_ID[state.biomeId];
   switch (ev.type) {
+    case 'collapse': {
+      let top = Infinity;
+      for (const room of ev.rooms) {
+        top = Math.min(top, room.y);
+        burst(fx, 9, room.x, room.y, () => ({
+          type: 'smoke', x: room.x + rand(-28, 28), y: room.y + rand(-20, 24), vx: rand(-45, 45), vy: rand(-20, 45),
+          life: rand(0.9, 1.9), size: rand(12, 26), color: 'rgba(196,178,160,0.6)',
+        }));
+      }
+      const castle = state.sides[ev.side].castle;
+      burst(fx, 22, castle.x, castle.y, () => ({
+        type: 'smoke', x: castle.x + rand(-110, 110), y: castle.y - rand(0, 30), vx: rand(-90, 90), vy: rand(-45, 0),
+        life: rand(1, 2.2), size: rand(14, 30), color: 'rgba(170,150,135,0.55)',
+      }));
+      floatText(fx, castle.x, top - 92, 'CAVE IN!', '#ffb13d', 40);
+      fx.shake = Math.max(fx.shake, 26);
+      break;
+    }
     case 'explosion': {
       const r = ev.radius;
       const palette = ev.kind === 'frost' ? ['#dff6ff', '#8fd8ff', '#ffffff']
         : ev.kind === 'acid' ? ['#c9ff6a', '#7ac62b', '#eaffc4']
           : ev.kind === 'bloom' ? ['#8fe07a', '#ffe066', '#ffffff']
             : ev.kind === 'storm' ? ['#b9a8ff', '#fff6a8', '#ffffff']
+              : ev.kind === 'roller' ? ['#ffffff', '#cfeeff', '#9fd6ff']
+              : ev.kind === 'hive' ? ['#ffd65a', '#f2a018', '#fff2b0']
+              : ev.kind === 'starfall' || ev.kind === 'star' ? ['#fff2a8', '#c9a8ff', '#ffffff']
               : ev.kind === 'gust' ? ['#ffffff', '#d8efff', '#ffffff']
                 : ['#ffd23f', '#ff8a2a', '#ff4d2a'];
-      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.22, size: r * 1.15, color: palette[0] });
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.26, size: r * 1.35, color: palette[0] });
       add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.34, size: r, color: palette[1] });
-      burst(fx, Math.min(34, 8 + r / 3), ev.x, ev.y, (a) => ({
-        type: 'spark', vx: Math.cos(a) * rand(60, r * 4), vy: Math.sin(a) * rand(60, r * 4) - 40,
-        g: 420, life: rand(0.25, 0.6), color: palette[Math.floor(rand(0, 3))], size: rand(2.5, 5.5),
+      if (r > 34) add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.52, size: r * 1.6, color: palette[2] });
+      burst(fx, Math.min(48, 10 + r / 2.3), ev.x, ev.y, (a) => ({
+        type: 'spark', vx: Math.cos(a) * rand(70, r * 5.2), vy: Math.sin(a) * rand(70, r * 5.2) - 50,
+        g: 440, life: rand(0.25, 0.75), color: palette[Math.floor(rand(0, 3))], size: rand(2.5, 6.5),
       }));
-      if (ev.kind !== 'pixie' && ev.kind !== 'laser') {
+      if (r > 70) fx.flash = Math.max(fx.flash, 0.14);
+      if (ev.kind !== 'pixie') {
         burst(fx, Math.min(16, r / 6), ev.x, ev.y, (a) => ({
           type: 'smoke', x: ev.x + Math.cos(a) * rand(0, r * 0.5), y: ev.y + Math.sin(a) * rand(0, r * 0.4),
           vx: Math.cos(a) * 24, vy: rand(-55, -10), life: rand(0.6, 1.3), size: rand(r * 0.14, r * 0.3),
           color: ev.kind === 'frost' ? 'rgba(220,240,255,0.55)' : 'rgba(70,60,70,0.45)',
         }));
       }
-      fx.shake = Math.max(fx.shake, Math.min(16, r / 7));
+      fx.shake = Math.max(fx.shake, Math.min(22, r / 4.4));
       break;
     }
     case 'terrain': {
@@ -83,6 +139,23 @@ export function handleEvent(fx, ev, state) {
         type: 'debris', vx: rand(-150, 150), vy: rand(-320, -80), g: 800, life: rand(0.5, 1.1),
         color: Math.random() < 0.4 ? biome.ground.top : biome.ground.soil, size: rand(4, 9),
       }));
+      break;
+    }
+    case 'sear': {
+      // Sparks and molten drips fly from wherever the beam is biting.
+      if (ev.on === 'air') break;
+      const stone = ev.on === 'ground' ? biome.ground.soil : '#6a4a3a';
+      burst(fx, 5, ev.x, ev.y, (a) => ({
+        type: 'spark', vx: Math.cos(a) * rand(70, 290), vy: Math.sin(a) * rand(70, 290) - 70,
+        g: 620, life: rand(0.18, 0.5), color: ['#fff3c0', '#ffc23f', '#ff6a2a'][Math.floor(rand(0, 3))], size: rand(2, 4.6),
+      }));
+      if (ev.on !== 'ward' && ev.on !== 'hero' && Math.random() < 0.7) {
+        add(fx, { type: 'debris', x: ev.x, y: ev.y, vx: rand(-190, 190), vy: rand(-280, -20), g: 900, life: rand(0.5, 1), color: stone, size: rand(4, 9) });
+      }
+      if (Math.random() < 0.5) {
+        add(fx, { type: 'smoke', x: ev.x, y: ev.y, vx: rand(-25, 25), vy: rand(-80, -30), life: rand(0.6, 1.2), size: rand(6, 13), color: 'rgba(60,50,55,0.4)' });
+      }
+      fx.shake = Math.max(fx.shake, 4.5);
       break;
     }
     case 'breach':
@@ -101,6 +174,9 @@ export function handleEvent(fx, ev, state) {
       say(fx, ev.hero, 'down', ev.x, ev.y - 40, 1);
       break;
     case 'fire':
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.18, size: ev.fury ? 70 : 40, color: ev.fury ? '#ffe066' : '#ffc27a' });
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.24, size: ev.fury ? 62 : 36, color: '#ffffff' });
+      fx.shake = Math.max(fx.shake, ev.fury ? 12 : 6);
       burst(fx, 9, ev.x, ev.y, () => ({
         type: 'smoke', vx: rand(-50, 50), vy: rand(-60, 10), life: rand(0.35, 0.7), size: rand(6, 12), color: 'rgba(240,240,245,0.5)',
       }));
@@ -120,6 +196,16 @@ export function handleEvent(fx, ev, state) {
       burst(fx, 18, ev.x, ev.y - 30, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(30, 160), vy: Math.sin(a) * rand(30, 160) - 60, g: 260, life: rand(0.5, 1), color: def.color, size: rand(3, 6) }));
       break;
     }
+    case 'swarm':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.4, size: 52, color: '#ffd65a' });
+      break;
+    case 'sting':
+      burst(fx, 6, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(40, 130), vy: Math.sin(a) * rand(40, 130), g: 300, life: rand(0.2, 0.4), color: '#ffd65a', size: rand(2, 3.5) }));
+      break;
+    case 'wish':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.6, size: 90, color: '#fff2a8' });
+      burst(fx, 16, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(30, 120), vy: -rand(120, 420), g: 300, life: rand(0.4, 0.9), color: Math.random() < 0.5 ? '#fff2a8' : '#c9a8ff', size: rand(2.5, 4.5) }));
+      break;
     case 'split':
       add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.25, size: 46, color: '#9ff5d8' });
       break;
@@ -217,6 +303,14 @@ export function updateEffects(fx, dt) {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.rot += p.vr * dt;
+    // Blocks of masonry hit the ground, hop once or twice and lie where they land.
+    if (p.floor !== undefined && p.y > p.floor && p.vy > 0) {
+      p.y = p.floor;
+      p.vx *= 0.55;
+      p.vr *= 0.4;
+      p.vy = p.vy > 130 ? -p.vy * 0.3 : 0;
+      if (!p.vy) p.g = p.vx = p.vr = 0;
+    }
   }
   fx.parts = fx.parts.filter((p) => p.t < p.life);
 }
@@ -243,6 +337,15 @@ export function drawEffects(ctx, fx, t) {
         ctx.fillStyle = p.color;
         circle(ctx, p.x, p.y, p.size * (0.4 + 0.6 * k));
         ctx.fill();
+        break;
+      case 'chunk':
+        ctx.globalAlpha = Math.min(1, k * 4);
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        poly(ctx, [[-p.size / 2, -p.size / 2.4], [p.size / 2.2, -p.size / 2], [p.size / 2, p.size / 2.6], [-p.size / 2.3, p.size / 2]]);
+        inked(ctx, p.color, 1.8);
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.fillRect(-p.size / 3, -p.size / 3, p.size / 1.8, p.size / 6);
         break;
       case 'debris':
         ctx.globalAlpha = Math.min(1, k * 2.5);

@@ -1,6 +1,6 @@
 // Castle geometry, construction, settling on terrain and driving.
 import {
-  CELL_W, CELL_H, BASE_H, CHAR_HP, WORLD_W, MIN_GAP, MAX_GAP, LIQUID_Y, clamp,
+  CELL_W, CELL_H, BASE_H, CHAR_HP, WORLD_W, MIN_GAP, MAX_GAP, LIQUID_Y, MAX_FOUNDATIONS, clamp,
 } from './config.js';
 import { heightAt, pave } from './terrain.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL, heroToughness } from './data/heroes.js';
@@ -33,6 +33,23 @@ export function perkSlots(level) {
     offense: level >= 10 ? 3 : level >= 4 ? 2 : 1,
     defense: level >= 12 ? 3 : level >= 6 ? 2 : 1,
   };
+}
+
+/** Keeps the foundations that sit under a room of this castle, no more than are owned. */
+export const fitBeams = (slots, level, owned) => [...new Set(slots)]
+  .filter((slot) => slot >= GRID_COLS && builtSlots(level).includes(slot))
+  .slice(0, owned);
+
+/** Keeps the perks that are owned and have a slot to go in. */
+export function fitPerks(ids, owned, level) {
+  const slots = perkSlots(level);
+  const count = { offense: 0, defense: 0 };
+  return [...new Set(ids)].filter((id) => {
+    const perk = PERKS.find((x) => x.id === id);
+    if (!perk || !owned[id] || count[perk.side] >= slots[perk.side]) return false;
+    count[perk.side]++;
+    return true;
+  });
 }
 
 const int = (v, lo, hi, dflt) => (Number.isFinite(v) ? clamp(Math.round(v), lo, hi) : dflt);
@@ -80,12 +97,22 @@ export function sanitizeLoadout(raw) {
       count[p.side]++;
     }
   }
+  // Foundations go under upper rooms, one to a spot.
+  const beams = [];
+  for (const b of Array.isArray(src.beams) ? src.beams : []) {
+    if (beams.length >= MAX_FOUNDATIONS) break;
+    if (!Number.isInteger(b?.col) || !Number.isInteger(b?.row)) continue;
+    if (b.col < 0 || b.col >= size.cols || b.row < 1 || b.row >= size.rows) continue;
+    if (!beams.some((x) => x.col === b.col && x.row === b.row)) beams.push({ col: b.col, row: b.row });
+  }
+
   const wheels = wheelStats(src.wheels && src.wheels.id, src.wheels && src.wheels.level);
   return {
     name: String(src.name || 'Castellan').replace(/[<>\u0000-\u001f]/g, '').slice(0, 20) || 'Castellan',
     castleLevel,
     // One wall level per room, row by row, columns counted from the back.
     walls: Array.from({ length: size.cols * size.rows }, (_, i) => clampWall(Array.isArray(src.walls) ? src.walls[i] : 1)),
+    beams,
     wheels: { id: wheels.id, level: wheels.level },
     perks,
     crew,
@@ -101,10 +128,12 @@ export function buildCastle(loadout, side, x) {
   const cells = [];
   for (let r = 0; r < size.rows; r++) {
     for (let c = 0; c < size.cols; c++) {
-      const wall = loadout.walls[r * size.cols + (facing > 0 ? c : size.cols - 1 - c)];
+      const col = facing > 0 ? c : size.cols - 1 - c; // loadouts count from the back
+      const wall = loadout.walls[r * size.cols + col];
       const hp = wallHealth(wall, loadout.castleLevel);
       const max = r === 0 ? Math.round(hp * (1 + 0.1 * bulwark)) : hp;
-      cells.push({ c, r, hp: max, max, burn: 0, acid: 0, wall, broken: 0 });
+      const beam = (loadout.beams || []).some((b) => b.col === col && b.row === r);
+      cells.push({ c, r, hp: max, max, burn: 0, acid: 0, wall, broken: 0, beam });
     }
   }
   const ward = loadout.perks.ward || 0;
@@ -138,7 +167,7 @@ export function buildCrew(loadout, castle, side) {
     const max = Math.round(CHAR_HP * heroToughness(m.level));
     return {
       id: `${side}-${i}`, type: def.id, level: m.level, hp: max, max,
-      cell: m.row * castle.cols + c, alive: true, stun: 0, burn: 0, revealed: false,
+      cell: m.row * castle.cols + c, nudge: 0, alive: true, stun: 0, burn: 0, revealed: false,
     };
   });
 }
@@ -176,7 +205,7 @@ export function cellCentre(castle, index) {
 export function heroPos(castle, member) {
   const cell = castle.cells[member.cell];
   const r = cellRect(castle, cell);
-  return toWorld(castle, (r.x0 + r.x1) / 2, r.y1 - 21);
+  return toWorld(castle, (r.x0 + r.x1) / 2 + (member.nudge || 0), r.y1 - 21);
 }
 
 export function castleHealth(castle) {

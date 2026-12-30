@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { defaultProfile, repairProfile, loadoutOf } from '../web/js/core/profile.js';
 import { MAX_WALL, wallHealth } from '../web/js/core/walls.js';
 import * as progression from '../web/js/core/progression.js';
+import { buyFoundation, placeFoundation, foundationSpots } from '../web/js/core/progression.js';
+import { ensureGuest, guestLoadout } from '../web/js/core/guest.js';
 import { ensureQuests, claimQuest, claimBonus, dayKey, weekKey, progressQuests } from '../web/js/core/quests.js';
 import { ensureSeason, claimTier, seasonIndex, SEASON_TIERS } from '../web/js/core/season.js';
 import { openChest, rollCards, chestContents, CHEST_ORDER } from '../web/js/core/chests.js';
@@ -257,4 +259,49 @@ test('walls are fortified one room at a time, and new rooms are never the weak s
   progression.upgradeCastle(p);
   progression.upgradeCastle(p);
   assert.equal(p.castle.walls[2], 2, 'the new column matches the weakest room');
+});
+
+test('foundations cost more each time, stop at three and travel into battle', () => {
+  const p = defaultProfile();
+  p.castle.level = 8;
+  p.wallet.coins = 35100;
+  for (const price of [100, 5000, 30000]) {
+    const before = p.wallet.coins;
+    assert.ok(buyFoundation(p).ok);
+    assert.equal(before - p.wallet.coins, price);
+  }
+  assert.ok(!buyFoundation(p).ok);
+  assert.equal(p.castle.beams.length, 3);
+  assert.equal(loadoutOf(p).beams.length, 3);
+  // With all three in use, laying one somewhere new moves the oldest.
+  const spare = foundationSpots(8).find((slot) => !p.castle.beams.includes(slot));
+  const oldest = p.castle.beams[0];
+  assert.ok(placeFoundation(p, spare).ok);
+  assert.ok(p.castle.beams.includes(spare) && !p.castle.beams.includes(oldest));
+  assert.ok(!placeFoundation(p, 0).ok, 'the ground floor needs none');
+  assert.deepEqual(repairProfile(structuredClone(p)).castle.beams, p.castle.beams);
+});
+
+test('the Local PvP friend has your upgrades but their own name and crew', () => {
+  const p = defaultProfile(now);
+  p.castle.level = 8;
+  p.castle.walls[0] = 5;
+  p.heroes.bowyer.level = 4;
+  const before = structuredClone(p.castle);
+  const guest = ensureGuest(p);
+  guest.name = 'Robin';
+  guest.crew = [{ type: 'bowyer', col: 2, row: 2 }, { type: 'stormcaller', col: 0, row: 0 }];
+  const theirs = guestLoadout(p);
+  const mine = loadoutOf(p);
+  assert.equal(theirs.name, 'Robin');
+  assert.deepEqual(theirs.walls, mine.walls);
+  assert.equal(theirs.castleLevel, mine.castleLevel);
+  assert.deepEqual(theirs.crew, [{ type: 'bowyer', col: 2, row: 2, level: 4 }], 'only recruited heroes, at your level');
+  assert.notEqual(theirs.paint, mine.paint);
+  assert.deepEqual(p.castle, before, 'your own keep is left alone');
+  // It survives a save, and an empty name falls back.
+  const again = repairProfile(structuredClone(p));
+  assert.equal(guestLoadout(again).name, 'Robin');
+  again.guest.name = '  ';
+  assert.equal(guestLoadout(again).name, 'Player 2');
 });

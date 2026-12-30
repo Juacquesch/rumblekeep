@@ -19,6 +19,10 @@ export const castleCost = (level) => ({ wood: round5(130 * level ** 1.55), coins
 /** Raising one room's wall from `level` to the next. */
 export const wallCost = (level) => ({ stone: round5(55 * level ** 1.5), coins: round5(40 * level ** 1.45) });
 
+/** The first foundation is a bargain; the third is a small fortune. */
+const FOUNDATION_COINS = [100, 5000, 30000];
+export const foundationCost = (nth) => ({ coins: FOUNDATION_COINS[nth - 1] });
+
 export const perkCost = (perk, target) => (perk.gear
   ? { diamonds: 6 * target, coins: round5(220 * target ** 1.5) }
   : { wood: round5(170 * target ** 1.7), coins: round5(100 * target ** 1.7) });

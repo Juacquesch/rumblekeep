@@ -7,7 +7,8 @@ import { toLocal, heroPos, castleWidth, castleHeight, castleSize, perkSlots, MAX
 import { standsOn } from './rings.js';
 import { FIELDS } from './data/fields.js';
 import { distanceToCell } from './damage.js';
-import { solidAt } from './projectiles.js';
+import { solidAt, rollStep, startRoll } from './projectiles.js';
+import { unsupported } from './structure.js';
 import { cover, clampWall } from './walls.js';
 import { fire, resolveAll, shotSpec, muzzle, usableHeroes, drive } from './battle.js';
 import { HEROES, HERO_BY_ID } from './data/heroes.js';
@@ -22,11 +23,19 @@ function traceShot(state, side, spec, origin, angle, speed) {
   let leftOwn = false;
   let bounces = spec.bounces || 0;
   const gravity = GRAVITY * state.gravityMult * spec.gravity;
-  for (let i = 0; i < 1100; i++) {
-    vy += gravity * DT;
-    vx += state.wind * spec.wind * DT;
-    x += vx * DT;
-    y += vy * DT;
+  const ball = { size: 1 };
+  for (let i = 0; i < 1100 + (ball.rolling ? 700 : 0); i++) {
+    if (ball.rolling) {
+      const going = rollStep(state.h, ball);
+      ({ x, y } = ball);
+      if (heightAt(state.h, x) >= state.liquidY) return null;
+      if (!going) return { x, y, type: 'terrain' };
+    } else {
+      vy += gravity * DT;
+      vx += state.wind * spec.wind * DT;
+      x += vx * DT;
+      y += vy * DT;
+    }
     if (x < -200 || x > WORLD_W + 200 || y > WORLD_H) return null;
     for (let s = 0; s < 2; s++) {
       const { castle, crew } = state.sides[s];
@@ -46,11 +55,12 @@ function traceShot(state, side, spec, origin, angle, speed) {
       const row = clamp(Math.floor((-local.y - BASE_H) / CELL_H), 0, castle.rows - 1);
       const index = row * castle.cols + col;
       if (solidAt(castle, castle.cells[index], local)) return { x, y, type: 'room' };
-      const hero = crew.find((h) => h.alive && h.cell === index);
-      if (hero) {
-        const p = heroPos(castle, hero);
-        if (Math.hypot(p.x - x, p.y - y) <= CHAR_R + 5) return { x, y, type: 'hero' };
-      }
+      const touching = crew.some((h) => {
+        if (!h.alive || h.cell !== index) return false;
+        const p = heroPos(castle, h);
+        return Math.hypot(p.x - x, p.y - y) <= CHAR_R + 5;
+      });
+      if (touching) return { x, y, type: 'hero' };
     }
     for (const o of state.obstacles) {
       const dx = (x - o.x) / (o.rx + 5);
@@ -58,8 +68,14 @@ function traceShot(state, side, spec, origin, angle, speed) {
       if (dx * dx + dy * dy <= 1) return { x, y, type: 'obstacle' };
     }
     const ground = heightAt(state.h, x);
+    if (ball.rolling) continue;
     if (y >= state.liquidY && ground > y) return null;
     if (y >= ground) {
+      if (spec.kind === 'roller') {
+        Object.assign(ball, { x, y: ground });
+        startRoll(ball, vx);
+        continue;
+      }
       if (bounces > 0) {
         bounces--;
         y = ground - 2;
@@ -89,11 +105,22 @@ function estimate(state, side, spec, hit, skill) {
   const radius = Math.max(14, spec.radius);
   let score = 0;
   let nearest = Infinity;
+  const doomed = new Set();
   for (const cell of foe.castle.cells) {
     if (cell.hp <= 0) continue;
     const d = distanceToCell(foe.castle, cell, hit.x, hit.y);
     nearest = Math.min(nearest, d);
-    if (d <= radius) score += Math.min(cell.hp, spec.dmg * (1 - 0.6 * (d / radius)));
+    if (d > radius) continue;
+    const dealt = Math.min(cell.hp, spec.dmg * (1 - 0.6 * (d / radius)));
+    score += dealt;
+    // Softening the ground floor is worth extra to anyone who knows what stands on it.
+    if (cell.r === 0) score += dealt * 0.4 * skill;
+    if (dealt >= cell.hp) doomed.add(cell);
+  }
+  if (doomed.size) {
+    // What would cave in behind the rooms this finishes off.
+    const after = { cols: foe.castle.cols, cells: foe.castle.cells.map((c) => (doomed.has(c) ? { ...c, hp: 0 } : c)) };
+    for (const i of unsupported(after)) score += after.cells[i].hp * skill;
   }
   for (const hero of foe.crew) {
     if (!hero.alive) continue;
@@ -126,6 +153,13 @@ function estimate(state, side, spec, hit, skill) {
   }
   if (spec.kind === 'storm' && Math.abs(hit.x - foe.castle.x) < castleWidth(foe.castle) / 2) {
     score += spec.dmg * 1.6;
+  }
+  // What follows the first strike: stars from above, or bees hunting from nearby.
+  if (spec.kind === 'starfall' && Math.abs(hit.x - foe.castle.x) < castleWidth(foe.castle) / 2 + 20) {
+    score += spec.dmg * spec.bursts * 0.8;
+  }
+  if (spec.kind === 'hive' && Math.abs(hit.x - foe.castle.x) < castleWidth(foe.castle) / 2 + 90) {
+    score += spec.charDmg * spec.bursts * 0.6;
   }
   if (score <= 0 && nearest !== Infinity) score = -nearest * 0.05 - 1;
   return score;
@@ -206,8 +240,13 @@ export function* planShot(state, { skill, rng, t = state.ringT }) {
       found.push({ crew: index, angle, power, hit, rough: estimate(state, side, spec, hit, skill) });
     };
     const deg = Math.PI / 180;
-    for (let e = 6; e <= 78; e += 4) {
-      for (let p = 0.42; p <= 1.001; p += 0.045) tryAim(e * deg, Math.min(1, p), me.castle.facing);
+    if (spec.kind === 'beam') {
+      // Dead straight, so it is aimed finely, and downwards too, always at a full draw.
+      for (let e = -20; e <= 30; e += 0.75) tryAim(e * deg, 1, me.castle.facing);
+    } else {
+      for (let e = 6; e <= 78; e += 4) {
+        for (let p = 0.42; p <= 1.001; p += 0.045) tryAim(e * deg, Math.min(1, p), me.castle.facing);
+      }
     }
     if (support && damaged) {
       for (let e = 80; e <= 89; e += 1.5) {
@@ -347,6 +386,21 @@ export function aiLoadout(player, rng) {
     return { type: h.id, level: clamp(lv, 1, 15), ...slot };
   });
 
+  // Foundations keep pace with the player's, and a seasoned opponent may bring one anyway.
+  let laid = (player.foundations || 0) - (player.foundations && chance(rng, 0.25) ? 1 : 0);
+  if (!laid && level >= 9 && chance(rng, skill * 0.5)) laid = 1;
+  const spots = [];
+  for (let row = 1; row < size.rows; row++) {
+    for (let col = 0; col < size.cols; col++) spots.push({ col, row });
+  }
+  const beams = [];
+  while (beams.length < laid && spots.length) {
+    // Mostly low down, where one holds up the most.
+    const low = spots.filter((s) => s.row === 1);
+    const spot = low.length && chance(rng, 0.75) ? pick(rng, low) : pick(rng, spots);
+    beams.push(...spots.splice(spots.indexOf(spot), 1));
+  }
+
   const perks = {};
   const caps = perkSlots(castleLevel);
   let budget = Math.floor((player.perkLevels || 0) * range(rng, 0.6, 1));
@@ -371,6 +425,7 @@ export function aiLoadout(player, rng) {
     name: AI_NAMES[int(rng, 0, AI_NAMES.length - 1)],
     castleLevel,
     walls,
+    beams,
     wheels: { id: pick(rng, wheels), level: clamp(1 + Math.floor((level - 1) / 4), 1, 10) },
     perks,
     crew,

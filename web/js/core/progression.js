@@ -1,14 +1,15 @@
 // Buying upgrades and booking the results of a battle.
 import {
-  castleCost, wallCost, perkCost, wheelUpgradeCost, staffCost, heroCost, discounted,
+  castleCost, wallCost, foundationCost, perkCost, wheelUpgradeCost, staffCost, heroCost, discounted,
   winReward, RESULT_SHARE, xpToNext, MAX_PLAYER_LEVEL, rankFor, rankReward, CURRENCIES,
 } from './economy.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
 import { WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
 import { PERK_BY_ID, STAFF, STAFF_DISCOUNT, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
 import {
-  MAX_CASTLE_LEVEL, castleSize, builtSlots, perkSlots, sanitizeLoadout,
+  MAX_CASTLE_LEVEL, GRID_COLS, castleSize, builtSlots, perkSlots, sanitizeLoadout,
 } from './castle.js';
+import { MAX_FOUNDATIONS } from './config.js';
 import { MAX_WALL } from './walls.js';
 import { canAfford, spend, grant, mergeBundles } from './wallet.js';
 import { rollChestDrop, rollCards } from './chests.js';
@@ -24,6 +25,7 @@ export const staffDiscount = (p, id) => (p.staff[id] || 0) * STAFF_DISCOUNT[id];
 export const priceOf = {
   castle: (p) => discounted(castleCost(p.castle.level), staffDiscount(p, 'builder')),
   wall: (p, slot) => discounted(wallCost(p.castle.walls[slot]), staffDiscount(p, 'builder')),
+  foundation: (p) => discounted(foundationCost(p.castle.foundations + 1), staffDiscount(p, 'builder')),
   perk: (p, id) => discounted(perkCost(PERK_BY_ID[id], (p.perks[id] || 0) + 1), staffDiscount(p, 'quartermaster')),
   wheelBuy: (p, id) => discounted(WHEEL_BY_ID[id].cost || {}, staffDiscount(p, 'wheelwright')),
   wheelUp: (p, id) => discounted(wheelUpgradeCost(p.wheels.owned[id] || 1), staffDiscount(p, 'wheelwright')),
@@ -80,6 +82,39 @@ export function upgradeWall(p, slot) {
   return ok();
 }
 
+/** Places a foundation can go: under any room above the ground floor. */
+export const foundationSpots = (level) => builtSlots(level).filter((slot) => slot >= GRID_COLS);
+
+export function buyFoundation(p) {
+  if (p.castle.foundations >= MAX_FOUNDATIONS) return fail(`A keep takes ${MAX_FOUNDATIONS} foundations at most.`);
+  // Low down and at the front first, where it holds up the most. It can be moved at will.
+  const free = foundationSpots(p.castle.level)
+    .filter((slot) => !p.castle.beams.includes(slot))
+    .sort((a, b) => Math.floor(a / GRID_COLS) - Math.floor(b / GRID_COLS) || b - a);
+  if (!free.length) return fail('Enlarge your castle first: there is nowhere to put another.');
+  if (!spend(p, priceOf.foundation(p))) return fail('Not enough resources.');
+  p.castle.foundations++;
+  p.castle.beams.push(free[0]);
+  bought(p);
+  return ok();
+}
+
+/** Lays a foundation at a spot, or takes up the one there. With all in use, the oldest moves. */
+export function layFoundation(beams, slot, owned, level) {
+  if (!foundationSpots(level).includes(slot)) return fail('A foundation goes under an upper room.');
+  const at = beams.indexOf(slot);
+  if (at >= 0) {
+    beams.splice(at, 1);
+    return ok();
+  }
+  if (!owned) return fail('Buy a foundation first.');
+  if (beams.length >= owned) beams.shift();
+  beams.push(slot);
+  return ok();
+}
+
+export const placeFoundation = (p, slot) => layFoundation(p.castle.beams, slot, p.castle.foundations, p.castle.level);
+
 export function upgradePerk(p, id) {
   const perk = PERK_BY_ID[id];
   if (!perk) return fail('Unknown perk.');
@@ -95,21 +130,24 @@ export function upgradePerk(p, id) {
   return ok();
 }
 
-export function togglePerk(p, id) {
+/** Takes a perk out of the list of those in use, or puts it in if a slot is free. */
+export function toggleEquipped(equipped, id, owned, level) {
   const perk = PERK_BY_ID[id];
-  if (!perk || !p.perks[id]) return fail('Build it first.');
-  const at = p.equipped.indexOf(id);
+  if (!perk || !owned[id]) return fail('Build it first.');
+  const at = equipped.indexOf(id);
   if (at >= 0) {
-    p.equipped.splice(at, 1);
+    equipped.splice(at, 1);
     return ok();
   }
-  const used = p.equipped.filter((x) => PERK_BY_ID[x].side === perk.side).length;
-  if (used >= perkSlots(p.castle.level)[perk.side]) {
+  const used = equipped.filter((x) => PERK_BY_ID[x].side === perk.side).length;
+  if (used >= perkSlots(level)[perk.side]) {
     return fail(`All ${perk.side} slots are full. Unequip one first.`);
   }
-  p.equipped.push(id);
+  equipped.push(id);
   return ok();
 }
+
+export const togglePerk = (p, id) => toggleEquipped(p.equipped, id, p.perks, p.castle.level);
 
 export function buyWheels(p, id) {
   if (!WHEEL_BY_ID[id] || p.wheels.owned[id]) return fail('You already own those.');
@@ -160,12 +198,14 @@ export function trainHero(p, id) {
 }
 
 /** Stores a crew arrangement made in the war room. */
+/** A crew as the castle can actually carry it: recruited heroes, one to a room. */
+export const fitCrew = (p, crew) => sanitizeLoadout({
+  castleLevel: p.castle.level,
+  crew: crew.filter((m) => p.heroes[m?.type]?.unlocked),
+}).crew.map((m) => ({ type: m.type, col: m.col, row: m.row }));
+
 export function setCrew(p, crew) {
-  const clean = sanitizeLoadout({
-    castleLevel: p.castle.level,
-    crew: crew.filter((m) => p.heroes[m.type]?.unlocked),
-  }).crew;
-  p.castle.crew = clean.map((m) => ({ type: m.type, col: m.col, row: m.row }));
+  p.castle.crew = fitCrew(p, crew);
   return ok();
 }
 

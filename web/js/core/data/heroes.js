@@ -1,9 +1,10 @@
-// The thirteen heroes, a troupe of fantasy creatures. `shot` describes what one fires:
+// The heroes, a troupe of fantasy creatures. `shot` describes what one fires:
 //   count    projectiles per shot      spread   degrees between them
 //   speed    launch speed at full power        gravity  arc multiplier (higher = more arch)
 //   wind     how strongly wind pushes it       preview  seconds of flight shown while aiming
 //   dmg      damage to castle rooms            charDmg  damage to heroes
 //   radius   blast radius                      crater   terrain dug on impact
+//   bursts   how many more pieces it breaks into on landing (bees, stars)
 export const RARITIES = {
   common: { name: 'Common', color: '#b9c2cc', unlockCards: 0, dropWeight: 10 },
   rare: { name: 'Rare', color: '#4ea8ff', unlockCards: 4, dropWeight: 5 },
@@ -29,8 +30,8 @@ export const HEROES = [
   },
   {
     id: 'sharpshooter', name: 'Sela', title: 'Caped Marksman', rarity: 'rare', role: 'Marksman',
-    desc: 'Twin beams from the eyes, almost dead straight. Each punches through one wall and hurts whoever is behind it.',
-    shot: { kind: 'laser', count: 2, spread: 0.7, speed: 2500, gravity: 0.22, wind: 0.1, preview: 0.5, dmg: 27, charDmg: 48, radius: 13, crater: 5, pierce: 1 },
+    desc: 'One unbroken beam from the eyes, dead straight. It bores into walls, and whoever stands in its way stops it. Out-level a wall and it cuts clean through.',
+    shot: { kind: 'beam', count: 1, spread: 0, speed: 2500, gravity: 0, wind: 0, preview: 0.2, dmg: 60, charDmg: 52, radius: 24, crater: 13 },
   },
   {
     id: 'bombardier', name: 'Pippa', title: 'Goblin Bombardier', rarity: 'rare', role: 'Siege',
@@ -53,6 +54,16 @@ export const HEROES = [
     shot: { kind: 'bloom', count: 1, spread: 0, speed: 1500, gravity: 0.9, wind: 0.9, preview: 0.36, dmg: 26, charDmg: 24, radius: 60, crater: 0, heal: 32, root: 2 },
   },
   {
+    id: 'penguin', name: 'Pim', title: 'Snowball Penguin', rarity: 'rare', role: 'Siege',
+    desc: 'A snowball that lands and keeps rolling, growing as it goes. It hits keeps right at the foot, where the whole tower stands.',
+    shot: { kind: 'roller', count: 1, spread: 0, speed: 1350, gravity: 1.2, wind: 0.2, preview: 0.3, dmg: 66, charDmg: 40, radius: 46, crater: 9 },
+  },
+  {
+    id: 'beekeeper', name: 'Bodil', title: 'Bear Beekeeper', rarity: 'rare', role: 'Marksman',
+    desc: 'A hive that bursts into six bees. They buzz after enemy heroes and squeeze through any gap in the walls.',
+    shot: { kind: 'hive', count: 1, spread: 0, speed: 1520, gravity: 1.0, wind: 0.7, preview: 0.32, dmg: 13, charDmg: 14, radius: 40, crater: 8, bursts: 6 },
+  },
+  {
     id: 'pyromancer', name: 'Ignatius', title: 'Imp Pyromancer', rarity: 'epic', role: 'Siege',
     desc: 'Three gleeful fireballs that leave rooms and heroes burning for three turns.',
     shot: { kind: 'fire', count: 3, spread: 4.5, speed: 1600, gravity: 0.75, wind: 1.0, preview: 0.34, dmg: 17, charDmg: 16, radius: 44, crater: 10, burn: 3 },
@@ -68,6 +79,11 @@ export const HEROES = [
     shot: { kind: 'gust', count: 1, spread: 0, speed: 1600, gravity: 0.7, wind: 1.5, preview: 0.36, dmg: 18, charDmg: 18, radius: 120, crater: 0, shove: 140 },
   },
   {
+    id: 'starcaller', name: 'Mirela', title: 'Star Cat', rarity: 'epic', role: 'Siege',
+    desc: 'A wishing star marks the spot, and four more come raining down on it. Good against roofs and tall keeps.',
+    shot: { kind: 'starfall', count: 1, spread: 0, speed: 1560, gravity: 0.95, wind: 0.5, preview: 0.34, dmg: 22, charDmg: 18, radius: 40, crater: 10, bursts: 4 },
+  },
+  {
     id: 'drakekeeper', name: 'Kaz', title: 'Drake Whelp', rarity: 'legendary', role: 'Siege',
     desc: 'A drake egg that cracks at the top of its arc into three burning hatchlings.',
     shot: { kind: 'egg', count: 1, spread: 0, speed: 1500, gravity: 1.0, wind: 0.7, preview: 0.34, dmg: 19, charDmg: 21, radius: 44, crater: 22, burn: 2 },
@@ -76,6 +92,11 @@ export const HEROES = [
     id: 'stormcaller', name: 'Thora', title: 'Storm Unicorn', rarity: 'legendary', role: 'Siege',
     desc: 'A storm orb that calls lightning straight down through the top three floors.',
     shot: { kind: 'storm', count: 1, spread: 0, speed: 1560, gravity: 0.95, wind: 0.5, preview: 0.34, dmg: 70, charDmg: 54, radius: 32, crater: 14 },
+  },
+  {
+    id: 'phoenix', name: 'Ember', title: 'Little Phoenix', rarity: 'legendary', role: 'Siege',
+    desc: 'A firebird that flies flat and fast, clean through two rooms before it bursts, leaving everything alight.',
+    shot: { kind: 'phoenix', count: 1, spread: 0, speed: 1650, gravity: 0.45, wind: 0.4, preview: 0.32, dmg: 56, charDmg: 40, radius: 46, crater: 10, pierce: 2, burn: 2 },
   },
 ];
 

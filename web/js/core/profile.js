@@ -4,7 +4,8 @@ import { WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
 import { PERKS, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
 import { CHEST_ORDER } from './chests.js';
 import { CURRENCIES, MAX_PLAYER_LEVEL } from './economy.js';
-import { MAX_CASTLE_LEVEL, GRID_SLOTS, builtSlots, sanitizeLoadout, perkSlots } from './castle.js';
+import { MAX_CASTLE_LEVEL, GRID_SLOTS, GRID_COLS, builtSlots, sanitizeLoadout, fitBeams, fitPerks } from './castle.js';
+import { MAX_FOUNDATIONS } from './config.js';
 import { clampWall } from './walls.js';
 
 export const SAVE_VERSION = 2;
@@ -40,6 +41,8 @@ export function defaultProfile(now = new Date()) {
     castle: {
       level: 1,
       walls: Array(GRID_SLOTS).fill(1), // one level per room of the war room grid
+      foundations: 0, // how many are owned
+      beams: [], // and the grid slots they sit under
       crew: [
         { type: 'cannoneer', col: 1, row: 0 },
         { type: 'bowyer', col: 1, row: 1 },
@@ -58,6 +61,8 @@ export function defaultProfile(now = new Date()) {
       banner: 'lion',
       title: 'Rookie',
     },
+    // The friend's side of a Local PvP match; filled in the first time they sit down.
+    guest: { ready: false, name: '', crew: [], beams: [], wheels: '', equipped: [], paint: '', banner: '' },
     stats: defaultStats(),
     history: [],
     settings: { sfx: 0.7, music: 0.35, shake: true, hints: true, tutorialDone: false },
@@ -103,6 +108,8 @@ export function repairProfile(raw, now = new Date()) {
   // Saves from before 1.2 had one level for every wall; give each room its equal.
   const fort = raw?.castle?.walls ? NaN : raw?.castle?.fort;
   p.castle.walls = Array.from({ length: GRID_SLOTS }, (_, i) => clampWall(Number.isFinite(fort) ? 1 + Math.round((fort - 1) / 2) : p.castle.walls[i]));
+  p.castle.foundations = whole(p.castle.foundations, 0, MAX_FOUNDATIONS);
+  p.castle.beams = fitBeams(p.castle.beams, p.castle.level, p.castle.foundations);
   for (const h of HEROES) {
     const hero = p.heroes[h.id];
     hero.level = whole(hero.level, 1, MAX_HERO_LEVEL);
@@ -124,14 +131,7 @@ export function repairProfile(raw, now = new Date()) {
     if (Number.isFinite(lv) && lv >= 1) perks[perk.id] = whole(lv, 1, MAX_PERK_LEVEL);
   }
   p.perks = perks;
-  const slots = perkSlots(p.castle.level);
-  const count = { offense: 0, defense: 0 };
-  p.equipped = [...new Set(p.equipped)].filter((id) => {
-    const perk = PERKS.find((x) => x.id === id);
-    if (!perk || !perks[id] || count[perk.side] >= slots[perk.side]) return false;
-    count[perk.side]++;
-    return true;
-  });
+  p.equipped = fitPerks(p.equipped, perks, p.castle.level);
   for (const s of STAFF) p.staff[s.id] = whole(p.staff[s.id], 0, MAX_STAFF_LEVEL);
   p.castle.crew = sanitizeLoadout({ castleLevel: p.castle.level, crew: p.castle.crew })
     .crew.filter((m) => p.heroes[m.type].unlocked)
@@ -153,6 +153,7 @@ export function loadoutOf(p) {
     name: p.name,
     castleLevel: p.castle.level,
     walls: builtSlots(p.castle.level).map((slot) => p.castle.walls[slot]),
+    beams: p.castle.beams.map((slot) => ({ col: slot % GRID_COLS, row: Math.floor(slot / GRID_COLS) })),
     wheels: { id: p.wheels.equipped, level: p.wheels.owned[p.wheels.equipped] },
     perks,
     crew: p.castle.crew.map((m) => ({ ...m, level: p.heroes[m.type].level })),

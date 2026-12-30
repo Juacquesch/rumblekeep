@@ -3,6 +3,11 @@ import { CHAR_R, FURY_MAX, CELL_W, CELL_H } from './config.js';
 import { toLocal, cellRect, cellCentre, heroPos, settle } from './castle.js';
 import { carve, heightAt } from './terrain.js';
 import { reshape, cover } from './walls.js';
+import { unsupported, hasFloor } from './structure.js';
+
+// A cave-in hurts whoever was in the room, and more for every floor they then drop.
+const CAVE_HURT = 30;
+const FALL_HURT = 20;
 
 export const newTally = () => ({
   shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, roomsSmashed: 0, heroesDefeated: 0, heroesLost: 0,
@@ -61,8 +66,51 @@ export function damageCell(state, side, index, amount, source, events, at) {
     cell.acid = 0;
     events.push({ type: 'breach', side, index, x: p.x, y: p.y, wall: cell.wall });
     if ((source === 0 || source === 1) && source !== side) state.sides[source].tally.roomsSmashed++;
+    caveIn(state, side, source, events);
   }
   return dealt;
+}
+
+/** Heroes who end up in one room stand side by side. */
+function makeRoom(crew) {
+  const together = new Map();
+  for (const hero of crew) {
+    if (hero.alive) together.set(hero.cell, [...(together.get(hero.cell) || []), hero]);
+  }
+  for (const group of together.values()) {
+    group.forEach((hero, k) => { hero.nudge = (k - (group.length - 1) / 2) * 18; });
+  }
+}
+
+/** Brings down every room that has lost its support, and drops whoever had no floor left. */
+export function caveIn(state, side, source, events) {
+  const { castle, crew } = state.sides[side];
+  const rooms = unsupported(castle).map((index) => {
+    const cell = castle.cells[index];
+    const lost = cell.hp;
+    Object.assign(cell, { hp: 0, burn: 0, acid: 0 });
+    reshape(cell);
+    return { index, lost, wall: cell.wall, ...cellCentre(castle, index) };
+  });
+  if (rooms.length) {
+    const lost = rooms.reduce((n, room) => n + room.lost, 0);
+    events.push({ type: 'collapse', side, rooms, amount: lost });
+    credit(state, source, side, lost);
+    if ((source === 0 || source === 1) && source !== side) state.sides[source].tally.roomsSmashed += rooms.length;
+  }
+  const caved = new Set(rooms.map((room) => room.index));
+  const hurt = crew.map((hero) => {
+    if (!hero.alive) return 0;
+    const inside = caved.has(hero.cell);
+    let floors = 0;
+    while (castle.cells[hero.cell].hp <= 0 && !hasFloor(castle, hero.cell)) {
+      hero.cell -= castle.cols;
+      floors++;
+    }
+    return (inside ? CAVE_HURT : 0) + FALL_HURT * floors;
+  });
+  makeRoom(crew);
+  hurt.forEach((amount, i) => damageHero(state, side, i, amount, source, events));
 }
 
 export function damageHero(state, side, index, amount, source, events) {

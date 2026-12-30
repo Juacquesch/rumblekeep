@@ -172,14 +172,35 @@ const SOUNDS = {
     air(g, { len: 0.34, gain: 0.3, from: 850, to: 90, attack: 0.006, wet: 0.25 });
   },
   pixie: (g) => [12, 16, 19, 23, 26].forEach((n, i) => bell(g, step(n), { at: i * 0.035, gain: 0.045, len: 0.4 })),
-  laser: (g) => {
-    tone(g, { freq: 1150, to: 260, type: 'triangle', len: 0.3, gain: 0.13, attack: 0.006, wet: 0.3 });
-    tone(g, { at: 0.02, freq: 580, to: 150, len: 0.32, gain: 0.12, attack: 0.008 });
+  beam: (g) => {
+    // A warm chord that hums while the beam holds, with a rush of air under it.
+    tone(g, { freq: 900, to: 300, type: 'triangle', len: 0.22, gain: 0.1, attack: 0.006, wet: 0.3 });
+    for (const [freq, gain] of [[196, 0.14], [197.6, 0.12], [294, 0.07], [392, 0.04]]) {
+      tone(g, { freq, to: freq * 0.92, type: 'triangle', len: 0.95, gain, attack: 0.07, wet: 0.25 });
+    }
+    air(g, { len: 0.9, gain: 0.1, from: 1900, to: 700, type: 'bandpass', attack: 0.1, wet: 0.2 });
+  },
+  sizzle: (g) => air(g, { len: 0.14, gain: 0.13, from: 2600 + Math.random() * 900, to: 900, type: 'bandpass', attack: 0.01 }),
+  // Two nearly matched notes beating against each other: a soft buzz.
+  buzz: (g) => [[174, 0.09], [183, 0.09], [262, 0.04]].forEach(([freq, gain]) => tone(g, { freq, to: freq * 1.12, type: 'triangle', len: 0.7, gain, attack: 0.08, wet: 0.2 })),
+  sting: (g) => tone(g, { freq: 520 + Math.random() * 160, to: 300, type: 'triangle', len: 0.07, gain: 0.08, attack: 0.004 }),
+  phoenix: (g) => {
+    tone(g, { freq: 660, to: 1180, type: 'triangle', len: 0.34, gain: 0.09, attack: 0.03, wet: 0.45 });
+    air(g, { len: 0.6, gain: 0.18, from: 400, to: 1600, type: 'bandpass', attack: 0.12, wet: 0.3 });
   },
   magic: (g) => [0, 4, 7, 11].forEach((n, i) => bell(g, step(n), { at: i * 0.05, gain: 0.07, len: 0.6 })),
   boom: (g) => {
-    tone(g, { freq: 96, to: 34, len: 0.7, gain: 0.42, attack: 0.01, wet: 0.3 });
-    air(g, { len: 0.8, gain: 0.34, from: 1000, to: 60, attack: 0.01, wet: 0.4 });
+    const k = 0.86 + Math.random() * 0.28; // no two blasts quite alike
+    tone(g, { freq: 96 * k, to: 34, len: 0.8, gain: 0.46, attack: 0.008, wet: 0.3 });
+    tone(g, { freq: 188 * k, to: 58, type: 'triangle', len: 0.22, gain: 0.2, attack: 0.004 });
+    air(g, { len: 0.9, gain: 0.36, from: 1100 * k, to: 60, attack: 0.008, wet: 0.45 });
+    air(g, { at: 0.12, len: 0.7, gain: 0.14, from: 420, to: 70, attack: 0.08, wet: 0.5 });
+  },
+  crumble: (g) => [0, 0.05, 0.12].forEach((at) => knock(g, 90 + Math.random() * 110, { at, gain: 0.07 + Math.random() * 0.05 })),
+  collapse: (g) => {
+    air(g, { len: 1.6, gain: 0.42, from: 620, to: 50, attack: 0.04, wet: 0.5 });
+    tone(g, { freq: 74, to: 30, len: 1.3, gain: 0.4, attack: 0.03, wet: 0.35 });
+    [0.05, 0.16, 0.24, 0.37, 0.5, 0.68, 0.9].forEach((at, i) => knock(g, 190 - i * 16, { at, gain: 0.2 - i * 0.018 }));
   },
   crack: (g) => {
     knock(g, 170, { gain: 0.2 });
@@ -246,7 +267,8 @@ const SOUNDS = {
   defeat: (g) => [0, -2, -5, -9].forEach((n, i) => tone(g, { at: i * 0.3, freq: step(n - 12), type: 'triangle', len: 0.9, gain: 0.13, attack: 0.05, wet: 0.5 })),
   tick: (g) => knock(g, 620, { gain: 0.09 }),
   drive: (g) => air(g, { len: 0.2, gain: 0.13, from: 300, to: 110, attack: 0.04 }),
-  creak: (g) => tone(g, { freq: 170, to: 225, type: 'triangle', len: 0.09, gain: 0.05, attack: 0.02 }),
+  // The sling tightens: the further it is drawn, the higher it sings.
+  creak: (g, drawn = 0) => tone(g, { freq: 150 + drawn * 230, to: (150 + drawn * 230) * 1.3, type: 'triangle', len: 0.09, gain: 0.05 + drawn * 0.02, attack: 0.02 }),
 };
 
 // Each prize in a row rings a step higher than the last.
@@ -262,12 +284,15 @@ SOUNDS.reveal = (g) => {
 
 export const SOUND_NAMES = Object.keys(SOUNDS);
 
-export function play(name) {
+// The least time, in milliseconds, between two of the same sound.
+const GAPS = { drive: 160, sizzle: 95, crumble: 130, collapse: 400, sting: 90 };
+
+export function play(name, amount) {
   if (!live || !SOUNDS[name] || volume.sfx <= 0) return;
   const now = performance.now();
-  if (now - (lastPlayed.get(name) || 0) < (name === 'drive' ? 160 : 45)) return;
+  if (now - (lastPlayed.get(name) || 0) < (GAPS[name] || 45)) return;
   lastPlayed.set(name, now);
-  SOUNDS[name](live);
+  SOUNDS[name](live, amount);
 }
 
 /** Renders one effect to samples without playing it, so loudness can be measured. */
@@ -277,13 +302,16 @@ export async function renderSound(name, seconds = 2.5, sampleRate = 44100) {
   return (await ac.startRendering()).getChannelData(0);
 }
 
-const FIRE_SOUNDS = { ball: 'cannon', bomb: 'cannon', mortar: 'cannon', pixie: 'pixie', laser: 'laser', drill: 'cannon', egg: 'cannon' };
+const FIRE_SOUNDS = { ball: 'cannon', bomb: 'cannon', mortar: 'cannon', pixie: 'pixie', beam: 'beam', drill: 'cannon', egg: 'cannon', roller: 'cannon', hive: 'buzz', phoenix: 'phoenix' };
 
 export function playEvent(ev) {
   switch (ev.type) {
     case 'fire': play(FIRE_SOUNDS[ev.kind] || 'magic'); break;
-    case 'explosion': play(ev.kind === 'pixie' || ev.kind === 'laser' ? 'hit' : 'boom'); break;
+    case 'explosion': play(ev.kind === 'pixie' ? 'hit' : 'boom'); break;
+    case 'sear': if (ev.on !== 'air') play('sizzle'); break;
     case 'breach': play('crack'); break;
+    case 'damage': if (ev.target === 'room') play('crumble'); break;
+    case 'collapse': play('collapse'); break;
     case 'death': play('death'); break;
     case 'lightning': play('thunder'); break;
     case 'splash': play('splash'); break;
@@ -292,6 +320,9 @@ export function playEvent(ev) {
     case 'repair': case 'heal': play('heal'); break;
     case 'ward': case 'gargoyle': play('ward'); break;
     case 'loot': case 'sigil': play('coin'); break;
+    case 'swarm': play('buzz'); break;
+    case 'sting': play('sting'); break;
+    case 'wish': play('ring'); break;
     case 'claim': play('ring'); break;
     case 'omen': case 'sudden': play('omen'); break;
     case 'drill': case 'mound': play('crack'); break;
