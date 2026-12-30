@@ -1,0 +1,45 @@
+// Packing the battle for a friend's screen, and refusing anything malformed.
+import { TERRAIN_COLS } from '../core/terrain.js';
+import { HERO_BY_ID } from '../core/data/heroes.js';
+import { BIOME_BY_ID } from '../core/data/biomes.js';
+import { FIELDS } from '../core/data/fields.js';
+
+export function packState(state) {
+  const { openingEvents, ...rest } = state;
+  return structuredClone(rest);
+}
+
+/** True only if every number is finite and every name is plain text. */
+function sane(value, depth = 0) {
+  if (depth > 8) return false;
+  if (value === null || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'string') return value.length <= 40 && !/[<>]/.test(value);
+  if (Array.isArray(value)) return value.length <= 1000 && value.every((v) => sane(v, depth + 1));
+  if (typeof value === 'object') return Object.values(value).every((v) => v === undefined || sane(v, depth + 1));
+  return false;
+}
+
+export function validState(s) {
+  try {
+    return sane(s)
+      && !!BIOME_BY_ID[s.biomeId]
+      && Array.isArray(s.h) && s.h.length === TERRAIN_COLS
+      && Array.isArray(s.sides) && s.sides.length === 2
+      && s.sides.every((side) => side.castle.cells.length === side.castle.cols * side.castle.rows
+        && side.castle.cells.length <= 16
+        && side.crew.length <= 6
+        && side.crew.every((h) => !!HERO_BY_ID[h.type] && h.cell >= 0 && h.cell < side.castle.cells.length))
+      && s.fields.every((f) => !!FIELDS[f.type])
+      && s.projectiles.length <= 40
+      && (s.phase === 'aim' || s.phase === 'resolve' || s.phase === 'over');
+  } catch {
+    return false;
+  }
+}
+
+export function applyState(target, incoming) {
+  if (!validState(incoming)) return false;
+  Object.assign(target, incoming);
+  return true;
+}

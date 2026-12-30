@@ -1,0 +1,10 @@
+{
+  "name": "rumblekeep",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "serve": "node scripts/serve.mjs",
+    "build": "bash scripts/build.sh"
+  }
+}

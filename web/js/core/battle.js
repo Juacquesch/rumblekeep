@@ -1,0 +1,520 @@
+// The turn-based match. All state is plain data so it can be cloned, saved and sent
+// to a friend. Screens call drive(), fire(), skip() and step(), and react to events.
+import {
+  DT, MAX_ROUNDS, SUDDEN_DEATH_ROUND, OMEN_ROUNDS, FURY_MAX, GRAVITY, WORLD_W, clamp,
+} from './config.js';
+import { makeRng, next, range, int, chance, pick, weighted } from './rng.js';
+import { generateMap } from './mapgen.js';
+import { BIOME_BY_ID } from './data/biomes.js';
+import { HERO_BY_ID, heroPower } from './data/heroes.js';
+import { FIELDS } from './data/fields.js';
+import { heightAt, carve, mound } from './terrain.js';
+import {
+  sanitizeLoadout, buildCastle, buildCrew, settle, driveCastle, heroPos, cellCentre,
+  castleHealth, inLiquid,
+} from './castle.js';
+import { newTally, damageCell, damageHero, settleCastle } from './damage.js';
+import { makeProjectile, stepProjectile, lightningStrike } from './projectiles.js';
+
+export const OMENS = {
+  meteors: { name: 'Meteor Shower', desc: 'Burning rocks fall across the field.' },
+  gale: { name: 'Great Gale', desc: 'The wind roars for two turns each.' },
+  lowmoon: { name: 'Low Moon', desc: 'Everything flies lighter for two turns each.' },
+  fog: { name: 'Witching Fog', desc: 'Aim lines shrink for two turns each.' },
+  blessing: { name: 'Royal Blessing', desc: 'Heroes and rooms recover a little.' },
+  quake: { name: 'Deep Tremor', desc: 'The ground heaves and cracks.' },
+  drake: { name: 'Treasure Drake', desc: 'A hoard-laden drake crosses the sky. Hit it!' },
+};
+const OMEN_LENGTH = 4;
+
+export const omenActive = (state, id) => !!state.omen && state.omen.id === id && state.round < state.omen.until;
+
+function fieldRegion(state) {
+  const a = state.sides[0].castle.x;
+  const b = state.sides[1].castle.x;
+  const lo = Math.min(a, b) + (Math.abs(b - a)) * 0.2;
+  const hi = Math.max(a, b) - (Math.abs(b - a)) * 0.2;
+  return { lo, hi };
+}
+
+function rollFields(state) {
+  const { lo, hi } = fieldRegion(state);
+  const types = Object.keys(FIELDS);
+  const out = [];
+  let tries = 0;
+  const count = 3;
+  while (out.length < count && tries++ < 60) {
+    const x = range(state.rng, lo, hi);
+    const ground = Math.min(heightAt(state.h, x), 1100);
+    const y = clamp(ground - range(state.rng, 190, 470), 300, 860);
+    if (out.some((f) => Math.hypot(f.x - x, f.y - y) < 170)) continue;
+    // Keep at least one helpful ring and one hazard on the field.
+    let pool = types;
+    if (out.length === 0) pool = types.filter((t) => FIELDS[t].good);
+    if (out.length === 1) pool = types.filter((t) => !FIELDS[t].good);
+    out.push({
+      id: state.nextId++,
+      type: weighted(state.rng, pool, (t) => FIELDS[t].weight),
+      x, y,
+      dx: range(state.rng, -26, 26),
+      dy: range(state.rng, -16, 16),
+    });
+  }
+  return out;
+}
+
+function driftFields(state) {
+  const { lo, hi } = fieldRegion(state);
+  for (const f of state.fields) {
+    f.x += f.dx;
+    f.y += f.dy;
+    if (f.x < lo || f.x > hi) {
+      f.dx = -f.dx;
+      f.x = clamp(f.x, lo, hi);
+    }
+    if (f.y < 300 || f.y > 860 || f.y > heightAt(state.h, f.x) - 110) {
+      f.dy = -f.dy;
+      f.y = clamp(Math.min(f.y, heightAt(state.h, f.x) - 110), 300, 860);
+    }
+  }
+}
+
+function makeBalloon(state, kind) {
+  const { lo, hi } = fieldRegion(state);
+  const rich = kind === 'drake' ? 4 : 1;
+  const loot = {
+    coins: int(state.rng, 30, 70) * rich,
+    wood: int(state.rng, 15, 40) * rich,
+    stone: int(state.rng, 10, 30) * rich,
+    diamonds: kind === 'drake' ? int(state.rng, 2, 4) : (chance(state.rng, 0.12) ? 1 : 0),
+  };
+  return {
+    id: state.nextId++,
+    kind,
+    r: kind === 'drake' ? 40 : 26,
+    x: range(state.rng, lo, hi),
+    y: range(state.rng, 260, 520),
+    dx: range(state.rng, 40, 80) * (next(state.rng) < 0.5 ? -1 : 1),
+    loot,
+  };
+}
+
+export function createBattle({ seed, biomeId, sides, first }) {
+  const map = generateMap(seed >>> 0, biomeId);
+  const biome = BIOME_BY_ID[map.biomeId];
+  const rng = makeRng((seed ^ 0x2545f491) >>> 0);
+  const state = {
+    v: 1,
+    seed: seed >>> 0,
+    rng,
+    biomeId: map.biomeId,
+    h: map.heights,
+    liquidY: map.liquidY,
+    obstacles: map.obstacles,
+    fields: [],
+    balloons: [],
+    wind: 0,
+    gravityMult: biome.gravity,
+    round: 1,
+    active: 0,
+    phase: 'aim',
+    resolveKind: null,
+    resolveTime: 0,
+    result: null,
+    projectiles: [],
+    delayed: [],
+    nextId: 1,
+    omen: null,
+    shot: null,
+    simulate: false,
+    sides: [],
+  };
+  for (let i = 0; i < 2; i++) {
+    const loadout = sanitizeLoadout(sides[i].loadout);
+    const castle = buildCastle(loadout, i, map.spawns[i]);
+    settle(castle, state.h);
+    state.sides.push({
+      name: String(sides[i].name || loadout.name).replace(/[<>\u0000-\u001f]/g, '').slice(0, 20),
+      isAI: !!sides[i].isAI,
+      castle,
+      crew: buildCrew(loadout, castle, i),
+      fury: 0,
+      turns: 0,
+      tally: newTally(),
+    });
+  }
+  state.fields = rollFields(state);
+  state.active = first === 0 || first === 1 ? first : int(rng, 0, 1);
+  // Going second is a disadvantage, so that side starts with some Royal Fury banked.
+  state.sides[1 - state.active].fury = 35;
+  const events = [];
+  startTurn(state, events);
+  state.openingEvents = events;
+  return state;
+}
+
+function burnAndRecover(state, side, events) {
+  const s = state.sides[side];
+  const { castle, crew } = s;
+  const soften = 1 - 0.18 * (castle.perks.buckets || 0);
+  castle.cells.forEach((cell, i) => {
+    if (cell.burn > 0) {
+      cell.burn--;
+      const p = cellCentre(castle, i);
+      events.push({ type: 'burn', x: p.x, y: p.y });
+      damageCell(state, side, i, 12 * soften, 1 - side, events);
+    }
+  });
+  crew.forEach((hero, i) => {
+    if (hero.alive && hero.burn > 0) {
+      hero.burn--;
+      damageHero(state, side, i, 9 * soften, 1 - side, events);
+    }
+  });
+  for (const cell of castle.cells) if (cell.acid > 0) cell.acid--;
+
+  const repair = castle.perks.crew || 0;
+  if (repair) {
+    let worst = null;
+    let index = -1;
+    castle.cells.forEach((cell, i) => {
+      if (cell.hp > 0 && cell.hp < cell.max && (!worst || cell.max - cell.hp > worst.max - worst.hp)) {
+        worst = cell;
+        index = i;
+      }
+    });
+    if (worst) {
+      const before = worst.hp;
+      worst.hp = Math.min(worst.max, worst.hp + 7 * repair);
+      const p = cellCentre(castle, index);
+      events.push({ type: 'repair', x: p.x, y: p.y, side, amount: worst.hp - before });
+    }
+  }
+
+  if (inLiquid(castle)) {
+    const lava = BIOME_BY_ID[state.biomeId].liquid.type === 'lava';
+    events.push({ type: 'text', x: castle.x, y: castle.y - 80, text: lava ? 'Scorching!' : 'Flooding!', color: lava ? '#ff9a3d' : '#9fd8ff' });
+    for (let i = 0; i < castle.cols; i++) damageCell(state, side, i, lava ? 26 : 12, 1 - side, events);
+  }
+}
+
+function fireBallista(state, side, events) {
+  const s = state.sides[side];
+  const level = s.castle.perks.ballista || 0;
+  if (!level || s.turns % 3 !== 0) return;
+  const enemy = state.sides[1 - side];
+  const from = { x: s.castle.x, y: s.castle.y - s.castle.rows * 54 - 50 };
+  const dmg = 12 + 6 * level;
+  const exposed = enemy.crew
+    .map((h, i) => ({ h, i }))
+    .filter(({ h }) => h.alive && enemy.castle.cells[h.cell].hp <= 0);
+  if (exposed.length) {
+    const target = pick(state.rng, exposed);
+    const p = heroPos(enemy.castle, target.h);
+    events.push({ type: 'ballista', from, to: p, side });
+    damageHero(state, 1 - side, target.i, dmg, side, events);
+    return;
+  }
+  const rooms = enemy.castle.cells.map((c, i) => ({ c, i })).filter(({ c }) => c.hp > 0);
+  if (!rooms.length) return;
+  const target = pick(state.rng, rooms);
+  events.push({ type: 'ballista', from, to: cellCentre(enemy.castle, target.i), side });
+  damageCell(state, 1 - side, target.i, dmg, side, events);
+}
+
+function startOmen(state, events) {
+  const options = Object.keys(OMENS).filter((id) => id !== (state.omen && state.omen.id));
+  const id = pick(state.rng, options);
+  state.omen = { id, until: state.round + OMEN_LENGTH };
+  events.push({ type: 'omen', id });
+  const { lo, hi } = fieldRegion(state);
+  if (id === 'meteors') {
+    const left = Math.min(state.sides[0].castle.x, state.sides[1].castle.x) - 120;
+    const right = Math.max(state.sides[0].castle.x, state.sides[1].castle.x) + 120;
+    for (let i = 0; i < 4; i++) {
+      const spec = { kind: 'meteor', gravity: 0.5, wind: 0.2, dmg: 34, charDmg: 26, radius: 58, crater: 32, burn: 1 };
+      const x = range(state.rng, left, right);
+      const p = makeProjectile(state, -1, spec, x, -80 - i * 170, Math.PI / 2 + range(state.rng, -0.18, 0.18), 420);
+      state.projectiles.push(p);
+    }
+    state.phase = 'resolve';
+    state.resolveKind = 'omen';
+    state.resolveTime = 0;
+  } else if (id === 'blessing') {
+    state.sides.forEach((s, side) => {
+      for (const hero of s.crew) {
+        if (!hero.alive) continue;
+        const gain = Math.min(20, hero.max - hero.hp);
+        hero.hp += gain;
+        const p = heroPos(s.castle, hero);
+        if (gain) events.push({ type: 'heal', x: p.x, y: p.y, amount: gain, side });
+      }
+      for (const cell of s.castle.cells) if (cell.hp > 0) cell.hp = Math.min(cell.max, cell.hp + 15);
+    });
+  } else if (id === 'quake') {
+    for (let i = 0; i < 7; i++) {
+      const x = range(state.rng, lo - 160, hi + 160);
+      if (next(state.rng) < 0.5) carve(state.h, x, heightAt(state.h, x), range(state.rng, 30, 55));
+      else mound(state.h, x, range(state.rng, 40, 80), range(state.rng, 28, 60));
+      events.push({ type: 'terrain', x, y: heightAt(state.h, x), radius: 40 });
+    }
+    settleCastle(state, 0, -1, events);
+    settleCastle(state, 1, -1, events);
+  } else if (id === 'drake') {
+    state.balloons.push(makeBalloon(state, 'drake'));
+  }
+}
+
+function startTurn(state, events) {
+  const side = state.active;
+  const me = state.sides[side];
+  const biome = BIOME_BY_ID[state.biomeId];
+  me.turns++;
+
+  if (state.round > 1) {
+    if (state.round % 4 === 1) state.fields = rollFields(state);
+    else driftFields(state);
+    for (const b of state.balloons) b.x += b.dx;
+    state.balloons = state.balloons.filter((b) => b.x > 100 && b.x < WORLD_W - 100);
+  }
+  if (state.round > 2 && state.balloons.length === 0 && chance(state.rng, 0.22)) {
+    state.balloons.push(makeBalloon(state, 'balloon'));
+  }
+
+  me.castle.driveLeft = me.castle.wheels.drive;
+  events.push({ type: 'turn', side, round: state.round });
+  burnAndRecover(state, side, events);
+  fireBallista(state, side, events);
+  if (state.round === SUDDEN_DEATH_ROUND) events.push({ type: 'sudden' });
+  if (checkOver(state, events)) return;
+  if (OMEN_ROUNDS.includes(state.round)) startOmen(state, events);
+
+  state.gravityMult = biome.gravity * (omenActive(state, 'lowmoon') ? 0.66 : 1);
+  const wind = biome.windMax * (omenActive(state, 'gale') ? 1.9 : 1);
+  state.wind = Math.round(range(state.rng, -wind, wind));
+  if (state.phase !== 'resolve') checkOver(state, events);
+}
+
+const defeated = (s) => {
+  if (!s.crew.some((h) => h.alive)) return 'heroes';
+  if (castleHealth(s.castle) <= 0) return 'castle';
+  return null;
+};
+
+function end(state, winner, reason, events) {
+  state.phase = 'over';
+  state.result = { winner, reason, rounds: state.round };
+  state.projectiles = [];
+  state.delayed = [];
+  events.push({ type: 'over', winner, reason });
+}
+
+function checkOver(state, events) {
+  if (state.phase === 'over') return true;
+  const a = defeated(state.sides[0]);
+  const b = defeated(state.sides[1]);
+  if (!a && !b) return false;
+  if (a && b) end(state, null, 'both', events);
+  else end(state, a ? 1 : 0, a || b, events);
+  return true;
+}
+
+function decideOnHealth(state, events) {
+  const [a, b] = state.sides.map((s) => castleHealth(s.castle));
+  if (Math.abs(a - b) > 0.0005) return end(state, a > b ? 0 : 1, 'rounds', events);
+  const [ha, hb] = state.sides.map((s) => s.crew.reduce((n, h) => n + h.hp, 0));
+  if (ha !== hb) return end(state, ha > hb ? 0 : 1, 'rounds', events);
+  return end(state, null, 'rounds', events);
+}
+
+export const usableHeroes = (state, side) => state.sides[side].crew
+  .map((h, i) => (h.alive && h.stun <= 0 ? i : -1))
+  .filter((i) => i >= 0);
+
+/** The exact numbers a hero will fire with right now, perks and boosts included. */
+export function shotSpec(state, side, member, fury) {
+  const def = HERO_BY_ID[member.type];
+  const castle = state.sides[side].castle;
+  const power = heroPower(member.level);
+  const boost = power * (1 + 0.05 * (castle.perks.powder || 0)) * (state.round >= SUDDEN_DEATH_ROUND ? 1.3 : 1);
+  const spec = { ...def.shot };
+  spec.dmg *= boost;
+  spec.charDmg *= boost;
+  if (spec.repair) spec.repair *= power;
+  if (spec.heal) spec.heal *= power;
+  if (fury) {
+    spec.fury = true;
+    spec.dmg *= 1.5;
+    spec.charDmg *= 1.5;
+    spec.radius *= 1.3;
+    spec.crater = (spec.crater || 0) * 1.2;
+    if (spec.kind === 'arrow') spec.count += 4;
+    if (spec.repair) spec.repair *= 1.8;
+    if (spec.heal) spec.heal *= 1.8;
+    if (spec.mound) spec.mound *= 1.3;
+    if (spec.shove) spec.shove *= 1.5;
+    if (spec.pitDepth) spec.pitDepth *= 1.35;
+    if (spec.burn) spec.burn += 1;
+    if (spec.corrode) spec.corrode += 1;
+    if (spec.bounces) spec.bounces += 1;
+    if (spec.pierce) spec.pierce += 1;
+  }
+  return spec;
+}
+
+export function muzzle(state, side, member, angle) {
+  const p = heroPos(state.sides[side].castle, member);
+  return { x: p.x + Math.cos(angle) * 20, y: p.y - 4 + Math.sin(angle) * 20 };
+}
+
+/** Points along the first stretch of a shot, for the aim line. */
+export function previewPath(state, crewIndex, angle, power, side = state.active) {
+  const member = state.sides[side].crew[crewIndex];
+  if (!member) return [];
+  const spec = HERO_BY_ID[member.type].shot;
+  const castle = state.sides[side].castle;
+  let seconds = spec.preview * (1 + 0.12 * (castle.perks.watchtower || 0));
+  if (omenActive(state, 'fog')) seconds *= 0.45;
+  const speed = spec.speed * clamp(power, 0.15, 1);
+  let { x, y } = muzzle(state, side, member, angle);
+  let vx = Math.cos(angle) * speed;
+  let vy = Math.sin(angle) * speed;
+  const points = [{ x, y }];
+  const steps = Math.round(seconds / DT);
+  for (let i = 1; i <= steps; i++) {
+    vy += GRAVITY * state.gravityMult * spec.gravity * DT;
+    vx += state.wind * spec.wind * DT;
+    x += vx * DT;
+    y += vy * DT;
+    if (y >= heightAt(state.h, x)) break;
+    if (i % 4 === 0) points.push({ x, y });
+  }
+  return points;
+}
+
+export function drive(state, distance) {
+  if (state.phase !== 'aim' || !Number.isFinite(distance)) return { moved: 0, blocked: null };
+  const side = state.active;
+  const result = driveCastle(
+    state.sides[side].castle, state.sides[1 - side].castle, state.h, distance,
+    BIOME_BY_ID[state.biomeId],
+  );
+  state.sides[side].tally.distance += Math.abs(result.moved);
+  return result;
+}
+
+export function fire(state, action, events = []) {
+  if (state.phase !== 'aim') return { ok: false, error: 'Wait for the dust to settle.' };
+  const side = state.active;
+  const me = state.sides[side];
+  const member = me.crew[action && action.crew];
+  if (!member || !member.alive) return { ok: false, error: 'That hero cannot act.' };
+  if (member.stun > 0) return { ok: false, error: 'That hero is frozen this turn.' };
+  if (!Number.isFinite(action.angle) || !Number.isFinite(action.power)) {
+    return { ok: false, error: 'Bad aim.' };
+  }
+  const power = clamp(action.power, 0.15, 1);
+  const fury = !!action.fury && me.fury >= FURY_MAX;
+  const spec = shotSpec(state, side, member, fury);
+  const origin = muzzle(state, side, member, action.angle);
+  const spread = (spec.spread || 0) * (Math.PI / 180);
+  state.projectiles = [];
+  for (let i = 0; i < spec.count; i++) {
+    const angle = action.angle + (i - (spec.count - 1) / 2) * spread;
+    state.projectiles.push(makeProjectile(state, side, spec, origin.x, origin.y, angle, spec.speed * power));
+  }
+  member.revealed = true;
+  if (fury) {
+    me.fury = 0;
+    me.tally.furies++;
+  }
+  me.tally.shots++;
+  me.tally.heroShots[member.type] = (me.tally.heroShots[member.type] || 0) + 1;
+  state.shot = { side, crew: action.crew, damage: 0, kills: 0 };
+  state.phase = 'resolve';
+  state.resolveKind = 'shot';
+  state.resolveTime = 0;
+  events.push({ type: 'fire', side, x: origin.x, y: origin.y, hero: member.type, kind: spec.kind, fury });
+  return { ok: true };
+}
+
+function finishTurn(state, events) {
+  const side = state.active;
+  const me = state.sides[side];
+  if (state.shot) {
+    if (state.shot.damage > 0) me.tally.hits++;
+    me.tally.biggestHit = Math.max(me.tally.biggestHit, Math.round(state.shot.damage));
+  }
+  for (const hero of me.crew) if (hero.stun > 0) hero.stun--;
+  if (me.castle.rooted > 0) me.castle.rooted--;
+  if (me.castle.frozen > 0) me.castle.frozen--;
+  state.shot = null;
+  if (checkOver(state, events)) return;
+  if (state.round >= MAX_ROUNDS) {
+    decideOnHealth(state, events);
+    return;
+  }
+  state.round++;
+  state.active = 1 - side;
+  state.phase = 'aim';
+  startTurn(state, events);
+}
+
+function finishResolution(state, events) {
+  const source = state.shot ? state.shot.side : -1;
+  settleCastle(state, 0, source, events);
+  settleCastle(state, 1, source, events);
+  if (state.simulate) {
+    state.phase = 'done';
+    return;
+  }
+  if (state.resolveKind === 'omen') {
+    state.phase = 'aim';
+    state.resolveKind = null;
+    checkOver(state, events);
+    return;
+  }
+  finishTurn(state, events);
+}
+
+/** Advances a shot in flight by one fixed time step. */
+export function step(state, events) {
+  if (state.phase !== 'resolve') return events;
+  state.resolveTime += DT;
+  for (const d of state.delayed) {
+    d.t -= DT;
+    if (d.t <= 0 && d.type === 'lightning') lightningStrike(state, d, events);
+  }
+  state.delayed = state.delayed.filter((d) => d.t > 0);
+  // Children appended during the loop are stepped in the same pass.
+  for (let i = 0; i < state.projectiles.length; i++) {
+    const p = state.projectiles[i];
+    if (!p.dead) stepProjectile(state, p, events);
+  }
+  state.projectiles = state.projectiles.filter((p) => !p.dead);
+  if (state.resolveTime > 16) {
+    state.projectiles = [];
+    state.delayed = [];
+  }
+  if (!state.projectiles.length && !state.delayed.length) finishResolution(state, events);
+  return events;
+}
+
+/** Runs a shot to completion without animation (tests and the AI). */
+export function resolveAll(state, events = []) {
+  let guard = 0;
+  while (state.phase === 'resolve' && guard++ < 3000) step(state, events);
+  return events;
+}
+
+export function skip(state, events = []) {
+  if (state.phase !== 'aim') return { ok: false };
+  state.shot = null;
+  finishTurn(state, events);
+  return { ok: true };
+}
+
+export function forfeit(state, side, events = []) {
+  if (state.phase === 'over') return;
+  end(state, 1 - side, 'forfeit', events);
+}
