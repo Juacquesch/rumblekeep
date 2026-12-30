@@ -6,6 +6,9 @@ import { grant, mergeBundles } from './wallet.js';
 
 export const SEASON_TIERS = 30;
 const SEASON_DAYS = 35;
+// Who joins you for winning every step: one legendary takes each season in turn.
+const CHAMPIONS = ['stargazer', 'drakekeeper', 'stormcaller', 'phoenix', 'voidjelly'];
+const SPARE_CARDS = 16;
 const epoch = () => new Date(2026, 11, 28);
 
 export function seasonIndex(now) {
@@ -20,7 +23,18 @@ export function seasonInfo(index) {
   return { number: index + 1, theme: SEASON_THEMES[index % SEASON_THEMES.length], ends };
 }
 
-export function seasonReward(index, tier, level) {
+/**
+ * The hero waiting at the end of a season's pass: that season's legendary, or if you
+ * have them already, the next legendary or epic you are missing. Null if you have them all.
+ */
+export function seasonHero(index, heroes) {
+  const legends = CHAMPIONS.map((_, i) => CHAMPIONS[(index + i) % CHAMPIONS.length]);
+  const epics = HEROES.filter((h) => h.rarity === 'epic').map((h) => h.id);
+  return [...legends, ...epics].find((id) => !heroes[id]?.unlocked) || null;
+}
+
+/** `champion` is who the last step brings; without one it pays cards instead. */
+export function seasonReward(index, tier, level, champion = null) {
   const { theme } = seasonInfo(index);
   const unit = winReward(level);
   const hero = HEROES[(index * 7 + tier) % HEROES.length].id;
@@ -30,7 +44,10 @@ export function seasonReward(index, tier, level) {
     15: { paint: theme.paint },
     20: { chests: { golden: 1 }, diamonds: 15 },
     25: { title: theme.title, diamonds: 20 },
-    30: { chests: { royal: 2 }, diamonds: 40 },
+    30: {
+      chests: { royal: 2 }, diamonds: 40,
+      ...(champion ? { hero: champion } : { cards: { [CHAMPIONS[index % CHAMPIONS.length]]: SPARE_CARDS } }),
+    },
   };
   if (special[tier]) return special[tier];
   switch (tier % 5) {
@@ -42,6 +59,14 @@ export function seasonReward(index, tier, level) {
   }
 }
 
+/** What the last step holds for this player: once collected, what they got. */
+export function finalHero(profile) {
+  const s = profile.season;
+  return s.claimed.includes(SEASON_TIERS) ? s.champion || null : seasonHero(s.index, profile.heroes);
+}
+
+export const tierReward = (profile, tier) => seasonReward(profile.season.index, tier, profile.level, finalHero(profile));
+
 /** Rolls over to the current season, handing out anything earned but not collected. */
 export function ensureSeason(profile, now) {
   const index = seasonIndex(now);
@@ -50,8 +75,9 @@ export function ensureSeason(profile, now) {
   let granted = null;
   if (current) {
     const bundles = [];
+    const champion = seasonHero(current.index, profile.heroes);
     for (let tier = 1; tier <= Math.min(current.wins, SEASON_TIERS); tier++) {
-      if (!current.claimed.includes(tier)) bundles.push(seasonReward(current.index, tier, profile.level));
+      if (!current.claimed.includes(tier)) bundles.push(seasonReward(current.index, tier, profile.level, champion));
     }
     if (bundles.length) {
       granted = mergeBundles(...bundles);
@@ -66,8 +92,9 @@ export function claimTier(profile, tier) {
   const s = profile.season;
   if (!s || !Number.isInteger(tier) || tier < 1 || tier > SEASON_TIERS) return null;
   if (tier > s.wins || s.claimed.includes(tier)) return null;
+  if (tier === SEASON_TIERS) s.champion = seasonHero(s.index, profile.heroes);
   s.claimed.push(tier);
-  const reward = seasonReward(s.index, tier, profile.level);
+  const reward = tierReward(profile, tier);
   const unlocked = grant(profile, reward);
   return { reward, unlocked };
 }

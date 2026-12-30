@@ -1,9 +1,9 @@
 // Chests, quests and the season pass.
-import { h, chestCanvas, rewardChips, prizes, bar, clear, icon } from '../dom.js';
+import { h, chestCanvas, rewardChips, prizes, bar, clear, icon, heroPortrait } from '../dom.js';
 import { app, register, header, rerender, save, toast } from '../app.js';
 import { CHEST_TYPES, CHEST_ORDER, openChest } from '../../core/chests.js';
 import { bonusReward, claimQuest, claimBonus, nextReset, progressQuests } from '../../core/quests.js';
-import { claimTier, seasonInfo, seasonReward, claimableTiers, SEASON_TIERS } from '../../core/season.js';
+import { claimTier, seasonInfo, tierReward, finalHero, claimableTiers, SEASON_TIERS } from '../../core/season.js';
 import { HERO_BY_ID } from '../../core/data/heroes.js';
 import { play } from '../../audio/sound.js';
 
@@ -38,13 +38,17 @@ export function showChestOpening(type, onDone) {
     clear(stage);
     stage.append(chestCanvas(type, 210, 1));
     box.prepend(h('div', { class: 'rays' }));
-    const tiles = prizes(result.contents, { start: 0.15, gap: 0.16 });
+    // A big haul is revealed faster and laid out tighter, so it all stays in reach.
+    const count = Object.keys(result.contents.cards).length;
+    const gap = Math.min(0.16, 2 / (count + 4));
+    const tiles = prizes(result.contents, { start: 0.15, gap });
+    box.classList.toggle('full', tiles.length > 10);
     loot.append(...tiles);
-    tiles.forEach((_, i) => setTimeout(() => box.isConnected && play('reveal'), 150 + i * 160));
+    tiles.forEach((_, i) => setTimeout(() => box.isConnected && play('reveal'), 150 + i * gap * 1000));
     setTimeout(() => {
       collect.style.visibility = 'visible';
       collect.classList.add('pop', 'glow');
-    }, 250 + tiles.length * 160);
+    }, 250 + tiles.length * gap * 1000);
     joined(result.unlocked);
   }, 900);
 }
@@ -124,14 +128,19 @@ register('season', (root) => {
   const info = seasonInfo(p.season.index);
   const waiting = claimableTiers(p);
   const days = Math.max(0, Math.ceil((info.ends - new Date()) / 86400000));
+  const champion = HERO_BY_ID[finalHero(p)];
+  const won = p.season.claimed.includes(SEASON_TIERS);
+  const goal = !champion ? 'Every victory moves you one step along.'
+    : won ? `${champion.name} the ${champion.title} has joined you.`
+      : `Win ${SEASON_TIERS} and ${champion.name} the ${champion.title} joins you.`;
   const track = h('div', { class: 'track scroll-x' }, Array.from({ length: SEASON_TIERS }, (_, i) => {
     const tier = i + 1;
     const reached = tier <= p.season.wins;
     const claimed = p.season.claimed.includes(tier);
     const next = tier === p.season.wins + 1;
-    return h('div', { class: `tier${reached ? ' reached' : ''}${next ? ' next' : ''}${tier % 5 === 0 ? ' big' : ''}` },
+    return h('div', { class: `tier${reached ? ' reached' : ''}${next ? ' next' : ''}${tier % 5 === 0 ? ' big' : ''}${tier === SEASON_TIERS ? ' finale' : ''}` },
       h('div', { class: 'node' }, h('b', null, String(tier))),
-      h('div', { class: 'reward' }, rewardChips(seasonReward(p.season.index, tier, p.level))),
+      h('div', { class: 'reward' }, rewardChips(tierReward(p, tier))),
       claimed ? h('span', { class: 'maxed' }, icon('check', 22), 'Collected')
         : reached ? h('button', { class: 'btn small green glow', onclick: () => collect(() => claimTier(p, tier)) }, 'Collect')
           : h('span', { class: 'maxed', style: 'color:var(--muted)' }, icon('lock', 18), next ? 'Next win' : `Win ${tier}`));
@@ -139,10 +148,10 @@ register('season', (root) => {
   root.append(
     header('Season pass'),
     h('section', { class: 'panel season-head' },
-      icon('banner', 62),
+      champion ? heroPortrait(champion.id, 76) : icon('banner', 62),
       h('div', { class: 'grow' },
         h('h2', null, `Season ${info.number}: ${info.theme.name}`),
-        h('p', null, `Every victory moves you one step along. ${days} days left. Free for everyone.`),
+        h('p', null, `${goal} ${days} days left. Free for everyone.`),
         bar(p.season.wins / SEASON_TIERS, `${p.season.wins} / ${SEASON_TIERS} wins`)),
       waiting.length > 1 ? h('button', {
         class: 'btn big green glow',

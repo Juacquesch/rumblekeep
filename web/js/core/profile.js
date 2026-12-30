@@ -140,6 +140,7 @@ export function repairProfile(raw, now = new Date()) {
   if (!Array.isArray(p.history)) p.history = [];
   p.history = p.history.filter(isObject).slice(0, 30);
   if (p.season && !(Number.isFinite(p.season.wins) && Array.isArray(p.season.claimed))) p.season = null;
+  if (p.season?.champion && !HERO_BY_ID[p.season.champion]) delete p.season.champion;
   if (p.quests && !(p.quests.daily && p.quests.weekly)) p.quests = null;
   p.name = String(p.name).replace(/[<>\u0000-\u001f]/g, '').slice(0, 20) || 'Castellan';
   return p;

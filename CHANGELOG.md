@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.5.0
+
+Season pass
+- The thirtieth win now recruits a legendary hero, as well as the two royal chests and diamonds. Season 1 brings Oona the Comet Owl. The season pass screen shows who is waiting.
+- Already have them? You get the next legendary or epic hero you are missing. Once you have every one of those, it pays cards instead.
+
+Hero cards
+- With 32 heroes to share them, cards had become scarce: the heroes you fight with were getting about a third fewer. Chests now hold about 60% more, a win gives 5 (was 3) and a loss 2 (was 1).
+- Big chest openings are laid out tighter, rarest first, and scroll.
+
 ## 1.4.0
 
 Fifteen new heroes, 32 in all

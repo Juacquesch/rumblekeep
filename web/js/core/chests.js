@@ -5,10 +5,10 @@ import { next, range, int, chance, weighted } from './rng.js';
 import { grant } from './wallet.js';
 
 export const CHEST_TYPES = {
-  wooden: { name: 'Wooden Chest', color: '#a9713f', coins: 0.8, material: 0.5, cards: 3, diamonds: [1, 2], diamondOdds: 0.2, rarity: { common: 80, rare: 18, epic: 2, legendary: 0 }, drop: 0.3 },
-  silver: { name: 'Silver Chest', color: '#c7d3e0', coins: 1.6, material: 1.2, cards: 7, diamonds: [2, 4], diamondOdds: 1, rarity: { common: 60, rare: 30, epic: 9, legendary: 1 }, drop: 0.14 },
-  golden: { name: 'Golden Chest', color: '#ffc43d', coins: 3, material: 2.5, cards: 16, diamonds: [6, 10], diamondOdds: 1, rarity: { common: 45, rare: 35, epic: 16, legendary: 4 }, drop: 0.06 },
-  royal: { name: 'Royal Chest', color: '#b45cff', coins: 6, material: 5, cards: 35, diamonds: [18, 28], diamondOdds: 1, rarity: { common: 30, rare: 35, epic: 25, legendary: 10 }, drop: 0.02 },
+  wooden: { name: 'Wooden Chest', color: '#a9713f', coins: 0.8, material: 0.5, cards: 5, diamonds: [1, 2], diamondOdds: 0.2, rarity: { common: 80, rare: 18, epic: 2, legendary: 0 }, drop: 0.3 },
+  silver: { name: 'Silver Chest', color: '#c7d3e0', coins: 1.6, material: 1.2, cards: 11, diamonds: [2, 4], diamondOdds: 1, rarity: { common: 60, rare: 30, epic: 9, legendary: 1 }, drop: 0.14 },
+  golden: { name: 'Golden Chest', color: '#ffc43d', coins: 3, material: 2.5, cards: 26, diamonds: [6, 10], diamondOdds: 1, rarity: { common: 45, rare: 35, epic: 16, legendary: 4 }, drop: 0.06 },
+  royal: { name: 'Royal Chest', color: '#b45cff', coins: 6, material: 5, cards: 56, diamonds: [18, 28], diamondOdds: 1, rarity: { common: 30, rare: 35, epic: 25, legendary: 10 }, drop: 0.02 },
 };
 
 export const CHEST_ORDER = ['wooden', 'silver', 'golden', 'royal'];

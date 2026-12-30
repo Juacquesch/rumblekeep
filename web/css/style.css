@@ -518,6 +518,13 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 26p
 .prize { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 100px; padding: 12px 12px 10px; border-radius: 18px; background: linear-gradient(175deg, var(--panel-a), var(--panel-b)); border: 2.5px solid var(--edge); box-shadow: 0 0 0 2.5px var(--ink), var(--lift); font-weight: 900; font-size: 19px; }
 .prize small { font-size: 11.5px; color: var(--muted); font-weight: 800; }
 .prize.rare { border-color: var(--purple); }
+.opening.full { gap: 10px; }
+.opening.full .chest-stage { height: 128px; }
+.opening.full .chest-stage canvas { width: 130px !important; height: 130px !important; }
+.opening.full .loot { max-width: 900px; max-height: calc(100vh - 310px); overflow-y: auto; gap: 8px; padding: 5px; }
+.opening.full .prize { min-width: 86px; padding: 7px 6px 6px; gap: 2px; font-size: 16px; border-radius: 14px; }
+.opening.full .prize canvas, .opening.full .prize .icon { width: 34px !important; height: 34px !important; }
+.opening.full .prize small { font-size: 10.5px; }
 
 .quest { display: flex; gap: 12px; align-items: center; }
 .quest .emblem { width: 48px; height: 48px; border-radius: 14px; }
@@ -542,6 +549,11 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 26p
 .tier .chip { white-space: normal; text-align: center; flex-direction: column; border-radius: 14px; padding: 8px 12px; font-size: 14px; }
 .tier .chip .icon { width: 44px; height: 44px; }
 .tier .chip canvas { width: 54px !important; height: 54px !important; }
+/* The last step: the hero in front, everything else in a slim line under them. */
+.tier.finale .reward { gap: 7px; }
+.tier.finale .chip:not(.champion) { flex-direction: row; padding: 4px 10px; font-size: 12.5px; }
+.tier.finale .chip:not(.champion) .icon, .tier.finale .chip:not(.champion) canvas { width: 24px !important; height: 24px !important; }
+.tier.finale .chip.champion canvas { width: 68px !important; height: 68px !important; }
 
 /* ---------- Profile ---------- */
 .hero-head { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }

@@ -6,13 +6,13 @@ import * as progression from '../web/js/core/progression.js';
 import { buyFoundation, placeFoundation, foundationSpots } from '../web/js/core/progression.js';
 import { ensureGuest, guestLoadout } from '../web/js/core/guest.js';
 import { ensureQuests, claimQuest, claimBonus, dayKey, weekKey, progressQuests } from '../web/js/core/quests.js';
-import { ensureSeason, claimTier, seasonIndex, SEASON_TIERS } from '../web/js/core/season.js';
-import { openChest, rollCards, chestContents, CHEST_ORDER } from '../web/js/core/chests.js';
+import { ensureSeason, claimTier, seasonIndex, seasonHero, seasonReward, finalHero, SEASON_TIERS } from '../web/js/core/season.js';
+import { openChest, rollCards, chestContents, CHEST_ORDER, CHEST_TYPES } from '../web/js/core/chests.js';
 import { newTally } from '../web/js/core/damage.js';
 import { makeRng } from '../web/js/core/rng.js';
 import { rankFor, RANKS, winReward, xpToNext } from '../web/js/core/economy.js';
 import { addCards } from '../web/js/core/wallet.js';
-import { HEROES } from '../web/js/core/data/heroes.js';
+import { HEROES, HERO_BY_ID } from '../web/js/core/data/heroes.js';
 import { WHEELS } from '../web/js/core/data/wheels.js';
 import { PERKS, STAFF } from '../web/js/core/data/perks.js';
 
@@ -237,6 +237,42 @@ test('the season pass pays each step once and hands out leftovers on rollover', 
   assert.ok(p.cosmetics.owned.banner.length > banner, 'tier 5 banner was delivered');
   assert.equal(p.season.wins, 0);
   assert.equal(ensureSeason(p, now).rolledOver, false, 'a clock set back does not reset the season');
+});
+
+test('every hero can turn up in battle drops and in chests', () => {
+  const rng = makeRng(5);
+  const seen = (weights) => new Set(Object.keys(rollCards(rng, 20000, weights)));
+  assert.equal(seen(null).size, HEROES.length, 'battle drops');
+  for (const [type, chest] of Object.entries(CHEST_TYPES)) {
+    const possible = HEROES.filter((h) => chest.rarity[h.rarity] > 0).length;
+    assert.equal(seen(chest.rarity).size, possible, type);
+  }
+});
+
+test('the last step of the season pass brings a hero you do not have', () => {
+  const p = fresh();
+  p.season.wins = SEASON_TIERS;
+  const first = seasonHero(p.season.index, p.heroes);
+  assert.equal(HERO_BY_ID[first].rarity, 'legendary');
+  const { unlocked } = claimTier(p, SEASON_TIERS);
+  assert.ok(unlocked.includes(first) && p.heroes[first].unlocked);
+  assert.equal(finalHero(p), first, 'the track still shows who came');
+
+  // Already recruited: the next one missing, and in the end cards instead.
+  const second = seasonHero(p.season.index, p.heroes);
+  assert.ok(second && second !== first);
+  for (const h of HEROES) p.heroes[h.id].unlocked = true;
+  assert.equal(seasonHero(p.season.index, p.heroes), null);
+  assert.ok(seasonReward(p.season.index, SEASON_TIERS, p.level, null).cards);
+});
+
+test('a hero earned but not collected arrives when the season rolls over', () => {
+  const p = fresh();
+  p.season.wins = SEASON_TIERS;
+  const champion = seasonHero(p.season.index, p.heroes);
+  const res = ensureSeason(p, new Date(2027, 2, 1));
+  assert.equal(res.granted.hero, champion);
+  assert.ok(p.heroes[champion].unlocked);
 });
 
 test('old saves keep the strength of their walls, room by room', () => {

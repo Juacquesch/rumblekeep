@@ -33,8 +33,16 @@ export function addCards(profile, heroId, count) {
   return false;
 }
 
+/** Brings a hero into the crew without cards. False if they were in it already. */
+export function recruit(profile, heroId) {
+  const hero = profile.heroes[heroId] || { level: 1, unlocked: false };
+  if (!HERO_BY_ID[heroId] || hero.unlocked) return false;
+  profile.heroes[heroId] = { ...hero, unlocked: true };
+  return true;
+}
+
 /**
- * Applies a reward bundle: currencies, chests, hero cards and cosmetics.
+ * Applies a reward bundle: currencies, chests, heroes, hero cards and cosmetics.
  * Returns the heroes it unlocked.
  */
 export function grant(profile, bundle) {
@@ -48,6 +56,8 @@ export function grant(profile, bundle) {
   for (const [type, n] of Object.entries(bundle.chests || {})) {
     if (type in profile.chests) profile.chests[type] += n;
   }
+  // Heroes before cards, so that no cards go on recruiting someone who is being given.
+  if (bundle.hero && recruit(profile, bundle.hero)) unlocked.push(bundle.hero);
   for (const [id, n] of Object.entries(bundle.cards || {})) {
     if (addCards(profile, id, n)) unlocked.push(id);
   }
@@ -70,7 +80,7 @@ export function mergeBundles(...bundles) {
         out[key][id] = (out[key][id] || 0) + n;
       }
     }
-    for (const key of ['paint', 'banner', 'title']) if (b[key]) out[key] = b[key];
+    for (const key of ['hero', 'paint', 'banner', 'title']) if (b[key]) out[key] = b[key];
   }
   return out;
 }

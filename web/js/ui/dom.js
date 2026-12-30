@@ -140,6 +140,10 @@ export function rewardChips(reward) {
   for (const [type, n] of Object.entries(reward.chests || {})) {
     out.push(h('span', { class: 'chip' }, chestCanvas(type, 28), `${n > 1 ? `${n}× ` : ''}${CHEST_TYPES[type].name}`));
   }
+  if (reward.hero) {
+    const def = HERO_BY_ID[reward.hero];
+    out.unshift(h('span', { class: 'chip rare champion', style: `border-color:${RARITIES[def.rarity].color}` }, heroPortrait(def.id, 30), `${def.name} joins you`));
+  }
   out.push(...cardsChips(reward.cards));
   if (reward.paint) out.push(h('span', { class: 'chip rare' }, `Castle paint: ${PAINT_BY_ID[reward.paint].name}`));
   if (reward.banner) out.push(h('span', { class: 'chip rare' }, `Banner: ${BANNER_BY_ID[reward.banner].name}`));
@@ -171,9 +175,12 @@ export function prizes(reward, { start = 0, gap = 0.1 } = {}) {
     const figure = typeof value === 'number' ? countUp(h('b', null), value, 700, delay * 1000) : h('b', null, value);
     list.push(h('div', { class: `prize${rare ? ' rare' : ''}`, style: `animation-delay:${delay}s` }, art, figure, h('small', null, name)));
   };
+  if (reward.hero) tile(heroPortrait(reward.hero, 44), 'New', `${HERO_BY_ID[reward.hero].name} joins you`, true);
   for (const k of CURRENCIES) if (reward[k]) tile(icon(k, 40), reward[k], CURRENCY_NAMES[k], k === 'diamonds');
   for (const [type, n] of Object.entries(reward.chests || {})) tile(chestCanvas(type, 52), `×${n}`, CHEST_TYPES[type].name, true);
-  for (const [id, n] of Object.entries(reward.cards || {})) tile(heroPortrait(id, 44), `×${n}`, `${HERO_BY_ID[id].name} cards`, HERO_BY_ID[id].rarity !== 'common');
+  // Rarest first, so the good news is on top of a big haul.
+  const worth = (id) => RARITIES[HERO_BY_ID[id].rarity].unlockCards;
+  for (const [id, n] of Object.entries(reward.cards || {}).sort((a, b) => worth(b[0]) - worth(a[0]))) tile(heroPortrait(id, 44), `×${n}`, `${HERO_BY_ID[id].name} cards`, HERO_BY_ID[id].rarity !== 'common');
   if (reward.paint) tile(icon('castle', 40), 'New', `${PAINT_BY_ID[reward.paint].name} paint`, true);
   if (reward.banner) tile(icon('banner', 40), 'New', `${BANNER_BY_ID[reward.banner].name} banner`, true);
   if (reward.title) tile(icon('star', 40), 'New', `“${reward.title}” title`, true);

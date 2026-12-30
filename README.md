@@ -84,7 +84,7 @@ Sela's beam burns for under a second, longer the further you draw. The rooms abo
 
 ### Between battles
 
-Wood builds the castle and its perks, stone fortifies the walls one room at a time (timber up to adamant), guilders pay the workers, and diamonds go on wheels, war gear and workers. Hero cards come mostly for the heroes you actually use. Upgrades are instant. Daily and weekly quests are sized to your level, every win moves you along the season pass, and trophies raise your rank.
+Wood builds the castle and its perks, stone fortifies the walls one room at a time (timber up to adamant), guilders pay the workers, and diamonds go on wheels, war gear and workers. Every hero can drop from battles and chests (legendaries from silver chests up), mostly for the ones you actually use. Upgrades are instant. Daily and weekly quests are sized to your level, every win moves you along the season pass, whose thirtieth step brings a legendary hero, and trophies raise your rank.
 
 ## Online PvP
 
