@@ -17,6 +17,21 @@ export const QUIPS = {
   beekeeper: { fire: ['Buzz off!', 'Go on, girls'], hurt: ['Sticky!', 'Oof, my honey'], down: ['Hibernating…'] },
   starcaller: { fire: ['Make a wish!', 'Meow-teor!'], hurt: ['Hisss!', 'Rude.'], down: ['Eight lives left…'] },
   phoenix: { fire: ['Flame on!', 'Cheep cheep!'], hurt: ['Singed?!'], down: ['Back in a bit…'] },
+  joey: { fire: ["G'day!", 'Comes right back!'], hurt: ['Crikey!'], down: ['Back to the pouch…'] },
+  bunny: { fire: ['Hop to it!', 'Eat your carrots!'], hurt: ['My ears!', 'Eep!'], down: ['Down the hole…'] },
+  raccoon: { fire: ['Found it!', 'Ooh, shiny!'], hurt: ['I was framed!'], down: ['Tell the bins…'] },
+  puffer: { fire: ['Puff puff!', 'Personal space!'], hurt: ['Blub!', 'Deflating!'], down: ['Gone flat…'] },
+  squirrel: { fire: ['Hold this!', 'Save it for later!'], hurt: ['Nuts!'], down: ['Buried it… where?'] },
+  crab: { fire: ['Anchors away!', 'Come here, you!'], hurt: ['Mind the shell!'], down: ['Abandon castle…'] },
+  bat: { fire: ['Bite-sized!', 'Night night!'], hurt: ['Too sunny!', 'Eek!'], down: ['Just hanging on…'] },
+  worm: { fire: ['Under you!', 'Dig this!'], hurt: ['I only have one end!'], down: ['Back to the soil…'] },
+  ghost: { fire: ['Boo!', 'Coming in!'], hurt: ['I felt that?!'], down: ['Again?'] },
+  eel: { fire: ['Shocking!', 'Zzzap!'], hurt: ['Static cling!'], down: ['Flat battery…'] },
+  turtle: { fire: ['Stay safe!', 'Bubble up!'], hurt: ['Right in the shell'], down: ['Slowly… going…'] },
+  beaver: { fire: ['Timberrr!', 'Coming through!'], hurt: ['Mind the teeth!'], down: ['Dam it…'] },
+  myconid: { fire: ['Deep breaths!', 'Spore-ly not!'], hurt: ['Bruised my cap!'], down: ['Gone to mulch…'] },
+  stargazer: { fire: ['The stars say: duck', 'Hoo-rah!'], hurt: ['My lenses!'], down: ['Didn’t see that coming'] },
+  voidjelly: { fire: ['Blorp.', 'Down you go.'], hurt: ['Wibble!'], down: ['…blip'] },
 };
 
 export function quip(type, moment) {

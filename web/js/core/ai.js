@@ -1,6 +1,6 @@
 // The computer opponent. It searches many aims with a cheap trace, replays the best
 // ones on a copy of the battle, then adds human-sized aiming error based on skill.
-import { GRAVITY, DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, FURY_MAX, clamp } from './config.js';
+import { DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, FURY_MAX, clamp } from './config.js';
 import { makeRng, next, range, int, chance, pick, gauss } from './rng.js';
 import { heightAt } from './terrain.js';
 import { toLocal, heroPos, castleWidth, castleHeight, castleSize, perkSlots, MAX_CASTLE_LEVEL } from './castle.js';
@@ -8,34 +8,40 @@ import { standsOn } from './rings.js';
 import { FIELDS } from './data/fields.js';
 import { distanceToCell } from './damage.js';
 import { solidAt, rollStep, startRoll } from './projectiles.js';
+import { flightOf, fly, startBurrow, burrowStep } from './flight.js';
 import { unsupported } from './structure.js';
 import { cover, clampWall } from './walls.js';
 import { fire, resolveAll, shotSpec, muzzle, usableHeroes, drive } from './battle.js';
-import { HEROES, HERO_BY_ID } from './data/heroes.js';
+import { HEROES, HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
 import { PERKS } from './data/perks.js';
 
 export const aiSkill = (level, rankPoints = 0) => clamp(0.16 + 0.033 * (level - 1) + rankPoints / 16000, 0.16, 0.93);
 
+/**
+ * Flies a shot without changing anything, to see where it would strike. A hopper
+ * also reports the places it would go off on the way.
+ */
 function traceShot(state, side, spec, origin, angle, speed) {
-  let { x, y } = origin;
-  let vx = Math.cos(angle) * speed;
-  let vy = Math.sin(angle) * speed;
+  const ball = { size: 1, kind: spec.kind, ...flightOf(spec, origin.x, origin.y, angle, speed) };
+  const hops = [];
   let leftOwn = false;
   let bounces = spec.bounces || 0;
-  const gravity = GRAVITY * state.gravityMult * spec.gravity;
-  const ball = { size: 1 };
-  for (let i = 0; i < 1100 + (ball.rolling ? 700 : 0); i++) {
-    if (ball.rolling) {
-      const going = rollStep(state.h, ball);
-      ({ x, y } = ball);
-      if (heightAt(state.h, x) >= state.liquidY) return null;
-      if (!going) return { x, y, type: 'terrain' };
-    } else {
-      vy += gravity * DT;
-      vx += state.wind * spec.wind * DT;
-      x += vx * DT;
-      y += vy * DT;
+  let jumps = spec.hops || 0;
+  let haunt = 0;
+  const end = (type) => ({ x: ball.x, y: ball.y, type, hops });
+  for (let i = 0; i < 1800; i++) {
+    if (ball.burrow) {
+      if (!burrowStep(state, ball, side, spec.tunnel)) continue;
+      ball.y = heightAt(state.h, ball.x) - 22;
+      return end('terrain');
     }
+    if (ball.rolling) {
+      if (!rollStep(state.h, ball)) return end('terrain');
+      if (heightAt(state.h, ball.x) >= state.liquidY) return null;
+    } else {
+      fly(state, ball);
+    }
+    const { x, y } = ball;
     if (x < -200 || x > WORLD_W + 200 || y > WORLD_H) return null;
     for (let s = 0; s < 2; s++) {
       const { castle, crew } = state.sides[s];
@@ -46,7 +52,7 @@ function traceShot(state, side, spec, origin, angle, speed) {
       const local = toLocal(castle, x, y);
       const half = castleWidth(castle) / 2;
       const inside = Math.abs(local.x) <= half + 5 && local.y >= -castleHeight(castle) - 5 && local.y <= 2;
-      if (s === side && !leftOwn) {
+      if (s === side && (!leftOwn || spec.kind === 'phantom')) {
         if (!inside) leftOwn = true;
         continue;
       }
@@ -54,36 +60,55 @@ function traceShot(state, side, spec, origin, angle, speed) {
       const col = clamp(Math.floor((local.x + half) / CELL_W), 0, castle.cols - 1);
       const row = clamp(Math.floor((-local.y - BASE_H) / CELL_H), 0, castle.rows - 1);
       const index = row * castle.cols + col;
-      if (solidAt(castle, castle.cells[index], local)) return { x, y, type: 'room' };
       const touching = crew.some((h) => {
-        if (!h.alive || h.cell !== index) return false;
+        if (!h.alive || (spec.kind !== 'phantom' && h.cell !== index)) return false;
         const p = heroPos(castle, h);
         return Math.hypot(p.x - x, p.y - y) <= CHAR_R + 5;
       });
-      if (touching) return { x, y, type: 'hero' };
+      if (spec.kind === 'phantom') {
+        haunt += Math.hypot(ball.vx, ball.vy) * DT;
+        if (touching) return end('hero');
+        if (haunt >= 150) return end('room');
+        continue;
+      }
+      if (solidAt(castle, castle.cells[index], local)) return { ...end('room'), col, row, rows: castle.rows };
+      if (touching) return end('hero');
     }
     for (const o of state.obstacles) {
       const dx = (x - o.x) / (o.rx + 5);
       const dy = (y - o.y) / (o.ry + 5);
-      if (dx * dx + dy * dy <= 1) return { x, y, type: 'obstacle' };
+      if (dx * dx + dy * dy <= 1) return end('obstacle');
     }
-    const ground = heightAt(state.h, x);
     if (ball.rolling) continue;
+    const ground = heightAt(state.h, x);
     if (y >= state.liquidY && ground > y) return null;
     if (y >= ground) {
-      if (spec.kind === 'roller') {
-        Object.assign(ball, { x, y: ground });
-        startRoll(ball, vx);
+      if (spec.kind === 'roller' || spec.kind === 'saw') {
+        ball.y = ground;
+        startRoll(ball, ball.vx);
+        continue;
+      }
+      if (spec.kind === 'worm') {
+        startBurrow(ball, ball.vx);
+        continue;
+      }
+      if (jumps > 0) {
+        jumps--;
+        hops.push({ x, y: ground - 4 });
+        ball.y = ground - 6;
+        ball.vy = -Math.max(430, Math.abs(ball.vy) * 0.55);
+        ball.vx *= 0.82;
         continue;
       }
       if (bounces > 0) {
         bounces--;
-        y = ground - 2;
-        vy = -Math.abs(vy) * 0.56;
-        vx *= 0.7;
+        ball.y = ground - 2;
+        ball.vy = -Math.abs(ball.vy) * 0.56;
+        ball.vx *= 0.7;
         continue;
       }
-      return { x, y: ground, type: 'terrain' };
+      ball.y = ground;
+      return end('terrain');
     }
   }
   return null;
@@ -98,7 +123,7 @@ function knowledge(state, enemy, hero, skill) {
 }
 
 /** Quick estimate of what a blast at a point would be worth, without changing anything. */
-function estimate(state, side, spec, hit, skill) {
+function blastWorth(state, side, spec, hit, skill) {
   const enemy = 1 - side;
   const me = state.sides[side].castle;
   const foe = state.sides[enemy];
@@ -128,15 +153,32 @@ function estimate(state, side, spec, hit, skill) {
     const d = Math.max(0, Math.hypot(p.x - hit.x, p.y - hit.y) - CHAR_R);
     nearest = Math.min(nearest, d);
     if (d > radius) continue;
-    const shelter = cover(foe.castle.cells[hero.cell]);
+    // A ghost gets inside, where the walls are no help to anyone.
+    const shelter = spec.kind === 'phantom' && hit.type === 'hero' ? 0 : cover(foe.castle.cells[hero.cell]);
     const dmg = spec.charDmg * (1 - 0.6 * (d / radius)) * (1 - 0.78 * shelter);
     const k = knowledge(state, enemy, hero, skill);
     score += 2 * Math.min(hero.hp, dmg) * k + (dmg >= hero.hp ? 70 * k : 0);
   }
-  score *= spec.count || 1;
+  return { score: score * (spec.count || 1), nearest };
+}
+
+/** What a shot that ends here is likely to be worth, follow-ups included. */
+function estimate(state, side, spec, hit, skill) {
+  const me = state.sides[side].castle;
+  const foe = state.sides[1 - side];
+  const worth = blastWorth(state, side, spec, hit, skill);
+  let { score } = worth;
+  for (const hop of hit.hops || []) score += Math.max(0, blastWorth(state, side, spec, hop, skill).score);
+  const span = castleWidth(foe.castle) / 2;
+  const off = Math.abs(hit.x - foe.castle.x);
 
   const nearOwn = Math.abs(hit.x - me.x) < castleWidth(me) / 2 + 80 && hit.y > me.y - castleHeight(me) - 80;
-  if (spec.kind === 'mortar' || spec.kind === 'bloom') {
+  if (spec.kind === 'bubble') {
+    if (nearOwn) {
+      const bare = me.cells.filter((c) => c.hp > 0 && !(c.shield > 0) && distanceToCell(me, c, hit.x, hit.y) < 115).length;
+      score = bare * spec.shield * 0.28 - 8;
+    }
+  } else if (spec.kind === 'mortar' || spec.kind === 'bloom') {
     if (nearOwn) {
       let need = 0;
       for (const c of me.cells) need += Math.min(c.max - c.hp, spec.repair || spec.heal * 0.6);
@@ -148,26 +190,28 @@ function estimate(state, side, spec, hit, skill) {
   } else if (nearOwn) {
     score -= 140;
   }
-  if (spec.kind === 'drill' && hit.type === 'terrain' && Math.abs(hit.x - foe.castle.x) < castleWidth(foe.castle) / 2 + 30) {
-    score += 90;
-  }
-  if (spec.kind === 'storm' && Math.abs(hit.x - foe.castle.x) < castleWidth(foe.castle) / 2) {
-    score += spec.dmg * 1.6;
-  }
-  // What follows the first strike: stars from above, or bees hunting from nearby.
-  if (spec.kind === 'starfall' && Math.abs(hit.x - foe.castle.x) < castleWidth(foe.castle) / 2 + 20) {
-    score += spec.dmg * spec.bursts * 0.8;
-  }
-  if (spec.kind === 'hive' && Math.abs(hit.x - foe.castle.x) < castleWidth(foe.castle) / 2 + 90) {
-    score += spec.charDmg * spec.bursts * 0.6;
-  }
-  if (score <= 0 && nearest !== Infinity) score = -nearest * 0.05 - 1;
+  // What follows the first strike.
+  const follow = {
+    drill: hit.type === 'terrain' && off < span + 30 ? 90 : 0,
+    storm: off < span ? spec.dmg * 1.6 : 0,
+    starfall: off < span + 20 ? spec.dmg * spec.bursts * 0.8 : 0,
+    hive: off < span + 90 ? spec.charDmg * spec.bursts * 0.6 : 0,
+    comet: off < span + 160 ? spec.dmg * spec.bursts * 0.4 : 0,
+    vortex: off < span + 60 ? spec.dmg * spec.bursts * 1.6 : 0,
+    chain: off < span + 60 ? spec.dmg * spec.bursts * 0.6 : 0,
+    puffer: off < span + 40 ? spec.dmg * 0.8 : 0,
+    spore: off < span + 50 ? spec.charDmg * spec.linger * 0.8 : 0,
+    anchor: off < span + 50 ? 30 : 0,
+    saw: hit.type === 'room' && off < span + 40 ? spec.dmg * Math.min(2, hit.rows - 1 - hit.row) * 0.8 : 0,
+  };
+  score += follow[spec.kind] || 0;
+  if (score <= 0 && worth.nearest !== Infinity) score = -worth.nearest * 0.05 - 1;
   return score;
 }
 
 function snapshot(state) {
   return state.sides.map((s) => ({
-    cells: s.castle.cells.map((c) => ({ hp: c.hp, burn: c.burn, acid: c.acid })),
+    cells: s.castle.cells.map((c) => ({ hp: c.hp, burn: c.burn, acid: c.acid, shield: c.shield || 0 })),
     heroes: s.crew.map((h) => ({ hp: h.hp, alive: h.alive, stun: h.stun })),
     x: s.castle.x,
     frozen: s.castle.frozen,
@@ -187,6 +231,7 @@ function evaluate(before, after, side, state, skill) {
       if (cell.hp > 0 && b.castle.cells[i].hp <= 0) score += sign * 35;
       if (b.castle.cells[i].burn > cell.burn) score += sign * 7;
       if (b.castle.cells[i].acid > cell.acid) score += sign * 6;
+      if (s === side) score += Math.max(0, (b.castle.cells[i].shield || 0) - cell.shield) * 0.3;
     });
     a.heroes.forEach((hero, i) => {
       if (!hero.alive) return;
@@ -230,7 +275,7 @@ export function* planShot(state, { skill, rng, t = state.ringT }) {
   for (const index of usable) {
     const member = me.crew[index];
     const spec = shotSpec(state, side, member, useFury);
-    const support = spec.kind === 'mortar' || spec.kind === 'bloom';
+    const support = spec.kind === 'mortar' || spec.kind === 'bloom' || spec.kind === 'bubble';
     const found = [];
     const tryAim = (elevation, power, facing) => {
       const angle = elevationToAngle(facing, elevation);
@@ -248,7 +293,7 @@ export function* planShot(state, { skill, rng, t = state.ringT }) {
         for (let p = 0.42; p <= 1.001; p += 0.045) tryAim(e * deg, Math.min(1, p), me.castle.facing);
       }
     }
-    if (support && damaged) {
+    if (support && (damaged || spec.kind === 'bubble')) {
       for (let e = 80; e <= 89; e += 1.5) {
         for (let p = 0.2; p <= 0.55; p += 0.07) {
           tryAim(e * deg, p, me.castle.facing);
@@ -279,7 +324,9 @@ export function* planShot(state, { skill, rng, t = state.ringT }) {
     sim.rng = makeRng(int(rng, 1, 1e9)); // the AI may not peek at the real dice
     fire(sim, { crew: c.crew, angle: c.angle, power: c.power, fury: useFury, t });
     resolveAll(sim);
-    c.score = evaluate(before, sim, side, state, skill) + c.rough * 0.04;
+    // Acorns and spores act later, so the replay alone cannot see what they are worth.
+    const later = sim.hazards.length > state.hazards.length;
+    c.score = evaluate(before, sim, side, state, skill) + c.rough * (later ? 0.75 : 0.04);
     if (++done % 4 === 0) yield;
   }
   candidates.sort((a, b) => b.score - a.score);
@@ -331,10 +378,13 @@ export function planDrive(state, { skill, rng }) {
   const right = heightAt(state.h, castle.x + 150);
   const inHole = here - Math.min(left, right) > 45;
   const hurt = castle.cells.some((c) => c.hp < c.max);
-  if (!inHole && !(hurt && chance(rng, 0.2 + 0.4 * skill))) return 0;
+  // A spore cloud over the keep is worth driving out of.
+  const cloud = state.hazards.find((z) => z.type === 'spore' && Math.abs(z.x - castle.x) < z.radius + castleWidth(castle) / 2);
+  if (!inHole && !cloud && !(hurt && chance(rng, 0.2 + 0.4 * skill))) return 0;
   let dir = chance(rng, 0.5) ? 1 : -1;
   if (inHole) dir = left < right ? -1 : 1;
-  return dir * range(rng, 40, castle.wheels.drive);
+  else if (cloud) dir = castle.x >= cloud.x ? 1 : -1;
+  return dir * (cloud ? castle.wheels.drive : range(rng, 40, castle.wheels.drive));
 }
 
 export function applyDrive(state, distance) {
@@ -348,47 +398,50 @@ const AI_NAMES = [
   'Marshal Quill', 'Old Lady Fennel', 'Captain Barnacle', 'Prince Wobbleton',
 ];
 
-const RARITY_LEVEL = { common: 1, rare: 3, epic: 7, legendary: 12 };
+const attacks = (hero) => hero.role === 'Siege' || hero.role === 'Marksman';
+
+/**
+ * A team to match yours: as many heroes, and for each of yours one just as rare, in the
+ * same line of work where there is one, and never better trained.
+ */
+function matchCrew(mates, skill, rng) {
+  const chosen = [];
+  return mates.map((mate) => {
+    const model = HERO_BY_ID[mate.type] || HEROES[0];
+    const peers = HEROES.filter((h) => h.rarity === model.rarity && !chosen.includes(h.id));
+    const alike = peers.filter((h) => attacks(h) === attacks(model));
+    const hero = pick(rng, alike.length ? alike : peers.length ? peers : [model]);
+    chosen.push(hero.id);
+    // A greener opponent's heroes may lag a level behind.
+    const lag = chance(rng, Math.max(0, 0.6 - skill)) ? 1 : 0;
+    return { type: hero.id, level: clamp(Math.round(mate.level || 1) - lag, 1, MAX_HERO_LEVEL) };
+  });
+}
+
+const STARTERS = ['cannoneer', 'bowyer', 'mason'].map((type) => ({ type, level: 1 }));
 
 /** Builds an opponent that keeps pace with the player. */
 export function aiLoadout(player, rng) {
   const level = player.level || 1;
   const skill = aiSkill(level, player.rankPoints);
-  let castleLevel = player.castleLevel || 1;
-  if (castleLevel > 1 && !chance(rng, 0.3 + skill * 0.6)) castleLevel--;
-  castleLevel = clamp(castleLevel, 1, MAX_CASTLE_LEVEL);
+  const mates = player.crew?.length ? player.crew : STARTERS;
+  let castleLevel = clamp(player.castleLevel || 1, 1, MAX_CASTLE_LEVEL);
+  // Sometimes a keep a size behind, but never one too small for a full team.
+  if (castleLevel > 1 && castleSize(castleLevel - 1).crew >= mates.length && !chance(rng, 0.3 + skill * 0.6)) castleLevel--;
   const size = castleSize(castleLevel);
   // Built from the same stock as the player's keep, a shade weaker here and there.
   const stock = player.walls?.length ? player.walls : [1];
   const walls = Array.from({ length: size.cols * size.rows }, () => clampWall(pick(rng, stock) - (chance(rng, 0.35) ? 1 : 0)));
 
-  const owned = new Set(player.owned || []);
-  const pool = HEROES.filter((h) => RARITY_LEVEL[h.rarity] <= level || owned.has(h.id));
-  const attackers = pool.filter((h) => h.role === 'Siege' || h.role === 'Marksman');
-  const chosen = [];
-  const take = (list) => {
-    const options = list.filter((h) => !chosen.includes(h));
-    if (options.length) chosen.push(pick(rng, options));
-  };
-  take(attackers);
-  take(attackers);
-  while (chosen.length < size.crew && chosen.length < pool.length) take(pool);
-
   const slots = [];
   for (let row = 0; row < size.rows; row++) {
     for (let col = 0; col < size.cols; col++) slots.push({ col, row });
   }
-  const crew = chosen.map((h) => {
-    const slot = slots.splice(int(rng, 0, slots.length - 1), 1)[0];
-    let lv = Math.round(player.heroLevel || 1);
-    if (chance(rng, 0.35)) lv--;
-    if (chance(rng, Math.max(0, skill - 0.55))) lv++;
-    return { type: h.id, level: clamp(lv, 1, 15), ...slot };
-  });
+  const crew = matchCrew(mates.slice(0, size.crew), skill, rng)
+    .map((member) => ({ ...member, ...slots.splice(int(rng, 0, slots.length - 1), 1)[0] }));
 
-  // Foundations keep pace with the player's, and a seasoned opponent may bring one anyway.
-  let laid = (player.foundations || 0) - (player.foundations && chance(rng, 0.25) ? 1 : 0);
-  if (!laid && level >= 9 && chance(rng, skill * 0.5)) laid = 1;
+  // Foundations keep pace with the player's, and are never more.
+  const laid = (player.foundations || 0) - (player.foundations && chance(rng, 0.25) ? 1 : 0);
   const spots = [];
   for (let row = 1; row < size.rows; row++) {
     for (let col = 0; col < size.cols; col++) spots.push({ col, row });
@@ -426,7 +479,7 @@ export function aiLoadout(player, rng) {
     castleLevel,
     walls,
     beams,
-    wheels: { id: pick(rng, wheels), level: clamp(1 + Math.floor((level - 1) / 4), 1, 10) },
+    wheels: { id: pick(rng, wheels), level: clamp(Math.min(player.wheelLevel || 1, 1 + Math.floor((level - 1) / 4)), 1, 10) },
     perks,
     crew,
     paint: pick(rng, ['classic', 'azure', 'emerald']),

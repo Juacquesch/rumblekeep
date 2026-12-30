@@ -54,6 +54,14 @@ export function damageCell(state, side, index, amount, source, events, at) {
   if (!cell || cell.hp <= 0 || !(amount > 0)) return 0;
   let total = amount;
   if (cell.acid > 0) total *= 1 + 0.6 * (1 - 0.18 * (castle.perks.buckets || 0));
+  // A bubble shield soaks up what it can first.
+  if (cell.shield > 0) {
+    const soaked = Math.min(cell.shield, Math.round(total));
+    cell.shield -= soaked;
+    total -= soaked;
+    events.push({ type: 'absorb', ...cellCentre(castle, index), side });
+    if (total < 1) return 0;
+  }
   const dealt = Math.min(cell.hp, Math.max(1, Math.round(total)));
   cell.hp -= dealt;
   reshape(cell, ...inRoom(castle, cell, at));
@@ -64,6 +72,7 @@ export function damageCell(state, side, index, amount, source, events, at) {
     cell.hp = 0;
     cell.burn = 0;
     cell.acid = 0;
+    cell.shield = 0;
     events.push({ type: 'breach', side, index, x: p.x, y: p.y, wall: cell.wall });
     if ((source === 0 || source === 1) && source !== side) state.sides[source].tally.roomsSmashed++;
     caveIn(state, side, source, events);
@@ -117,7 +126,8 @@ export function damageHero(state, side, index, amount, source, events) {
   const s = state.sides[side];
   const hero = s.crew[index];
   if (!hero || !hero.alive || !(amount > 0)) return 0;
-  const dealt = Math.min(hero.hp, Math.max(1, Math.round(amount)));
+  const sheltered = s.castle.cells[hero.cell]?.shield > 0;
+  const dealt = Math.min(hero.hp, Math.max(1, Math.round(sheltered ? amount / 2 : amount)));
   hero.hp -= dealt;
   const p = heroPos(s.castle, hero);
   events.push({ type: 'damage', x: p.x, y: p.y - 14, amount: dealt, side, target: 'hero', hero: hero.type });

@@ -12,6 +12,18 @@ import { speechBubble } from './life.js';
 import { quip } from './quips.js';
 
 const MAX_PARTICLES = 700;
+const PALETTES = {
+  puffer: ['#fff0b0', '#ffcc4d', '#bfe9ff'],
+  anchor: ['#dfe8f5', '#8fa6c8', '#ffffff'],
+  bats: ['#ff8aa8', '#8a5cc8', '#ffd0dc'],
+  phantom: ['#d8fff0', '#7fe8c0', '#ffffff'],
+  chain: ['#fff6a8', '#4fd0e8', '#ffffff'],
+  bubble: ['#d8f4ff', '#8fd0ff', '#ffc2e4'],
+  spore: ['#d2ff8a', '#a266d8', '#f0e0ff'],
+  vortex: ['#e0ccff', '#8a5cf0', '#3a2470'],
+  hopper: ['#ffd23f', '#ff9a2a', '#8fe07a'],
+  acorn: ['#ffe0a0', '#ff8a2a', '#9a5a2a'],
+};
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export function createEffects() {
@@ -71,7 +83,7 @@ function say(fx, hero, moment, x, y, chance) {
 }
 
 export function trail(fx, p) {
-  if (p.kind === 'beam' || p.kind === 'bee') return;
+  if (p.kind === 'beam' || p.kind === 'bee' || p.burrow || p.climb) return;
   add(fx, {
     type: 'puff', x: p.x, y: p.y, life: 0.42,
     size: (p.kind === 'pixie' ? 2.5 : 4.5) * p.size, color: TRAIL_COLORS[p.kind] || TRAIL_COLORS.ball,
@@ -115,7 +127,7 @@ export function handleEvent(fx, ev, state) {
               : ev.kind === 'hive' ? ['#ffd65a', '#f2a018', '#fff2b0']
               : ev.kind === 'starfall' || ev.kind === 'star' ? ['#fff2a8', '#c9a8ff', '#ffffff']
               : ev.kind === 'gust' ? ['#ffffff', '#d8efff', '#ffffff']
-                : ['#ffd23f', '#ff8a2a', '#ff4d2a'];
+                : PALETTES[ev.kind] || ['#ffd23f', '#ff8a2a', '#ff4d2a'];
       add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.26, size: r * 1.35, color: palette[0] });
       add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.34, size: r, color: palette[1] });
       if (r > 34) add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.52, size: r * 1.6, color: palette[2] });
@@ -166,6 +178,8 @@ export function handleEvent(fx, ev, state) {
       fx.shake = Math.max(fx.shake, 8);
       break;
     case 'damage':
+      // Scratches go unnumbered, so that a grinding vortex does not bury the keep in small print.
+      if (ev.target !== 'hero' && ev.amount < 8) break;
       floatText(fx, ev.x, ev.y, String(ev.amount), ev.target === 'hero' ? '#ff6a5a' : '#ffffff', ev.target === 'hero' ? 27 : 19);
       if (ev.target === 'hero') say(fx, ev.hero, 'hurt', ev.x, ev.y, 0.6);
       break;
@@ -284,6 +298,74 @@ export function handleEvent(fx, ev, state) {
     case 'root': {
       const c = state.sides[ev.side].castle;
       floatText(fx, c.x, c.y - 90, 'Snared!', '#8fe07a', 24);
+      break;
+    }
+    case 'absorb':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.3, size: 34, color: '#d8f4ff' });
+      break;
+    case 'shield':
+      for (const room of ev.rooms) add(fx, { type: 'ring', x: room.x, y: room.y, life: 0.55, size: 46, color: '#bfe8ff' });
+      floatText(fx, ev.x, ev.y - 40, ev.rooms.length ? 'SHIELDED!' : 'Pop!', '#bfe8ff', 28);
+      break;
+    case 'flare':
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.5, size: 90, color: '#ffe9a8' });
+      floatText(fx, ev.x, ev.y - 60, 'METEOR SHOWER!', '#ffcf5a', 30);
+      break;
+    case 'vortex':
+      add(fx, { type: 'vortex', x: ev.x, y: ev.y, life: ev.life, size: ev.radius });
+      break;
+    case 'boo':
+      floatText(fx, ev.x, ev.y - 30, 'Boo!', '#d8fff0', 26);
+      burst(fx, 10, ev.x, ev.y, (a) => ({ type: 'smoke', vx: Math.cos(a) * 60, vy: Math.sin(a) * 60, life: rand(0.4, 0.8), size: rand(7, 13), color: 'rgba(200,255,235,0.5)' }));
+      break;
+    case 'spikes':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.3, size: 66, color: '#fff0b0' });
+      floatText(fx, ev.x, ev.y - 34, 'POP!', '#ffd65a', 28);
+      break;
+    case 'poke':
+      burst(fx, 4, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(30, 100), vy: Math.sin(a) * rand(30, 100), g: 300, life: rand(0.18, 0.35), color: '#fff0b0', size: rand(1.8, 3) }));
+      break;
+    case 'stuck':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.4, size: 40, color: '#ff8a5a' });
+      floatText(fx, ev.x, ev.y - 30, 'Tick… tick…', '#ffd0a8', 22);
+      break;
+    case 'spore':
+      burst(fx, 14, ev.x, ev.y, (a) => ({
+        type: 'smoke', x: ev.x + Math.cos(a) * rand(0, ev.radius * 0.7), y: ev.y + Math.sin(a) * rand(0, ev.radius * 0.5),
+        vx: Math.cos(a) * 30, vy: rand(-30, 6), life: rand(0.7, 1.4), size: rand(10, 20), color: Math.random() < 0.5 ? 'rgba(170,110,215,0.4)' : 'rgba(170,235,100,0.4)',
+      }));
+      break;
+    case 'yank':
+      add(fx, { type: 'tether', x: 0, y: 0, from: ev.from, to: ev.to, life: 0.55 });
+      floatText(fx, ev.to.x, ev.to.y - 44, 'HEAVE!', '#dfe8f5', 30);
+      fx.shake = Math.max(fx.shake, 14);
+      break;
+    case 'drain':
+      for (let i = 0; i < 8; i++) {
+        add(fx, { type: 'mote', x: ev.from.x, y: ev.from.y, from: ev.from, to: ev.to, life: 0.55 + i * 0.05, lift: rand(-90, 90), size: rand(3, 5), color: i % 2 ? '#ff6a8a' : '#c96ae0' });
+      }
+      floatText(fx, ev.to.x, ev.to.y - 30, `+${ev.amount}`, '#ff9ab8', 22);
+      break;
+    case 'dig':
+      add(fx, { type: 'debris', x: ev.x + rand(-6, 6), y: ev.y, vx: rand(-60, 60), vy: rand(-200, -70), g: 800, life: rand(0.35, 0.7), color: biome.ground.soil, size: rand(3, 7) });
+      break;
+    case 'erupt':
+      burst(fx, 16, ev.x, ev.y, () => ({ type: 'debris', vx: rand(-150, 150), vy: rand(-420, -90), g: 850, life: rand(0.5, 1.1), color: Math.random() < 0.5 ? biome.ground.soil : biome.ground.deep, size: rand(4, 10) }));
+      fx.shake = Math.max(fx.shake, 9);
+      break;
+    case 'sawcut':
+      burst(fx, 12, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(60, 260), vy: Math.sin(a) * rand(60, 260) - 60, g: 600, life: rand(0.2, 0.5), color: ['#fff3c0', '#ffc23f', '#d9a066'][Math.floor(rand(0, 3))], size: rand(2, 4.4) }));
+      fx.shake = Math.max(fx.shake, 7);
+      break;
+    case 'arc': {
+      const points = [[ev.from.x, ev.from.y]];
+      for (let i = 1; i < 5; i++) {
+        const k = i / 5;
+        points.push([ev.from.x + (ev.to.x - ev.from.x) * k + rand(-16, 16), ev.from.y + (ev.to.y - ev.from.y) * k + rand(-16, 16)]);
+      }
+      points.push([ev.to.x, ev.to.y]);
+      add(fx, { type: 'bolt', x: 0, y: 0, points, life: 0.3, color: '#fff6a8' });
+      add(fx, { type: 'flash', x: ev.to.x, y: ev.to.y, life: 0.22, size: 30, color: '#fff6a8' });
       break;
     }
     case 'obstacleBreak':
@@ -412,6 +494,52 @@ export function drawEffects(ctx, fx, t) {
           ctx.fill();
         }
         break;
+      case 'vortex': {
+        // Opens, turns, and shuts.
+        const open = Math.min(1, p.t / 0.18, (p.life - p.t) / 0.14);
+        if (open <= 0) break;
+        ctx.translate(p.x, p.y);
+        const g = ctx.createRadialGradient(0, 0, 4, 0, 0, p.size * open);
+        g.addColorStop(0, 'rgba(15,4,35,0.96)');
+        g.addColorStop(0.4, 'rgba(90,45,170,0.7)');
+        g.addColorStop(1, 'rgba(150,100,255,0)');
+        ctx.fillStyle = g;
+        circle(ctx, 0, 0, p.size * open);
+        ctx.fill();
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 7; i++) {
+          const at = p.t * (5 + (i % 3)) + i * 0.9;
+          ctx.strokeStyle = i % 2 ? 'rgba(225,205,255,0.85)' : 'rgba(150,110,255,0.8)';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size * open * (0.28 + (i % 4) * 0.19), at, at + 1.5);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'tether': {
+        ctx.globalAlpha = Math.min(1, k * 2);
+        const links = 16;
+        for (let i = 0; i <= links; i++) {
+          const q = i / links;
+          circle(ctx, p.from.x + (p.to.x - p.from.x) * q, p.from.y + (p.to.y - p.from.y) * q + Math.sin(q * Math.PI) * 40 * k, 5);
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          ctx.strokeStyle = '#c3ccd8';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'mote': {
+        const q = Math.min(1, p.t / p.life);
+        ctx.globalAlpha = Math.min(1, k * 3);
+        ctx.fillStyle = p.color;
+        circle(ctx, p.from.x + (p.to.x - p.from.x) * q, p.from.y + (p.to.y - p.from.y) * q + Math.sin(q * Math.PI) * p.lift, p.size);
+        ctx.fill();
+        break;
+      }
       case 'say':
         speechBubble(ctx, p.x, p.y, p.text, Math.min(1, k * 4));
         break;

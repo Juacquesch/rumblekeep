@@ -34,6 +34,9 @@ export function validState(s) {
         && side.crew.every((h) => !!HERO_BY_ID[h.type] && h.cell >= 0 && h.cell < side.castle.cells.length))
       && s.fields.every((f) => !!FIELDS[f.type] && f.beat > 0 && (f.side === undefined || f.side === 0 || f.side === 1))
       && s.pickups.length <= 8 && s.pickups.every((p) => !!FIELDS[p.type])
+      && s.hazards.length <= 8 && s.hazards.every((z) => (z.type === 'acorn' || z.type === 'spore')
+        && (z.side === 0 || z.side === 1) && (z.host === undefined || z.host === 0 || z.host === 1)
+        && z.ticks > 0 && z.ticks <= 8 && z.radius > 0 && z.radius <= 300)
       && typeof s.ringT === 'number'
       && s.projectiles.length <= 40
       && (s.phase === 'aim' || s.phase === 'resolve' || s.phase === 'over');

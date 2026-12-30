@@ -1,7 +1,7 @@
 // The turn-based match. All state is plain data so it can be cloned, saved and sent
 // to a friend. Screens call drive(), fire(), skip() and step(), and react to events.
 import {
-  DT, MAX_ROUNDS, SUDDEN_DEATH_ROUND, OMEN_ROUNDS, FURY_MAX, GRAVITY, WORLD_W, clamp,
+  DT, MAX_ROUNDS, SUDDEN_DEATH_ROUND, OMEN_ROUNDS, FURY_MAX, WORLD_W, clamp,
 } from './config.js';
 import { makeRng, next, range, int, chance, pick, weighted } from './rng.js';
 import { generateMap } from './mapgen.js';
@@ -14,7 +14,8 @@ import {
   castleHealth, inLiquid,
 } from './castle.js';
 import { newTally, damageCell, damageHero, settleCastle, mendCell } from './damage.js';
-import { makeProjectile, stepProjectile, lightningStrike, dropStar } from './projectiles.js';
+import { makeProjectile, stepProjectile, stepDelayed, tickHazards } from './projectiles.js';
+import { flightOf, fly } from './flight.js';
 import { refreshRings, offerSigils, syncSigils, clearSpent } from './rings.js';
 
 export const OMENS = {
@@ -86,6 +87,7 @@ export function createBattle({ seed, biomeId, sides, first }) {
     result: null,
     projectiles: [],
     delayed: [],
+    hazards: [], // ticking acorns and spore clouds left on the field
     nextId: 1,
     omen: null,
     shot: null,
@@ -133,7 +135,10 @@ function burnAndRecover(state, side, events) {
       damageHero(state, side, i, 9 * soften, 1 - side, events);
     }
   });
-  for (const cell of castle.cells) if (cell.acid > 0) cell.acid--;
+  for (const cell of castle.cells) {
+    if (cell.acid > 0) cell.acid--;
+    if (cell.shieldFor > 0 && --cell.shieldFor === 0) cell.shield = 0;
+  }
 
   const repair = castle.perks.crew || 0;
   if (repair) {
@@ -246,6 +251,10 @@ function startTurn(state, events) {
   me.castle.driveLeft = me.castle.wheels.drive;
   events.push({ type: 'turn', side, round: state.round });
   burnAndRecover(state, side, events);
+  if (tickHazards(state, side, events)) {
+    settleCastle(state, 0, side, events);
+    settleCastle(state, 1, side, events);
+  }
   fireBallista(state, side, events);
   if (state.round === SUDDEN_DEATH_ROUND) events.push({ type: 'sudden' });
   if (checkOver(state, events)) return;
@@ -268,6 +277,7 @@ function end(state, winner, reason, events) {
   state.result = { winner, reason, rounds: state.round };
   state.projectiles = [];
   state.delayed = [];
+  state.hazards = [];
   events.push({ type: 'over', winner, reason });
 }
 
@@ -304,6 +314,7 @@ export function shotSpec(state, side, member, fury) {
   spec.charDmg *= boost;
   if (spec.repair) spec.repair *= power;
   if (spec.heal) spec.heal *= power;
+  if (spec.shield) spec.shield *= power;
   if (fury) {
     spec.fury = true;
     spec.dmg *= 1.5;
@@ -321,6 +332,12 @@ export function shotSpec(state, side, member, fury) {
     if (spec.bounces) spec.bounces += 1;
     if (spec.pierce) spec.pierce += 1;
     if (spec.bursts) spec.bursts += 2;
+    if (spec.hops) spec.hops += 1;
+    if (spec.shield) spec.shield *= 1.6;
+    if (spec.haul) spec.haul *= 1.5;
+    if (spec.linger) spec.linger += 1;
+    if (spec.drain) spec.drain += 0.2;
+    if (spec.tunnel) spec.tunnel *= 1.3;
   }
   return spec;
 }
@@ -343,18 +360,14 @@ export function previewPath(state, crewIndex, angle, power, side = state.active)
   if (omenActive(state, 'fog')) seconds *= 0.45;
   // A beam reaches as far however hard it is drawn: the draw only holds it longer.
   const speed = spec.speed * (spec.kind === 'beam' ? 1 : clamp(power, 0.15, 1));
-  let { x, y } = muzzle(state, side, member, angle);
-  let vx = Math.cos(angle) * speed;
-  let vy = Math.sin(angle) * speed;
-  const points = [{ x, y }];
+  const origin = muzzle(state, side, member, angle);
+  const p = flightOf(spec, origin.x, origin.y, angle, speed);
+  const points = [{ x: p.x, y: p.y }];
   const steps = Math.round(seconds / DT);
   for (let i = 1; i <= steps; i++) {
-    vy += GRAVITY * state.gravityMult * spec.gravity * DT;
-    vx += state.wind * spec.wind * DT;
-    x += vx * DT;
-    y += vy * DT;
-    if (y >= heightAt(state.h, x)) break;
-    if (i % 4 === 0) points.push({ x, y });
+    fly(state, p);
+    if (p.y >= heightAt(state.h, p.x)) break;
+    if (i % 4 === 0) points.push({ x: p.x, y: p.y });
   }
   return points;
 }
@@ -459,8 +472,7 @@ export function step(state, events) {
   state.resolveTime += DT;
   for (const d of state.delayed) {
     d.t -= DT;
-    if (d.t <= 0 && d.type === 'lightning') lightningStrike(state, d, events);
-    if (d.t <= 0 && d.type === 'wish') dropStar(state, d);
+    if (d.t <= 0) stepDelayed(state, d, events);
   }
   state.delayed = state.delayed.filter((d) => d.t > 0);
   // Children appended during the loop are stepped in the same pass.
@@ -487,6 +499,7 @@ export function practiceAgain(state, events = []) {
   state.resolveTime = 0;
   for (const ring of state.fields) ring.spent = false;
   burnAndRecover(state, 1, events);
+  tickHazards(state, 0, events); // acorns go off and spores bite, as they would next turn
   for (const hero of state.sides[1].crew) hero.stun = 0;
   state.active = 0;
   state.phase = 'aim';

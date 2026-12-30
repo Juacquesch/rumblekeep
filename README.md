@@ -32,26 +32,43 @@ You win by knocking out every enemy hero or bringing their castle to 0%. After 2
 | Brom | Ogre Cannoneer | common | One heavy iron ball on a high arc. |
 | Wren | Pixie | common | Five motes of pixie dust that drift on the wind and slip through gaps. |
 | Mortimer | Gnome Mason | common | Mortar that repairs your keep, or raises a rampart just ahead of it. |
-| Sela | Caped Marksman | rare | A laser from the eyes that burns into walls until a hero stops it. |
+| Joss | Boomerang Joey | common | A boomerang that swings back, so it can hit the back of a keep. |
+| Clover | Bomb Bunny | common | A carrot bomb that goes off, hops on and goes off again. |
+| Bandit | Firework Raccoon | common | A firework that flies dead straight, then drops hard. |
+| Sela | Caped Marksman | rare | A laser from the eyes that bores into a room and scorches its neighbours above and below. |
 | Pippa | Goblin Bombardier | rare | Bouncing keg with a huge blast. |
 | Tock | Mole Tinker | rare | Drilling charge for the ground under their wheels. |
 | Hemlock | Toad Alchemist | rare | Two flasks of acid that make rooms take more damage. |
 | Ivy | Sapling Druid | rare | Seed that heals your heroes or snares their wheels. |
 | Pim | Snowball Penguin | rare | A snowball that rolls along the ground into the foot of the keep. |
 | Bodil | Bear Beekeeper | rare | A hive that bursts into six bees, which go looking for heroes. |
+| Bloop | Pufferfish | rare | Floats over and bursts, flinging spikes all round. |
+| Nutmeg | Acorn Squirrel | rare | A ticking acorn that sticks, and goes off when your next turn begins. |
+| Pinch | Anchor Crab | rare | An anchor that hauls their keep towards you. |
+| Vesper | Vampire Bat | rare | Three bats that swerve at heroes and heal yours with the harm they do. |
+| Dusty | Sandworm | rare | Burrows on after landing and comes up under the keep. |
 | Ignatius | Imp Pyromancer | epic | Three fireballs that keep burning. |
 | Yrsa | Yeti Frostweaver | epic | Three icicles that freeze wheels and stun. |
 | Zephyr | Gale Djinn | epic | Gust that shoves a whole keep. |
 | Mirela | Star Cat | epic | A wishing star, then four more raining on the same spot. |
+| Wisp | Little Ghost | epic | Passes through walls and finds whoever is hiding. |
+| Zizi | Spark Eel | epic | A spark that arcs on to three more targets. |
+| Shelby | Shield Turtle | epic | A bubble that shields your own rooms for three turns. |
+| Timber | Buzzsaw Beaver | epic | A saw blade that rolls up and climbs the wall, cutting as it goes. |
+| Morel | Mushroom Witch | epic | A spore cloud that keeps gnawing for three turns. |
 | Kaz | Drake Whelp | legendary | Egg that splits into three hatchlings. |
 | Thora | Storm Unicorn | legendary | Lightning straight down through the floors. |
 | Ember | Little Phoenix | legendary | A firebird that flies through two rooms before bursting. |
+| Oona | Comet Owl | legendary | A small flare, then meteors all along either side of it. |
+| Nox | Void Jelly | legendary | A hole in the sky that grinds, then drags the keep in. |
 
 **Heroes > Test character** puts any of them on a practice range, against a copy of your own keep, even before you have recruited them.
 
+Heroes are balanced so that no rarity runs away with a match: rarer ones play differently and hit only a shade harder. Levels are what make a hero strong. The computer brings as many heroes as you do, each as rare as one of yours and never higher in level.
+
 ### The laser
 
-Sela's beam burns for under a second, longer the further you draw. A hero in its way stops it and is hurt, more so the higher Sela's level is above theirs. How deep it cuts depends on Sela's level against the wall's: evenly matched, it tears into one room; well above, two; far above (a veteran against timber), it goes clean through. Fortify your walls to keep up.
+Sela's beam burns for under a second, longer the further you draw. The rooms above and below the one it bores are scorched too, though never the ones along the row. A hero in its way stops it and is hurt, more so the higher Sela's level is above theirs. How deep it cuts depends on Sela's level against the wall's: evenly matched, it tears into one room; well above, two; far above (a veteran against timber), it goes clean through. Fortify your walls to keep up.
 
 ### The twists
 

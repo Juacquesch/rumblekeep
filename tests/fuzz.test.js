@@ -83,7 +83,7 @@ test('the computer opponent finishes battles at every skill level', () => {
   const rounds = [];
   for (let m = 0; m < 12; m++) {
     const level = 1 + m * 3;
-    const player = { level, castleLevel: Math.min(20, level), walls: [Math.min(11, 1 + Math.floor(level / 2))], heroLevel: 1 + level / 4, perkLevels: level };
+    const player = { level, castleLevel: Math.min(20, level), walls: [Math.min(11, 1 + Math.floor(level / 2))], crew: Array.from({ length: 6 }, (_, i) => ({ type: HEROES[(m * 6 + i) % HEROES.length].id, level: 1 + Math.floor(level / 4) })), perkLevels: level };
     const st = createBattle({ seed: 900 + m, sides: [{ loadout: aiLoadout(player, rng) }, { loadout: aiLoadout(player, rng) }] });
     resolveAll(st);
     let turns = 0;

@@ -4,7 +4,8 @@ import { app, register, header, rerender, buy } from '../app.js';
 import {
   HEROES, HERO_BY_ID, RARITIES, MAX_HERO_LEVEL, CARDS_PER_LEVEL, heroPower, heroToughness,
 } from '../../core/data/heroes.js';
-import { CHAR_HP, GRAVITY } from '../../core/config.js';
+import { CHAR_HP } from '../../core/config.js';
+import { flightOf, fly } from '../../core/flight.js';
 import { priceOf, trainHero } from '../../core/progression.js';
 import { play } from '../../audio/sound.js';
 import { openRange } from '../practice.js';
@@ -15,27 +16,33 @@ let chosen = 'cannoneer';
 function flight(shot) {
   const c = h('canvas', { width: 600, height: 184, class: 'arc-view', title: 'Flight path. The solid part is your aim line.' });
   const ctx = c.getContext('2d');
-  const speed = shot.speed * 0.75;
-  const angle = -Math.PI / 4;
-  const vx = Math.cos(angle) * speed;
-  const vy = Math.sin(angle) * speed;
-  const g = GRAVITY * shot.gravity;
-  const total = (-2 * vy) / g;
-  const scale = Math.min(540 / Math.max(1, vx * total), 140 / Math.max(1, (vy * vy) / (2 * g)));
-  const at = (t) => [30 + vx * t * scale, 164 + (vy * t + 0.5 * g * t * t) * scale];
+  // Flown by the same rules as in battle, so a boomerang comes back and a rocket runs dry.
+  const still = { gravityMult: 1, wind: 0 };
+  const p = flightOf(shot, 0, 0, -Math.PI / 4, shot.speed * 0.75);
+  const points = [];
+  while (p.age < (shot.gravity ? 4 : 0.5) && !(p.y > 0 && p.vy > 0)) {
+    fly(still, p);
+    points.push({ x: p.x, y: p.y, t: p.age });
+  }
+  const xs = points.map((q) => q.x);
+  const left = Math.min(0, ...xs);
+  const wide = Math.max(1, ...xs) - left;
+  const tall = Math.max(1, -Math.min(...points.map((q) => q.y)));
+  const scale = Math.min(540 / wide, 140 / tall);
+  const at = (q) => [30 + (q.x - left) * scale, 164 + q.y * scale];
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
   ctx.fillRect(14, 168, 572, 4);
   for (let i = 1; i <= 34; i++) {
-    const t = (total * i) / 34;
-    const [x, y] = at(t);
-    const seen = t <= shot.preview;
+    const q = points[Math.round((points.length - 1) * (i / 34))];
+    const [x, y] = at(q);
+    const seen = q.t <= shot.preview;
     ctx.beginPath();
     ctx.arc(x, y, seen ? 7 : 4, 0, Math.PI * 2);
     ctx.fillStyle = seen ? '#ffe063' : 'rgba(255,255,255,0.35)';
     ctx.fill();
   }
   ctx.beginPath();
-  ctx.arc(30, 164, 11, 0, Math.PI * 2);
+  ctx.arc(...at({ x: 0, y: 0 }), 11, 0, Math.PI * 2);
   ctx.fillStyle = '#4aa8ff';
   ctx.fill();
   return c;
@@ -59,10 +66,11 @@ function detail(p, id) {
   const level = hero.level;
   const s = def.shot;
   const more = level < MAX_HERO_LEVEL ? level + 1 : level;
-  const count = (s.count > 1 ? s.count : 1) * (s.bursts || 1);
+  // A good shot's worth of hits, for heroes whose one shot strikes more than once.
+  const count = s.lands || (s.count || 1) * (s.bursts || 1);
   const hp = (l) => Math.round(CHAR_HP * heroToughness(l));
-  const walls = (l) => Math.round(s.dmg * heroPower(l)) * count;
-  const hurt = (l) => Math.round(s.charDmg * heroPower(l)) * count;
+  const walls = (l) => Math.round(s.dmg * heroPower(l) * count);
+  const hurt = (l) => Math.round(s.charDmg * heroPower(l) * count);
   const price = hero.unlocked && level < MAX_HERO_LEVEL ? priceOf.hero(p, id) : null;
   const ready = price && cards >= price.cards && p.wallet.coins >= price.coins;
   return h('section', { class: 'panel detail scroll' },
@@ -79,6 +87,7 @@ function detail(p, id) {
     statline('Hero damage', hurt(level), hurt(more), 200),
     s.repair ? statline('Repair', Math.round(s.repair * heroPower(level)), Math.round(s.repair * heroPower(more)), 160) : null,
     s.heal ? statline('Healing', Math.round(s.heal * heroPower(level)), Math.round(s.heal * heroPower(more)), 160) : null,
+    s.shield ? statline('Shield', Math.round(s.shield * heroPower(level)), Math.round(s.shield * heroPower(more)), 160) : null,
     statline('Aim line', Math.round(s.preview * 100), undefined, 70, s.preview > 0.45 ? 'Long' : s.preview > 0.3 ? 'Medium' : 'Short'),
     flight(s),
     // Even a creature you have not recruited yet can be tried out first.
@@ -97,8 +106,9 @@ function detail(p, id) {
 
 register('barracks', (root) => {
   const p = app.profile;
+  const recruited = HEROES.filter((def) => p.heroes[def.id].unlocked).length;
   root.append(
-    header('Heroes'),
+    header(`Heroes ${recruited}/${HEROES.length}`),
     h('div', { class: 'columns' },
       h('div', { class: 'hero-grid scroll grow' }, HEROES.map((def) => {
         const hero = p.heroes[def.id];

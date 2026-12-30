@@ -275,6 +275,30 @@ const SOUNDS = {
 const LADDER = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 let rung = 0;
 let rungAt = 0;
+Object.assign(SOUNDS, {
+  whoosh: (g) => air(g, { len: 0.3, gain: 0.17, from: 420, to: 2100, type: 'bandpass', attack: 0.06 }),
+  rocket: (g) => {
+    air(g, { len: 0.6, gain: 0.16, from: 900, to: 3200, type: 'bandpass', attack: 0.05 });
+    tone(g, { freq: 420, to: 1150, type: 'triangle', len: 0.45, gain: 0.05, attack: 0.04 });
+  },
+  blub: (g) => [0, 0.08, 0.15].forEach((at, i) => tone(g, { at, freq: 220 + i * 60, to: 520 + i * 90, len: 0.1, gain: 0.11, attack: 0.008, wet: 0.3 })),
+  squeak: (g) => [0, 0.07, 0.13].forEach((at) => tone(g, { at, freq: 1250 + Math.random() * 300, to: 1800, len: 0.06, gain: 0.05, attack: 0.004 })),
+  spooky: (g) => [0, 3, 6].forEach((n, i) => tone(g, { at: i * 0.09, freq: step(n), to: step(n - 3), len: 0.55, gain: 0.07, attack: 0.09, wet: 0.6 })),
+  zap: (g) => {
+    tone(g, { freq: 1500, to: 180, type: 'sawtooth', len: 0.16, gain: 0.06, attack: 0.003 });
+    air(g, { len: 0.12, gain: 0.1, from: 5000, to: 1500, type: 'bandpass', attack: 0.003 });
+  },
+  clank: (g) => [0, 0.09].forEach((at, i) => [420, 1130].forEach((freq) => tone(g, { at, freq: freq - i * 60, len: 0.3, gain: 0.07, attack: 0.003, wet: 0.35 }))),
+  sawcut: (g) => {
+    tone(g, { freq: 640, to: 780, type: 'sawtooth', len: 0.14, gain: 0.035, attack: 0.01 });
+    air(g, { len: 0.14, gain: 0.11, from: 3400, to: 1700, type: 'bandpass', attack: 0.01 });
+  },
+  void: (g) => {
+    tone(g, { freq: 210, to: 46, type: 'sine', len: 1.1, gain: 0.28, attack: 0.14, wet: 0.4 });
+    air(g, { len: 1, gain: 0.09, from: 1600, to: 180, type: 'bandpass', attack: 0.2 });
+  },
+});
+
 SOUNDS.reveal = (g) => {
   const now = performance.now();
   rung = now - rungAt > 900 ? 0 : Math.min(LADDER.length - 1, rung + 1);
@@ -285,7 +309,7 @@ SOUNDS.reveal = (g) => {
 export const SOUND_NAMES = Object.keys(SOUNDS);
 
 // The least time, in milliseconds, between two of the same sound.
-const GAPS = { drive: 160, sizzle: 95, crumble: 130, collapse: 400, sting: 90 };
+const GAPS = { drive: 160, sizzle: 95, crumble: 130, collapse: 400, sting: 90, zap: 110, sawcut: 110, ward: 140, clank: 200 };
 
 export function play(name, amount) {
   if (!live || !SOUNDS[name] || volume.sfx <= 0) return;
@@ -302,7 +326,10 @@ export async function renderSound(name, seconds = 2.5, sampleRate = 44100) {
   return (await ac.startRendering()).getChannelData(0);
 }
 
-const FIRE_SOUNDS = { ball: 'cannon', bomb: 'cannon', mortar: 'cannon', pixie: 'pixie', beam: 'beam', drill: 'cannon', egg: 'cannon', roller: 'cannon', hive: 'buzz', phoenix: 'phoenix' };
+const FIRE_SOUNDS = { ball: 'cannon', bomb: 'cannon', mortar: 'cannon', pixie: 'pixie', beam: 'beam', drill: 'cannon', egg: 'cannon', roller: 'cannon', hive: 'buzz', phoenix: 'phoenix',
+  boomerang: 'whoosh', hopper: 'whoosh', rocket: 'rocket', puffer: 'blub', acorn: 'whoosh', anchor: 'clank', bats: 'squeak',
+  worm: 'cannon', phantom: 'spooky', chain: 'zap', bubble: 'blub', saw: 'sawcut', vortex: 'void',
+};
 
 export function playEvent(ev) {
   switch (ev.type) {
@@ -323,6 +350,18 @@ export function playEvent(ev) {
     case 'swarm': play('buzz'); break;
     case 'sting': play('sting'); break;
     case 'wish': play('ring'); break;
+    case 'flare': play('ring'); break;
+    case 'vortex': play('void'); break;
+    case 'boo': play('spooky'); break;
+    case 'spikes': play('crack'); break;
+    case 'poke': case 'dig': play('crumble'); break;
+    case 'stuck': play('tick'); break;
+    case 'spore': play('blub'); break;
+    case 'yank': play('clank'); break;
+    case 'shield': case 'absorb': play('ward'); break;
+    case 'drain': play('heal'); break;
+    case 'sawcut': play('sawcut'); break;
+    case 'arc': play('zap'); break;
     case 'claim': play('ring'); break;
     case 'omen': case 'sudden': play('omen'); break;
     case 'drill': case 'mound': play('crack'); break;

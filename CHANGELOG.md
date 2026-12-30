@@ -1,5 +1,27 @@
 # Release notes
 
+## 1.4.0
+
+Fifteen new heroes, 32 in all
+- Common, yours from the start: Joss (boomerang), Clover (hopping carrot bomb) and Bandit (firework).
+- Rare: Bloop (bursting pufferfish), Nutmeg (ticking acorn), Pinch (anchor that hauls their keep), Vesper (bats that heal your crew) and Dusty (worm that comes up from below).
+- Epic: Wisp (ghost that passes through walls), Zizi (chain spark), Shelby (bubble shields), Timber (wall-climbing saw) and Morel (lingering spores).
+- Legendary: Oona (a flare that calls down meteors all around it) and Nox (a black hole).
+- Recruit them with cards. Test character lets you try any of them straight away.
+
+Fairness
+- All heroes are rebalanced. Simulated over many battle positions, a turn with some old heroes was worth about four times a turn with others; now rarer heroes play differently and hit only a shade harder. Expect your old favourites to feel different.
+- The computer no longer fields heroes rarer than yours. It brings as many as you do, each as rare as one of yours and never higher in level, and never more foundations than you.
+- Sela's laser now also scorches the rooms above and below the one it bores.
+
+Power-ups
+- Nothing shows where a ring is heading any more.
+
+Also
+- The hero lists are two columns wide, and the Heroes screen shows how many you have recruited.
+- Cards favour the heroes you use a little more, to make up for there being more to draw from.
+- Online play needs this version on both Macs.
+
 ## 1.3.0
 
 Castles

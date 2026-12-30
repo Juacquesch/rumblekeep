@@ -36,7 +36,7 @@ export function rollCards(rng, count, rarityWeights, usage = {}) {
       const base = rarityWeights
         ? (rarityWeights[h.rarity] || 0) / HEROES.filter((o) => o.rarity === h.rarity).length
         : RARITIES[h.rarity].dropWeight;
-      return base * (1 + 1.5 * Math.min(8, usage[h.id] || 0));
+      return base * (1 + 2.5 * Math.min(8, usage[h.id] || 0));
     });
     cards[hero.id] = (cards[hero.id] || 0) + 1;
   }

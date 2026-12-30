@@ -31,16 +31,15 @@ const CLOCK_RING = 2 * Math.PI * 23;
 
 /** A summary of the player, used to size the computer opponent. */
 export function playerSummary(p) {
-  const crew = p.castle.crew.map((m) => p.heroes[m.type].level);
   return {
     level: p.level,
     rankPoints: p.rankPoints,
     castleLevel: p.castle.level,
     walls: loadoutOf(p).walls,
     foundations: p.castle.beams.length,
-    heroLevel: crew.reduce((a, b) => a + b, 0) / Math.max(1, crew.length),
+    crew: p.castle.crew.map((m) => ({ type: m.type, level: p.heroes[m.type].level })),
+    wheelLevel: p.wheels.owned[p.wheels.equipped],
     perkLevels: p.equipped.reduce((a, id) => a + p.perks[id], 0),
-    owned: Object.keys(p.heroes).filter((id) => p.heroes[id].unlocked),
   };
 }
 

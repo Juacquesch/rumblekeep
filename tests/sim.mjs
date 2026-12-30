@@ -2,13 +2,14 @@
 import { createBattle, resolveAll, fire, skip } from '../web/js/core/battle.js';
 import { planShotNow, planDrive, applyDrive, aiLoadout } from '../web/js/core/ai.js';
 import { makeRng } from '../web/js/core/rng.js';
+import { HEROES } from '../web/js/core/data/heroes.js';
 import { castleHealth } from '../web/js/core/castle.js';
 
 const count = +process.argv[2] || 3;
 for (let m = 0; m < count; m++) {
   const rng = makeRng(1000 + m);
   const level = 1 + m * 5;
-  const me = { level, castleLevel: Math.min(20, level), walls: Array(16).fill(Math.min(11, 1 + Math.floor(level / 2))), heroLevel: 1 + level / 3, perkLevels: level };
+  const me = { level, castleLevel: Math.min(20, level), walls: Array(16).fill(Math.min(11, 1 + Math.floor(level / 2))), crew: HEROES.slice(m * 6, m * 6 + 6).map((h) => ({ type: h.id, level: Math.min(15, 1 + Math.floor(level / 3)) })), perkLevels: level };
   const st = createBattle({ seed: 77 + m, sides: [{ loadout: aiLoadout(me, rng) }, { loadout: aiLoadout(me, rng) }] });
   resolveAll(st);
   const t0 = Date.now();

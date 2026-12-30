@@ -807,6 +807,23 @@ export function drawCastle(ctx, side, opts = {}) {
 
   roofworks(ctx, castle, half, top, paint, t);
 
+  // Bubble shields sit over their rooms, thinning as they soak up harm.
+  castle.cells.forEach((cell) => {
+    if (!(cell.shield > 0)) return;
+    const x = -half + cell.c * CELL_W;
+    const y = -(BASE_H + (cell.r + 1) * CELL_H);
+    const swell = 1.5 * Math.sin(t * 3 + cell.c * 1.7 + cell.r);
+    rr(ctx, x - 2 - swell, y - 2 + swell, CELL_W + 4 + swell * 2, CELL_H + 4 - swell * 2, 18);
+    ctx.fillStyle = `rgba(150,215,255,${0.22 + Math.min(0.2, cell.shield / 500)})`;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(225,246,255,0.85)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    circle(ctx, x + 11, y + 10, 3);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fill();
+  });
+
   // Whoever is firing leans out of the wall to do it, for all to see.
   const shooter = firing && crew[firing.index];
   if (shooter?.alive) {

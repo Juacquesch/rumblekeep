@@ -61,6 +61,8 @@ export function openRange(type) {
   let ghost = null;
   let fury = false;
   let rebuildIn = 0;
+  let fuse = 0; // lets a stuck acorn be seen ticking before it goes off
+  let before = null; // the tally as the shot left
 
   const reset = () => {
     state = rangeBattle(app.profile, type);
@@ -69,6 +71,7 @@ export function openRange(type) {
     Object.assign(scene.camera, { x: scene.camera.tx, y: scene.camera.ty, zoom: scene.camera.tz });
     aim = press = null;
     rebuildIn = 0;
+    fuse = 0;
   };
   reset();
 
@@ -97,6 +100,7 @@ export function openRange(type) {
     }
     if (fury) state.sides[0].fury = FURY_MAX;
     const events = [];
+    before = { ...state.sides[0].tally };
     if (fire(state, { crew: 0, ...aim, fury, t: state.ringT }, events).ok) {
       ghost = aim;
       for (const ev of events) {
@@ -127,12 +131,22 @@ export function openRange(type) {
       acc = 0;
       state.ringT += dt;
     }
-    if (state.phase === 'done') {
-      const { damage, kills } = state.shot;
+    if (state.phase === 'done' && !fuse && state.hazards.some((z) => z.type === 'acorn')) {
+      fuse = 1.3;
+      report.textContent = 'Tick… tick… it goes off when your next turn begins.';
+    }
+    if (fuse > dt) fuse -= dt;
+    else if (state.phase === 'done') {
+      fuse = 0;
+      // Acorns, spores and fires take their toll first, so that they are counted too.
+      practiceAgain(state, events);
+      const { tally } = state.sides[0];
+      const damage = tally.dmgDealt - before.dmgDealt;
+      const kills = tally.heroesDefeated - before.heroesDefeated;
+      before = { ...tally };
       report.textContent = damage > 0
         ? `That shot did ${Math.round(damage)} damage${kills ? ` and knocked out ${kills}` : ''}. Target keep: ${Math.ceil(castleHealth(state.sides[1].castle) * 100)}%.`
         : 'A miss. The dotted line only shows the first part of the flight.';
-      practiceAgain(state, events);
       const target = state.sides[1];
       if (castleHealth(target.castle) <= 0 || target.crew.every((m) => !m.alive)) rebuildIn = 1.8;
     }

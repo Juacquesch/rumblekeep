@@ -2,7 +2,7 @@
 import { WORLD_W, BASE_H, CELL_H, clamp, lerp } from '../core/config.js';
 import { castleHealth } from '../core/castle.js';
 import { createBackground, drawBackground, drawAmbient } from './background.js';
-import { drawTerrain, drawLiquid, drawObstacles, drawSigils, drawFields, drawBalloons, drawProjectile } from './worldart.js';
+import { drawTerrain, drawLiquid, drawObstacles, drawSigils, drawFields, drawBalloons, drawHazards, drawProjectile } from './worldart.js';
 import { drawCastle, drawHeroBars } from './castleart.js';
 import { createEffects, updateEffects, drawEffects, shed } from './effects.js';
 import { INK, trailing } from './draw.js';
@@ -313,6 +313,7 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
   drawLiquid(ctx, state, bounds);
   drawFields(ctx, state, bounds);
   drawBalloons(ctx, state, bounds);
+  drawHazards(ctx, state, t);
   if (view.bars !== false) state.sides.forEach((side, i) => {
     drawHeroBars(ctx, side, {
       cutaway: view.cutaway === i,
