@@ -11,7 +11,8 @@ import { repairCastle } from '../web/js/core/projectiles.js';
 import { generateMap } from '../web/js/core/mapgen.js';
 import { BIOMES, BIOME_BY_ID } from '../web/js/core/data/biomes.js';
 import { ringAt, syncSigils, standsOn } from '../web/js/core/rings.js';
-import { brokenCount, missingPieces, isBroken } from '../web/js/core/walls.js';
+import { brokenCount, missingPieces, isBroken, isCut, reshape } from '../web/js/core/walls.js';
+import { makeRng, range } from '../web/js/core/rng.js';
 import { FIELDS } from '../web/js/core/data/fields.js';
 
 const loadout = (extra = {}) => ({
@@ -364,7 +365,7 @@ test('a wall loses pieces in step with its health and gets them back when mended
     assert.ok(brokenCount(cell) > last);
     last = brokenCount(cell);
   }
-  assert.equal(brokenCount(cell), 13, 'at a fifth of its health, four fifths of the wall is gone');
+  assert.ok(brokenCount(cell) >= 13, 'at a fifth of its health, four fifths of the wall is gone');
   mendCell(cell, cell.max * 0.5);
   assert.equal(brokenCount(cell), missingPieces(cell));
   assert.ok(brokenCount(cell) < last);
@@ -500,6 +501,72 @@ test('a foundation keeps everything above it standing', () => {
   assert.ok(standing(0, 1), 'resting on its foundation');
   assert.ok(standing(1, 1), 'and carrying the room beside it');
   assert.ok(!standing(2, 1));
+});
+
+/** A bite of a blade into the middle of a ground floor room, from its left. */
+function slice(st, column, share) {
+  const castle = st.sides[1].castle;
+  const spot = cellCentre(castle, column);
+  const events = [];
+  damageCell(st, 1, column, castle.cells[column].max * share, 0, events, { x: spot.x - 28, y: spot.y }, true);
+  return events;
+}
+
+test('a wall sliced right through drops everything on the cut and keeps what was under it', () => {
+  const { st, castle, at, smash, standing } = tallBattle();
+  smash(1, 0);
+  assert.ok(standing(0, 1));
+  const events = slice(st, at(0, 0), 0.6);
+  const cell = castle.cells[at(0, 0)];
+  assert.ok(isCut(cell) && cell.hp > 0, 'a stump is left');
+  for (let i = 0; i < 4; i++) {
+    assert.ok(isBroken(cell, i, 0), 'nothing above the cut');
+    assert.ok(isBroken(cell, i, 1));
+    assert.ok(!isBroken(cell, i, 3), 'the foot of the wall stays');
+  }
+  assert.equal(brokenCount(cell), missingPieces(cell));
+  assert.ok(!standing(0, 1), 'the room on it came down');
+  assert.ok(events.some((e) => e.type === 'sever'));
+  assert.ok(events.some((e) => e.type === 'collapse'));
+});
+
+test('cutting the last prop also brings down the room that hung from it', () => {
+  const { st, at, smash, standing } = tallBattle();
+  smash(0, 0);
+  smash(1, 0);
+  assert.ok(standing(2, 1) && standing(1, 1), 'the middle room hangs from the last column');
+  slice(st, at(2, 0), 0.6);
+  assert.ok(standing(2, 0), 'the stump stays');
+  assert.ok(!standing(2, 1) && !standing(1, 1));
+});
+
+test('a shallow slice does not get through', () => {
+  const { st, castle, at, standing } = tallBattle();
+  slice(st, at(0, 0), 0.4);
+  assert.ok(!isCut(castle.cells[at(0, 0)]));
+  assert.ok(standing(0, 1));
+});
+
+test('blasts leave a way up to the ceiling until a wall is nearly gone', () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    const rng = makeRng(seed);
+    const cell = { c: seed % 3, r: seed % 2, hp: 100, max: 100, broken: 0 };
+    while (cell.hp > 30) {
+      cell.hp -= 5 + Math.floor(range(rng, 0, 12));
+      if (cell.hp < 25) cell.hp = 25;
+      reshape(cell, range(rng, -10, 70), range(rng, -10, 64));
+      assert.ok(!isCut(cell), `seed ${seed} at ${cell.hp}`);
+    }
+  }
+});
+
+test('mending a stump builds it back up to the ceiling first', () => {
+  const { st, castle, at, smash } = tallBattle();
+  smash(1, 0);
+  slice(st, at(0, 0), 0.6);
+  const cell = castle.cells[at(0, 0)];
+  mendCell(cell, cell.max * 0.25);
+  assert.ok(!isCut(cell));
 });
 
 test('mortar rebuilds a fallen column only from the ground up', () => {

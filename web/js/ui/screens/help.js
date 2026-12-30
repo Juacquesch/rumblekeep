@@ -19,7 +19,7 @@ export function howToPlay() {
       card('wheel', 'Drive first', 'Hold the arrows (or A and D) before you shoot. Steep craters stop weak wheels.'),
       card('eye', 'Look around', 'Drag the sky or ground to pan. Scroll or pinch to zoom. C shows both keeps.'),
       card('castle', 'Broken walls', 'Walls fall apart as they lose health, and a gap is a real gap: shoot through it to hit whoever is inside. Stronger materials take more punishment.'),
-      card('shield', 'Cave-ins', 'A room falls when the ones under it are gone and no solid room beside it can hold it, so break the ground floor. Foundations, bought in the workshop, stop the fall.'),
+      card('shield', 'Cave-ins', 'Break the ground floor, or cut clean through it, and the rooms above fall unless a solid one beside can hold them. Foundations from the workshop stop the fall.'),
       card('helm', 'A fair fight', 'The computer brings as many heroes as you, each as rare as one of yours and never higher in level. Castle and skill grow with you.'),
       card('trophy', 'Win the siege', `Knock out every enemy hero or bring their keep to 0%. After ${MAX_ROUNDS} rounds the healthier keep wins.`),
       card('flame', 'Royal Fury', 'Dealing and taking damage fills the meter. When it is full, press F for a super shot.'),

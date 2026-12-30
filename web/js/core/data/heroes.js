@@ -25,7 +25,12 @@ export const HEROES = [
     shot: { kind: 'pixie', count: 5, spread: 2.4, speed: 1650, gravity: 0.75, wind: 1.4, preview: 0.36, dmg: 22, charDmg: 27, radius: 18, crater: 9 },
   },
   {
-    id: 'mason', name: 'Mortimer', title: 'Gnome Mason', rarity: 'common', starter: true, role: 'Support',
+    id: 'fox', name: 'Sorrel', title: 'Fox Archer', rarity: 'common', starter: true, role: 'Marksman',
+    desc: 'One quick arrow that flies nearly flat and barely minds the wind. Light on walls, sharp on anyone you can see.',
+    shot: { kind: 'arrow', count: 1, spread: 0, speed: 1750, gravity: 0.45, wind: 0.35, preview: 0.3, dmg: 58, charDmg: 68, radius: 40, crater: 5 },
+  },
+  {
+    id: 'mason', name: 'Mortimer', title: 'Gnome Mason', rarity: 'epic', role: 'Support',
     desc: 'Lobs mortar. Drop it on your own keep to repair rooms, or just ahead of your wheels to throw up a rampart.',
     shot: { kind: 'mortar', count: 1, spread: 0, speed: 1480, gravity: 1.1, wind: 0.6, preview: 0.32, dmg: 32, charDmg: 23, radius: 52, crater: 30, repair: 59, mound: 80 },
   },

@@ -1,5 +1,18 @@
 # Release notes
 
+## 1.6.0
+
+Cut walls come down
+- A wall cut right through no longer holds anything up. What stood on the cut breaks away, the stump under it stays, and the rooms that rested on it fall unless something beside them can hold them.
+- Sela's beam slices along the row it shines on, and is through once it has taken about half the wall. When it can get no deeper, it leaves the stump standing.
+- Other shots leave one upright of wall until a room is nearly wrecked, so ordinary blasts only cut through late.
+- Banner, ballista and gargoyle now go with the room under them instead of floating.
+
+Heroes
+- New: Sorrel the Fox Archer, a common you have from the start. One quick, flat arrow, light on walls and sharp on heroes.
+- Mortimer is now epic, so he has to be recruited with 6 cards. If you already had him, he stays yours with his level and cards.
+- Online play needs this version on both Macs.
+
 ## 1.5.1
 
 Rings

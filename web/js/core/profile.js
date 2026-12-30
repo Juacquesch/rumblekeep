@@ -46,7 +46,7 @@ export function defaultProfile(now = new Date()) {
       crew: [
         { type: 'cannoneer', col: 1, row: 0 },
         { type: 'bowyer', col: 1, row: 1 },
-        { type: 'mason', col: 0, row: 0 },
+        { type: 'fox', col: 0, row: 0 },
       ],
     },
     wheels: { owned: { oak: 1 }, equipped: 'oak' },

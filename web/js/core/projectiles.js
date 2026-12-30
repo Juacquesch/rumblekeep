@@ -11,7 +11,7 @@ import { heightAt, mound, pit, carve } from './terrain.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL, heroPower } from './data/heroes.js';
 import { fieldRadius } from './data/fields.js';
 import { ringAt, secondHelping } from './rings.js';
-import { MAX_WALL, cover, isBroken, pieceAt } from './walls.js';
+import { MAX_WALL, cover, isBroken, isCut, pieceAt } from './walls.js';
 import { canStand } from './structure.js';
 import { flightOf, fly, startBurrow, burrowStep } from './flight.js';
 import { chance, range } from './rng.js';
@@ -811,14 +811,18 @@ function burnAlong(state, p, events) {
         if (-local.y >= BASE_H && solidAt(castle, cell, local)) {
           p.end.on = 'wall';
           let room = { side, index, x, y };
+          let spill = false;
           if (!p.bored.some((b) => b.side === side && b.index === index)) {
             // Too tough to get any deeper: the heat stays in the last room it opened.
-            if (p.bored.length >= beamDepth(p.level, cell.wall)) room = p.bored[p.bored.length - 1];
+            spill = p.bored.length >= beamDepth(p.level, cell.wall);
+            if (spill) room = p.bored[p.bored.length - 1];
             else p.bored.push(room);
           }
           const target = state.sides[room.side].castle.cells[room.index];
+          // Once that room is cut through there is no heating it from further on: its stump stays.
+          if (spill && isCut(target)) break trace;
           const bite = target.max * beamHeat(p.level, target.wall) * (p.dmg / p.dmgPlain);
-          damageCell(state, room.side, room.index, bite * share, p.side, found, { x: room.x, y: room.y });
+          damageCell(state, room.side, room.index, bite * share, p.side, found, { x: room.x, y: room.y }, true);
           // Never sideways: that would be burning along the row.
           const { cols, cells } = state.sides[room.side].castle;
           for (const next of [room.index - cols, room.index + cols]) {

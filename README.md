@@ -31,7 +31,7 @@ You win by knocking out every enemy hero or bringing their castle to 0%. After 2
 | --- | --- | --- | --- |
 | Brom | Ogre Cannoneer | common | One heavy iron ball on a high arc. |
 | Wren | Pixie | common | Five motes of pixie dust that drift on the wind and slip through gaps. |
-| Mortimer | Gnome Mason | common | Mortar that repairs your keep, or raises a rampart just ahead of it. |
+| Sorrel | Fox Archer | common | One quick arrow that flies nearly flat: light on walls, sharp on anyone showing. |
 | Joss | Boomerang Joey | common | A boomerang that swings back, so it can hit the back of a keep. |
 | Clover | Bomb Bunny | common | A carrot bomb that goes off, hops on and goes off again. |
 | Bandit | Firework Raccoon | common | A firework that flies dead straight, then drops hard. |
@@ -47,6 +47,7 @@ You win by knocking out every enemy hero or bringing their castle to 0%. After 2
 | Pinch | Anchor Crab | rare | An anchor that hauls their keep towards you. |
 | Vesper | Vampire Bat | rare | Three bats that swerve at heroes and heal yours with the harm they do. |
 | Dusty | Sandworm | rare | Burrows on after landing and comes up under the keep. |
+| Mortimer | Gnome Mason | epic | Mortar that repairs your keep, or raises a rampart just ahead of it. |
 | Ignatius | Imp Pyromancer | epic | Three fireballs that keep burning. |
 | Yrsa | Yeti Frostweaver | epic | Three icicles that freeze wheels and stun. |
 | Zephyr | Gale Djinn | epic | Gust that shoves a whole keep. |
@@ -68,14 +69,14 @@ Heroes are balanced so that no rarity runs away with a match: rarer ones play di
 
 ### The laser
 
-Sela's beam burns for under a second, longer the further you draw. The rooms above and below the one it bores are scorched too, though never the ones along the row. A hero in its way stops it and is hurt, more so the higher Sela's level is above theirs. How deep it cuts depends on Sela's level against the wall's: evenly matched, it tears into one room; well above, two; far above (a veteran against timber), it goes clean through. Fortify your walls to keep up.
+Sela's beam burns for under a second, longer the further you draw. The rooms above and below the one it bores are scorched too, though never the ones along the row. It slices along the row it shines on, and once it has taken about half a wall it is through: what stood on the cut comes down and only the stump stays. A hero in its way stops it and is hurt, more so the higher Sela's level is above theirs. How deep it cuts depends on Sela's level against the wall's: evenly matched, it tears into one room; well above, two; far above (a veteran against timber), it goes clean through. Fortify your walls to keep up.
 
 ### The twists
 
 - **Wandering rings and hazards** drift about between the keeps. Fly through one to split your shot, hit harder or go faster, or get hexed, weighed down or bounced back. A shot takes one buff at most, and a ring is gone once used.
 - **Ground sigils**: yours alone, and only for that turn. Drive onto it to raise its ring in front of your keep; the other side gets one on their turn.
 - **Walls break piece by piece.** A gap can show who is hiding behind it, and a shot through the gap hits them.
-- **Cave-ins.** Take out the rooms underneath and the ones above come down, unless a solid room beside them can hold them. Heroes caught in it are hurt and ride down with the rubble.
+- **Cave-ins.** Take out the rooms underneath, or cut through them, and the ones above come down, unless a solid room beside them can hold them. A wall with no way left from floor to ceiling is cut: its lower part stays, but it holds nothing up. Heroes caught in it are hurt and ride down with the rubble.
 - **Foundations.** Buy up to three in the workshop (100, 5,000 and 30,000 guilders) and lay each under an upper room. Whatever happens below, that room and those above it stay up.
 - **Omens** at rounds 7, 13 and 19: meteors, gales, a low moon, fog, blessings, quakes or a treasure drake.
 - **Royal Fury** builds as you deal and take damage.

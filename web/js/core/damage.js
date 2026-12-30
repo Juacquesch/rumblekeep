@@ -2,7 +2,7 @@
 import { CHAR_R, FURY_MAX, CELL_W, CELL_H } from './config.js';
 import { toLocal, cellRect, cellCentre, heroPos, settle } from './castle.js';
 import { carve, heightAt } from './terrain.js';
-import { reshape, cover } from './walls.js';
+import { reshape, cover, shear, isCut } from './walls.js';
 import { unsupported, hasFloor } from './structure.js';
 
 // A cave-in hurts whoever was in the room, and more for every floor they then drop.
@@ -48,7 +48,7 @@ export function mendCell(cell, amount) {
   return cell.hp - before;
 }
 
-export function damageCell(state, side, index, amount, source, events, at) {
+export function damageCell(state, side, index, amount, source, events, at, blade = false) {
   const castle = state.sides[side].castle;
   const cell = castle.cells[index];
   if (!cell || cell.hp <= 0 || !(amount > 0)) return 0;
@@ -63,11 +63,19 @@ export function damageCell(state, side, index, amount, source, events, at) {
     if (total < 1) return 0;
   }
   const dealt = Math.min(cell.hp, Math.max(1, Math.round(total)));
+  const whole = !isCut(cell);
   cell.hp -= dealt;
-  reshape(cell, ...inRoom(castle, cell, at));
+  reshape(cell, ...inRoom(castle, cell, at), blade);
+  // A wall cut right through: whatever stood on the cut comes away with it.
+  const lost = dealt + shear(cell);
+  const cut = whole && cell.hp > 0 && isCut(cell);
   const p = cellCentre(castle, index);
-  events.push({ type: 'damage', x: p.x, y: p.y, amount: dealt, side, target: 'room' });
-  credit(state, source, side, dealt);
+  events.push({ type: 'damage', x: p.x, y: p.y, amount: lost, side, target: 'room' });
+  credit(state, source, side, lost);
+  if (cut) {
+    events.push({ type: 'sever', x: p.x, y: p.y, side });
+    caveIn(state, side, source, events);
+  }
   if (cell.hp <= 0) {
     cell.hp = 0;
     cell.burn = 0;
@@ -77,7 +85,7 @@ export function damageCell(state, side, index, amount, source, events, at) {
     if ((source === 0 || source === 1) && source !== side) state.sides[source].tally.roomsSmashed++;
     caveIn(state, side, source, events);
   }
-  return dealt;
+  return lost;
 }
 
 /** Heroes who end up in one room stand side by side. */

@@ -2,6 +2,7 @@
 export const QUIPS = {
   bowyer: { fire: ['Sparkle time!', 'Dust you later!', 'Tinkerboom!'], hurt: ['My wings!', 'Rude!'], down: ['Clap… to revive me'] },
   cannoneer: { fire: ['BROM SMASH!', 'Big boom!', 'Catch!'], hurt: ['Ow. Again.', 'Brom felt that'], down: ['Brom nap now…'] },
+  fox: { fire: ['Got you in my sights!', 'Straight and true!'], hurt: ['Not the tail!'], down: ['Missed one…'] },
   mason: { fire: ['Mind your heads!', 'Fresh mortar!', 'Gnome delivery!'], hurt: ['My hat!', 'Watch the beard!'], down: ['Tell my garden…'] },
   sharpshooter: { fire: ['Eyes on you!', 'Zap!', 'For justice!'], hurt: ['Not the cape!', 'Tis a scratch'], down: ['Sequel… pending'] },
   bombardier: { fire: ['Hee hee HEE!', 'Short fuse!', 'Catch, quick!'], hurt: ['Again! No, wait'], down: ['Worth it!'] },

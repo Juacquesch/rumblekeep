@@ -277,6 +277,10 @@ let rung = 0;
 let rungAt = 0;
 Object.assign(SOUNDS, {
   whoosh: (g) => air(g, { len: 0.3, gain: 0.17, from: 420, to: 2100, type: 'bandpass', attack: 0.06 }),
+  twang: (g) => {
+    tone(g, { freq: 310, to: 150, type: 'triangle', len: 0.24, gain: 0.15, attack: 0.003, wet: 0.25 });
+    air(g, { len: 0.22, gain: 0.09, from: 1500, to: 3800, type: 'bandpass', attack: 0.03 });
+  },
   rocket: (g) => {
     air(g, { len: 0.6, gain: 0.16, from: 900, to: 3200, type: 'bandpass', attack: 0.05 });
     tone(g, { freq: 420, to: 1150, type: 'triangle', len: 0.45, gain: 0.05, attack: 0.04 });
@@ -326,7 +330,7 @@ export async function renderSound(name, seconds = 2.5, sampleRate = 44100) {
   return (await ac.startRendering()).getChannelData(0);
 }
 
-const FIRE_SOUNDS = { ball: 'cannon', bomb: 'cannon', mortar: 'cannon', pixie: 'pixie', beam: 'beam', drill: 'cannon', egg: 'cannon', roller: 'cannon', hive: 'buzz', phoenix: 'phoenix',
+const FIRE_SOUNDS = { ball: 'cannon', arrow: 'twang', bomb: 'cannon', mortar: 'cannon', pixie: 'pixie', beam: 'beam', drill: 'cannon', egg: 'cannon', roller: 'cannon', hive: 'buzz', phoenix: 'phoenix',
   boomerang: 'whoosh', hopper: 'whoosh', rocket: 'rocket', puffer: 'blub', acorn: 'whoosh', anchor: 'clank', bats: 'squeak',
   worm: 'cannon', phantom: 'spooky', chain: 'zap', bubble: 'blub', saw: 'sawcut', vortex: 'void',
 };
@@ -334,7 +338,7 @@ const FIRE_SOUNDS = { ball: 'cannon', bomb: 'cannon', mortar: 'cannon', pixie: '
 export function playEvent(ev) {
   switch (ev.type) {
     case 'fire': play(FIRE_SOUNDS[ev.kind] || 'magic'); break;
-    case 'explosion': play(ev.kind === 'pixie' ? 'hit' : 'boom'); break;
+    case 'explosion': play(ev.kind === 'pixie' || ev.kind === 'arrow' ? 'hit' : 'boom'); break;
     case 'sear': if (ev.on !== 'air') play('sizzle'); break;
     case 'breach': play('crack'); break;
     case 'damage': if (ev.target === 'room') play('crumble'); break;

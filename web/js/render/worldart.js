@@ -683,6 +683,24 @@ export function drawProjectile(ctx, p, t) {
       inked(ctx, INK, 0);
       break;
     }
+    case 'arrow':
+      ctx.rotate(a);
+      for (const [width, color] of [[6, INK], [2.8, '#d6a970']]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-15, 0);
+        ctx.lineTo(9, 0);
+        ctx.stroke();
+      }
+      for (const flip of [-1, 1]) {
+        poly(ctx, [[-10, 0], [-17, flip * 6.5], [-22, flip * 6], [-16, 0]]);
+        inked(ctx, '#2bb0a6', 1.8);
+      }
+      poly(ctx, [[7, -6], [19, 0], [7, 6]]);
+      inked(ctx, '#d7dfea', 2.2);
+      break;
     case 'boomerang':
       ctx.rotate(t * 17);
       for (const [width, color] of [[9.5, INK], [6, '#e8603c']]) {
@@ -869,7 +887,7 @@ export function drawProjectile(ctx, p, t) {
 }
 
 export const TRAIL_COLORS = {
-  ball: 'rgba(220,220,230,0.55)', pixie: 'rgba(255,180,230,0.75)',
+  ball: 'rgba(220,220,230,0.55)', pixie: 'rgba(255,180,230,0.75)', arrow: 'rgba(255,230,195,0.6)',
   mortar: 'rgba(200,180,140,0.55)', bomb: 'rgba(90,90,100,0.5)', drill: 'rgba(230,160,80,0.5)',
   acid: 'rgba(150,230,60,0.65)', bloom: 'rgba(130,230,130,0.7)', fire: 'rgba(255,140,40,0.75)',
   frost: 'rgba(180,235,255,0.75)', gust: 'rgba(255,255,255,0.55)', egg: 'rgba(130,230,200,0.6)',

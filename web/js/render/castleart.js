@@ -2,8 +2,8 @@
 import { CELL_W, CELL_H, BASE_H } from '../core/config.js';
 import { PAINT_BY_ID, BANNER_BY_ID } from '../core/data/cosmetics.js';
 import { heroPos } from '../core/castle.js';
-import { grounded } from '../core/structure.js';
-import { wallMaterial, cover, isBroken, brokenCount, PIECES } from '../core/walls.js';
+import { grounded, hasFloor, holds } from '../core/structure.js';
+import { wallMaterial, cover, isBroken, isCut, brokenCount, PIECES } from '../core/walls.js';
 import { rr, circle, poly, inked, shade, noise, star, flame, trailing, INK } from './draw.js';
 import { drawHero } from './heroart.js';
 
@@ -268,6 +268,18 @@ function brokenEdges(ctx, cell, at, width) {
   }
 }
 
+/** The highest row of a wall that still has a piece in it. */
+const topRow = (cell) => [0, 1, 2, 3].find((j) => [0, 1, 2, 3].some((i) => !isBroken(cell, i, j))) ?? PIECES;
+
+/** Everything of a room from a ragged line along one row of pieces down to its floor. */
+function belowPath(ctx, at, row) {
+  ctx.beginPath();
+  for (let i = 0; i <= PIECES; i++) ctx.lineTo(...at(i, row));
+  ctx.lineTo(...at(PIECES, PIECES));
+  ctx.lineTo(...at(0, PIECES));
+  ctx.closePath();
+}
+
 function interior(ctx, x, y, w, h, seed) {
   rect(ctx, x, y, w, h, '#4a3346');
   for (let i = 0; i < 4; i++) rect(ctx, x + 4 + i * 15, y, 7, h, 'rgba(255,255,255,0.05)');
@@ -307,7 +319,7 @@ function ruin(ctx, level, x, y, seed, heap) {
 function foundation(ctx, castle, cell, index, x, y) {
   const floor = y + CELL_H;
   let drop = 0;
-  for (let i = index - castle.cols; i >= 0 && castle.cells[i].hp <= 0; i -= castle.cols) drop += CELL_H;
+  for (let i = index - castle.cols; i >= 0 && !holds(castle.cells[i]); i -= castle.cols) drop += CELL_H;
   if (drop) {
     for (const px of [x + 4, x + CELL_W - 11]) {
       rr(ctx, px, floor, 7, drop, 2);
@@ -543,7 +555,7 @@ function tower(ctx, castle, x, top, height, width, paint) {
   const half = (castle.cols * CELL_W) / 2;
   const col = Math.max(0, Math.min(castle.cols - 1, Math.floor((x + half) / CELL_W)));
   const under = castle.cells[(castle.rows - 1) * castle.cols + col];
-  if (under.hp <= 0) return;
+  if (!holds(under)) return;
   const level = middleWall(castle);
   const color = wallColor(level);
   const { brace } = wallMaterial(level);
@@ -604,9 +616,11 @@ function roofworks(ctx, castle, half, top, paint, t) {
   if (castle.level >= 10) tower(ctx, castle, castle.facing * (half - 14), top, 24, 24, paint);
   if (castle.level >= 15) tower(ctx, castle, 0, top, 42, 34, paint);
   const flagX = castle.level >= 15 ? back * (half / 2) : back * (castle.level >= 5 ? 4 : half - 10);
-  drawFlag(ctx, flagX, top - 11, castle.banner, t, castle.facing);
+  // What stands on the roof goes down with the room under it.
+  const roofed = (x) => holds(castle.cells[(castle.rows - 1) * castle.cols + Math.max(0, Math.min(castle.cols - 1, Math.floor((x + half) / CELL_W)))]);
+  if (roofed(flagX)) drawFlag(ctx, flagX, top - 11, castle.banner, t, castle.facing);
 
-  if (castle.perks.ballista) {
+  if (castle.perks.ballista && roofed(castle.facing * (half - 34))) {
     const x = castle.facing * (half - 34);
     ctx.save();
     ctx.translate(x, top - 18);
@@ -622,7 +636,7 @@ function roofworks(ctx, castle, half, top, paint, t) {
     inked(ctx, '#9b6a3e', 1.6);
     ctx.restore();
   }
-  if (castle.perks.gargoyle) {
+  if (castle.perks.gargoyle && roofed(back * (half - 4))) {
     const x = back * (half + 2);
     ctx.save();
     ctx.translate(x, top + 4);
@@ -701,19 +715,28 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
   const seed = castle.side * 97 + index * 13;
   const gone = cell.hp <= 0;
   const torn = cell.broken !== 0;
+  const at = lattice(x, y, seed);
+  // A wall cut right through leaves a stump: nothing of the room shows above it.
+  const stump = !gone && isCut(cell) ? topRow(cell) : 0;
+  const lid = y + (stump * CELL_H) / PIECES;
   if (gone) {
     // Where the room below has gone too, this one fell with it and left only air.
     const above = castle.cells[index + castle.cols];
-    if (cell.r === 0 || cell.beam || castle.cells[index - castle.cols].hp > 0) {
+    if (hasFloor(castle, index)) {
       ruin(ctx, cell.wall, x, y, seed, above && above.hp <= 0 ? 13 : 8);
     }
   } else if (torn || cutaway) {
+    ctx.save();
+    if (stump) {
+      belowPath(ctx, at, stump);
+      ctx.clip();
+    }
     interior(ctx, x, y, CELL_W, CELL_H, seed);
+    ctx.restore();
     rubble(ctx, cell.wall, x, y, Math.min(7, Math.floor(brokenCount(cell) / 2)), seed);
   }
 
   const front = () => {
-    const at = lattice(x, y, seed);
     ctx.save();
     if (torn) {
       standingPath(ctx, cell, at);
@@ -745,7 +768,7 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
   }
 
   if (!cutaway && !gone) front();
-  if (!gone && (!torn || cutaway)) {
+  if (!gone && !stump && (!torn || cutaway)) {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.6;
     ctx.strokeRect(x, y, CELL_W, CELL_H);
@@ -753,8 +776,8 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
   // Your own walls are see-through, so each room shows how much it has left.
   if (cutaway && !gone && cell.hp < cell.max) {
     const k = cell.hp / cell.max;
-    rect(ctx, x + 7, y + 3, CELL_W - 14, 4, 'rgba(20,12,24,0.75)');
-    rect(ctx, x + 7, y + 3, (CELL_W - 14) * k, 4, k > 0.55 ? '#6fe05a' : k > 0.25 ? '#ffc43d' : '#ff5a4a');
+    rect(ctx, x + 7, lid + 3, CELL_W - 14, 4, 'rgba(20,12,24,0.75)');
+    rect(ctx, x + 7, lid + 3, (CELL_W - 14) * k, 4, k > 0.55 ? '#6fe05a' : k > 0.25 ? '#ffc43d' : '#ff5a4a');
   }
   if (cell.burn > 0) {
     flame(ctx, x + 14, y + CELL_H - 2, 26, t, seed);
@@ -763,7 +786,7 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
   if (cell.acid > 0) {
     for (let i = 0; i < 4; i++) {
       const len = 8 + noise(seed, i) * 16 + Math.sin(t * 3 + i) * 3;
-      rr(ctx, x + 8 + i * 14, y, 5, len, 2.5);
+      rr(ctx, x + 8 + i * 14, lid, 5, Math.min(len, y + CELL_H - lid), 2.5);
       ctx.fillStyle = 'rgba(150,235,50,0.8)';
       ctx.fill();
     }
@@ -801,7 +824,7 @@ export function drawCastle(ctx, side, opts = {}) {
   castle.cells.forEach((cell, index) => {
     const x = -half + cell.c * CELL_W;
     const y = -(BASE_H + (cell.r + 1) * CELL_H);
-    if (cell.hp > 0 && !firm[index]) brace(ctx, x, y, cell.c > 0 && firm[index - 1] ? -1 : 1);
+    if (cell.hp > 0 && !firm[index]) brace(ctx, x, y, cell.c > 0 && firm[index - 1] && !isCut(castle.cells[index - 1]) ? -1 : 1);
     if (cell.beam) foundation(ctx, castle, cell, index, x, y);
   });
 

@@ -414,7 +414,7 @@ function matchCrew(mates, skill, rng) {
   });
 }
 
-const STARTERS = ['cannoneer', 'bowyer', 'mason'].map((type) => ({ type, level: 1 }));
+const STARTERS = ['cannoneer', 'bowyer', 'fox'].map((type) => ({ type, level: 1 }));
 
 /** Builds an opponent that keeps pace with the player. */
 export function aiLoadout(player, rng) {

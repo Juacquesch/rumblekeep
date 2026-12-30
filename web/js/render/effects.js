@@ -121,6 +121,7 @@ export function handleEvent(fx, ev, state) {
       const r = ev.radius;
       const palette = ev.kind === 'frost' ? ['#dff6ff', '#8fd8ff', '#ffffff']
         : ev.kind === 'acid' ? ['#c9ff6a', '#7ac62b', '#eaffc4']
+          : ev.kind === 'arrow' ? ['#fff4d6', '#e8a860', '#ffffff']
           : ev.kind === 'bloom' ? ['#8fe07a', '#ffe066', '#ffffff']
             : ev.kind === 'storm' ? ['#b9a8ff', '#fff6a8', '#ffffff']
               : ev.kind === 'roller' ? ['#ffffff', '#cfeeff', '#9fd6ff']
@@ -203,6 +204,9 @@ export function handleEvent(fx, ev, state) {
       floatText(fx, ev.x, ev.y - 30, def.label, def.color, 28);
       break;
     }
+    case 'sever':
+      floatText(fx, ev.x, ev.y - 40, 'Cut through!', '#fff1b8', 24);
+      break;
     case 'sigil':
     case 'claim': {
       const def = FIELDS[ev.ring];

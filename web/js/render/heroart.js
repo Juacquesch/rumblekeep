@@ -208,6 +208,87 @@ const CREATURES = {
     flash(ctx, sx + 4, sy - 3, recoil, '#ff9bd2');
   },
 
+  // Sorrel: a fox with a long scarf, a full quiver and a bow held out front.
+  fox(ctx, { t, recoil, charge }) {
+    const fur = '#e8823c';
+    const cream = '#fff0d8';
+    const scarf = '#2bb0a6';
+    const wag = Math.sin(t * 2.8) * 1.6;
+    blob(ctx, fur, -22, -2, () => {
+      ctx.moveTo(-5, -5);
+      ctx.bezierCurveTo(-16, 1, -23, -9, -16 + wag, -22);
+      ctx.bezierCurveTo(-15, -13, -10, -13, -5, -12);
+    }, 1.4);
+    blob(ctx, cream, -22, -14, () => {
+      ctx.moveTo(-16 + wag, -22);
+      ctx.quadraticCurveTo(-20 + wag * 0.5, -17, -19.4, -13.6);
+      ctx.quadraticCurveTo(-16, -15, -14.6 + wag * 0.3, -15.6);
+      ctx.quadraticCurveTo(-15.6 + wag * 0.6, -18, -16 + wag, -22);
+    }, 0.9);
+    // Arrows over the shoulder.
+    for (const [dx, lean] of [[-10.5, -0.5], [-7.5, -0.3], [-4.5, -0.1]]) {
+      stroke(ctx, INK, 2.4, () => {
+        ctx.moveTo(dx + 3, -12);
+        ctx.lineTo(dx + lean * 6, -26);
+      });
+      ball(ctx, dx + lean * 6, -27, 1.7, 2.8, scarf, 1, lean);
+    }
+    feet(ctx, '#5a3a2a', -4.5, 5.5);
+    ball(ctx, 0.5, -10, 7.6, 7.6, fur);
+    ball(ctx, 2.6, -9, 4.4, 5.2, cream, 1);
+    for (const [pts, tip] of [[[[-9, -26], [-8.6, -37], [-1, -30]], [[-8.9, -31.5], [-8.6, -37], [-4.8, -33.6]]], [[[5, -30.5], [11.4, -36.5], [12, -25]], [[8, -33.3], [11.4, -36.5], [11.7, -31]]]]) {
+      poly(ctx, pts);
+      inked(ctx, fur, 1.5);
+      poly(ctx, tip);
+      inked(ctx, '#5a3a2a', 0.8);
+    }
+    ball(ctx, 1.5, -23, 10.4, 9, fur);
+    blob(ctx, cream, -22, -14, () => {
+      ctx.moveTo(-6, -19.5);
+      ctx.quadraticCurveTo(1, -23.5, 6, -21.4);
+      ctx.quadraticCurveTo(11, -21.4, 16, -19.4);
+      ctx.quadraticCurveTo(11, -14.6, 4, -15);
+      ctx.quadraticCurveTo(-2, -15, -6, -19.5);
+    }, 1);
+    ball(ctx, 15.4, -19.8, 1.8, 1.5, '#3b2a2e', 0.6);
+    face(ctx, t, 1.6, -25.4, 6.4);
+    smile(ctx, 8.6, -18.6, 1.4);
+    // The scarf streams out behind as the arrow goes.
+    const fly = Math.sin(t * 6) * 1.4 - recoil * 4;
+    blob(ctx, scarf, -18, -9, () => {
+      ctx.moveTo(-6.5, -16);
+      ctx.quadraticCurveTo(1, -11.5, 9.5, -15.6);
+      ctx.lineTo(8.4, -12.4);
+      ctx.quadraticCurveTo(1, -9.4, -4.6, -12);
+      ctx.quadraticCurveTo(-9, -9 + fly, -15 - recoil * 3, -10.4 + fly);
+      ctx.quadraticCurveTo(-11, -14, -6.5, -16);
+    }, 1.2);
+    const bx = 14;
+    const pull = bx - 3 - charge * 7;
+    for (const [width, color] of [[4.4, INK], [2, '#9a6b42']]) {
+      stroke(ctx, color, width, () => {
+        ctx.moveTo(bx - 3, -24);
+        ctx.quadraticCurveTo(bx + 8 + charge * 2, -12, bx - 3, 0);
+      });
+    }
+    stroke(ctx, '#f4ead8', 0.9, () => {
+      ctx.moveTo(bx - 3, -24);
+      ctx.lineTo(recoil < 0.4 ? pull : bx - 3, -12);
+      ctx.lineTo(bx - 3, 0);
+    });
+    if (recoil < 0.4) {
+      stroke(ctx, INK, 2.6, () => {
+        ctx.moveTo(pull, -12);
+        ctx.lineTo(pull + 15, -12);
+      });
+      poly(ctx, [[pull + 13, -15], [pull + 19, -12], [pull + 13, -9]]);
+      inked(ctx, '#d7dfea', 1.1);
+    }
+    ball(ctx, recoil < 0.4 ? pull : 8, -11.6, 2.6, 2.6, '#5a3a2a', 1.2);
+    ball(ctx, bx + 1.6, -11.8, 2.6, 2.7, '#5a3a2a', 1.2);
+    flash(ctx, 21, -14, recoil, '#ffd9a0');
+  },
+
   // Mortimer: a gnome who is mostly hat and beard.
   mason(ctx, { t, recoil }) {
     feet(ctx, '#70503a');
