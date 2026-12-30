@@ -2,6 +2,7 @@ import { h } from '../dom.js';
 import { app, show, register, walletBar, rankBadge, badges, toast } from '../app.js';
 import { play } from '../../audio/sound.js';
 import { howToPlay } from './help.js';
+import { leaveRoom } from './online.js';
 
 const go = (name, params) => () => {
   play('click');
@@ -9,6 +10,8 @@ const go = (name, params) => () => {
 };
 
 register('menu', (root) => {
+  // However we got here, no room stays open behind the menu.
+  leaveRoom();
   const counts = badges();
   const tile = (label, sub, screen, count) => h(
     'button', { class: 'tile', onclick: go(screen) },

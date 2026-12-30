@@ -1,5 +1,5 @@
 // Boots the game: load the save, draw the living backdrop, show the menu.
-import { app, loadProfile, show, save, flushSave, refreshCalendar, rerender } from './ui/app.js';
+import { app, loadProfile, show, save, flushSave, refreshCalendar, rerender, toast } from './ui/app.js';
 import './ui/screens/menu.js';
 import './ui/screens/warroom.js';
 import './ui/screens/workshop.js';
@@ -125,12 +125,20 @@ async function main() {
     }, 1200);
   }
   // Used by the Mac app's menu items and when it quits.
-  window.__openSettings = () => {
-    if (!app.inBattle) show('settings');
+  const openSettings = () => {
+    if (app.inBattle) {
+      toast('Return to the main menu first.');
+      return false;
+    }
+    // Coming from the online lobby, Back leads to the room again.
+    const back = app.current === 'settings' ? app.params?.back
+      : app.current === 'online' ? () => show('online', { resume: true }) : undefined;
+    show('settings', { back });
+    return true;
   };
+  window.__openSettings = openSettings;
   window.__openUpdates = async () => {
-    if (app.inBattle) return;
-    show('settings');
+    if (!openSettings()) return;
     await lookForUpdate();
     if (app.current === 'settings') rerender();
   };

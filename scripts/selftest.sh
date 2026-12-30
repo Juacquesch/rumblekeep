@@ -11,4 +11,4 @@ for _ in $(seq 1 90); do kill -0 "$PID" 2>/dev/null || break; sleep 1; done
 if kill -0 "$PID" 2>/dev/null; then kill "$PID"; echo "Self-test timed out"; fi
 wait "$PID" 2>/dev/null || true
 cat "$DATA/out"
-grep -q '^SELFTEST ' "$DATA/out"
+grep -q '^SELFTEST .*"booted":true' "$DATA/out"

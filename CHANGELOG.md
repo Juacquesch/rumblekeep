@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.0.1
+
+- Settings and Check for Updates in the menu bar now tell you why they wait while a battle is on screen.
+- Opening them from the online lobby now leads back to your room.
+- Returning to the main menu always closes the online room, so a friend is never left waiting on an empty one.
+
 ## 1.0.0
 
 The first release of Rumblekeep: turn-based artillery between castles on wheels.

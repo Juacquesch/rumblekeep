@@ -75,7 +75,7 @@ function updatePanel() {
   return box;
 }
 
-register('settings', (root) => {
+register('settings', (root, params) => {
   const p = app.profile;
   const s = p.settings;
   const slider = (label, key) => h('label', null, label, h('input', {
@@ -96,7 +96,7 @@ register('settings', (root) => {
   }), label);
 
   root.append(
-    header('Settings'),
+    header('Settings', params.back),
     h('div', { class: 'columns' },
       h('section', { class: 'panel narrow' },
         h('h2', null, 'Comfort'),
