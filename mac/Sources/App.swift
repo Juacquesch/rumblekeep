@@ -1,0 +1,316 @@
+import AppKit
+import WebKit
+
+/// The window, the menus and the bridge the game talks to.
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
+    private let options: Options
+    private let store: Store
+    private let updater: Updater
+    private var window: NSWindow!
+    private var web: WKWebView!
+    private var activity: NSObjectProtocol?
+    private var flushed = false
+
+    init(options: Options) {
+        self.options = options
+        store = Store(folder: options.dataDir)
+        updater = Updater(feed: options.updateFeed)
+    }
+
+    // MARK: Launch
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Keeps the heartbeat of an online match alive while the window is hidden.
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Game in progress")
+
+        let configuration = WKWebViewConfiguration()
+        configuration.setURLSchemeHandler(GameFiles(root: options.webRoot), forURLScheme: GameFiles.scheme)
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "bridge")
+
+        let frame = NSRect(x: 0, y: 0, width: 1280, height: 820)
+        web = WKWebView(frame: frame, configuration: configuration)
+        web.navigationDelegate = self
+        web.underPageBackgroundColor = NSColor(red: 0.08, green: 0.06, blue: 0.16, alpha: 1)
+        if options.devMode, #available(macOS 13.3, *) { web.isInspectable = true }
+
+        window = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.title = "Rumblekeep"
+        window.backgroundColor = NSColor(red: 0.08, green: 0.06, blue: 0.16, alpha: 1)
+        window.contentMinSize = NSSize(width: 1040, height: 680)
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.contentView = web
+        window.center()
+        window.setFrameAutosaveName("main")
+
+        NSApp.mainMenu = makeMenu()
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(web)
+        NSApp.activate(ignoringOtherApps: true)
+        web.load(URLRequest(url: GameFiles.start))
+
+        if options.selfUpdate { rehearseUpdate() }
+    }
+
+    // MARK: Menus
+
+    private func item(_ title: String, _ action: Selector?, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
+        let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        entry.keyEquivalentModifierMask = modifiers
+        entry.target = target
+        return entry
+    }
+
+    private func makeMenu() -> NSMenu {
+        let bar = NSMenu()
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+            let holder = NSMenuItem()
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            holder.submenu = menu
+            bar.addItem(holder)
+            return menu
+        }
+
+        _ = submenu("Rumblekeep", [
+            item("About Rumblekeep", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            item("Check for Updates…", #selector(openUpdates), target: self),
+            .separator(),
+            item("Settings…", #selector(openSettings), ",", target: self),
+            .separator(),
+            item("Hide Rumblekeep", #selector(NSApplication.hide(_:)), "h"),
+            item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+            .separator(),
+            item("Quit Rumblekeep", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        // Without an Edit menu, copy and paste of room codes would not work.
+        _ = submenu("Edit", [
+            item("Undo", Selector(("undo:")), "z"),
+            item("Redo", Selector(("redo:")), "z", [.command, .shift]),
+            .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        _ = submenu("View", [
+            item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
+        ])
+        NSApp.windowsMenu = submenu("Window", [
+            item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("Zoom", #selector(NSWindow.performZoom(_:))),
+            item("Close", #selector(NSWindow.performClose(_:)), "w"),
+        ])
+        return bar
+    }
+
+    @objc private func openUpdates() {
+        web.evaluateJavaScript("window.__openUpdates && window.__openUpdates(); void 0")
+    }
+
+    @objc private func openSettings() {
+        web.evaluateJavaScript("window.__openSettings && window.__openSettings(); void 0")
+    }
+
+    // MARK: Closing: the game gets a moment to write its save
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        NSApp.terminate(nil)
+        return false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if flushed { return .terminateNow }
+        flushSave { sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
+    /// Asks the game to write its save, then calls `done` exactly once.
+    /// Uses run loop timers: they still fire while AppKit waits for the answer above.
+    private func flushSave(_ done: @escaping () -> Void) {
+        var answered = false
+        let finish = { [weak self] in
+            guard !answered else { return }
+            answered = true
+            self?.flushed = true
+            done()
+        }
+        func later(_ seconds: TimeInterval) {
+            RunLoop.main.add(Timer(timeInterval: seconds, repeats: false) { _ in finish() }, forMode: .common)
+        }
+        web.evaluateJavaScript("window.__flush && window.__flush(); void 0") { _, _ in later(0.2) }
+        later(1.5)
+    }
+
+    /// Quitting from our own code: save first, then terminate without waiting on a reply.
+    /// (Waiting from inside a dispatched block would freeze the app.)
+    private func quit(then: (() -> Void)? = nil) {
+        flushSave {
+            then?()
+            NSApp.terminate(nil)
+        }
+    }
+
+    // MARK: The bridge
+
+    @MainActor
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.protocol == GameFiles.scheme,
+              let body = message.body as? [String: Any],
+              let command = body["cmd"] as? String else { return (nil, "Refused") }
+        switch command {
+        case "load":
+            return (store.load() ?? "", nil)
+        case "save":
+            guard let data = body["data"] as? String, data.utf8.count < 2_000_000 else { return (false, nil) }
+            return (store.save(data), nil)
+        case "info":
+            return (["version": updater.current, "native": true], nil)
+        case "checkUpdate":
+            do {
+                return (try await updater.check(), nil)
+            } catch {
+                return (["error": error.localizedDescription], nil)
+            }
+        case "installUpdate":
+            do {
+                let app = try await updater.install { [weak self] stage, fraction in
+                    DispatchQueue.main.async { self?.report(stage, fraction) }
+                }
+                // Let the game show its last word before the app restarts.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                    self?.quit { Updater.relaunch(app, arguments: self?.options.relaunchArguments ?? []) }
+                }
+                return (["ok": true], nil)
+            } catch {
+                Log.write("Update failed: \(error.localizedDescription)")
+                return (["error": error.localizedDescription], nil)
+            }
+        case "fullscreen":
+            window.toggleFullScreen(nil)
+            return (true, nil)
+        case "log":
+            Log.write("game: \(body["message"] as? String ?? "")")
+            return (true, nil)
+        default:
+            return (nil, "Unknown command")
+        }
+    }
+
+    private func report(_ stage: String, _ fraction: Double) {
+        web.callAsyncJavaScript("window.__updateProgress && window.__updateProgress(stage, fraction)",
+                                arguments: ["stage": stage, "fraction": fraction], in: nil, in: .page)
+    }
+
+    // MARK: Only the game's own pages may load
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(navigationAction.request.url?.scheme == GameFiles.scheme ? .allow : .cancel)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        Log.write("The game view stopped unexpectedly; reloading.")
+        webView.load(URLRequest(url: GameFiles.start))
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if let out = options.selfTest { selfTest(picture: out) }
+        if options.pressUpdate { pressUpdateButton() }
+    }
+
+    // MARK: Automated checks
+
+    private func selfTest(picture: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self else { return }
+            let script = """
+            let room = 'not tried';
+            try { const net = await (await import('/js/net/session.js')).openRoom('host'); room = 'opened ' + net.code; net.close(); }
+            catch (e) { room = 'failed: ' + e.message; }
+            // A hidden window draws no frames, so drive them with timers for this check.
+            if (document.visibilityState !== 'visible') {
+              window.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 16);
+              await new Promise((done) => setTimeout(done, 2500));
+            }
+            const countFrames = () => new Promise((done) => {
+              let frames = 0; const from = performance.now();
+              const tick = () => { frames++; if (performance.now() - from < 1000) requestAnimationFrame(tick); else done(frames); };
+              requestAnimationFrame(tick); setTimeout(() => done(frames), 1500);
+            });
+            const menuFrames = await countFrames();
+            globalThis.__show('battle', { mode: 'local' });
+            const battleFrames = await countFrames();
+            await new Promise((done) => setTimeout(done, 1500));
+            const canvas = document.getElementById('game');
+            const pixel = Array.from(canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 2, 1, 1).data);
+            return JSON.stringify({ menuFrames, battleFrames, visibility: document.visibilityState, pixel,
+              origin: location.origin, secure: isSecureContext, crypto: !!crypto.subtle,
+              booted: !!globalThis.__app, screen: globalThis.__app?.current, version: (await window.webkit.messageHandlers.bridge.postMessage({ cmd: 'info' })).version,
+              tiles: document.querySelectorAll('.tile').length, room });
+            """
+            self.web.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+                switch result {
+                case .success(let value):
+                    print("SELFTEST \(value)")
+                    Log.write("SELFTEST \(value)")
+                case .failure(let error): print("SELFTEST-FAILED \(error)")
+                }
+                self.web.takeSnapshot(with: nil) { image, error in
+                    if let tiff = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
+                       let png = bitmap.representation(using: .png, properties: [:]) {
+                        try? png.write(to: URL(fileURLWithPath: picture))
+                    } else {
+                        print("SELFTEST-NO-PICTURE \(String(describing: error))")
+                    }
+                    fflush(stdout)
+                    // From a timer, like a Quit chosen in the menu, so that path is checked too.
+                    RunLoop.main.add(Timer(timeInterval: 0.1, repeats: false) { _ in NSApp.terminate(nil) }, forMode: .common)
+                }
+            }
+        }
+    }
+
+    private func pressUpdateButton() {
+        let script = """
+        await new Promise((done) => setTimeout(done, 2000));
+        await window.__openUpdates();
+        await new Promise((done) => setTimeout(done, 800));
+        const button = [...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('Download and install'));
+        const panel = document.querySelector('.notes')?.textContent;
+        if (!button) return 'no update button: ' + document.body.innerText.slice(0, 300);
+        button.click();
+        return 'pressed "' + button.textContent + '", notes shown: ' + panel;
+        """
+        web.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+            Log.write("UPDATE-UI \(result)")
+        }
+    }
+
+    private func rehearseUpdate() {
+        Task { @MainActor in
+            do {
+                let found = try await updater.check()
+                Log.write("Update check: current \(updater.current), latest \(found["latest"] ?? "?"), available \(found["available"] ?? false)")
+                guard found["available"] as? Bool == true else {
+                    quit()
+                    return
+                }
+                let app = try await updater.install { stage, _ in Log.write(stage) }
+                Log.write("Installed. Relaunching.")
+                // The new copy checks itself, so a rehearsal ends with proof that it starts.
+                quit { [options] in
+                    Updater.relaunch(app, arguments: ["--data-dir", options.dataDir.path,
+                                                      "--selftest", options.dataDir.appendingPathComponent("after-update.png").path])
+                }
+            } catch {
+                Log.write("Update failed: \(error.localizedDescription)")
+                quit()
+            }
+        }
+    }
+}

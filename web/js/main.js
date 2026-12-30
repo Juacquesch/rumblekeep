@@ -124,13 +124,23 @@ async function main() {
       if (res?.available && app.current === 'menu') rerender();
     }, 1200);
   }
-  // Used by the Mac app's "Check for Updates…" menu item.
+  // Used by the Mac app's menu items and when it quits.
+  window.__openSettings = () => {
+    if (!app.inBattle) show('settings');
+  };
   window.__openUpdates = async () => {
     if (app.inBattle) return;
     show('settings');
     await lookForUpdate();
     if (app.current === 'settings') rerender();
   };
+  window.__flush = flushSave;
+  if (isNative) {
+    // No browser menu ("Reload") inside the app.
+    document.addEventListener('contextmenu', (e) => {
+      if (!e.target.closest?.('input, textarea')) e.preventDefault();
+    });
+  }
   globalThis.__app = app;
   globalThis.__show = show;
   play('click');
