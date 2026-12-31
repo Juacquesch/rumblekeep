@@ -101,11 +101,11 @@ test('every upgrade track can be taken all the way to the top', () => {
     while (progression.trainHero(p, h.id).ok);
     assert.equal(p.heroes[h.id].level, 15, h.id);
   }
-  assert.equal(p.equipped.length, 6);
+  assert.equal(p.equipped.length, 2, 'one for attack, one for defence');
   assert.ok(p.stats.spent.coins > 0);
   const l = loadoutOf(p);
   assert.equal(l.crew.length, 10);
-  assert.equal(Object.keys(l.perks).length, 6);
+  assert.equal(Object.keys(l.perks).length, 2);
 });
 
 test('staff make things cheaper', () => {
@@ -285,7 +285,6 @@ test('a hero earned but not collected arrives when the season rolls over', () =>
 function oldSave(level, extra = {}) {
   const old = JSON.parse(JSON.stringify(defaultProfile()));
   delete old.castle.rooms;
-  delete old.castle.mounts;
   Object.assign(old.castle, { level, walls: Array(16).fill(1), ...extra });
   return old;
 }
@@ -386,18 +385,28 @@ test('foundations cost more each time, unlock with rooms and travel into battle'
   assert.deepEqual(repairProfile(structuredClone(p)).castle.beams, p.castle.beams);
 });
 
-test('perks hang under ground-floor rooms and can be moved along the base', () => {
+test('building something new fills an empty spot, and equipping swaps it', () => {
   const p = rich();
   progression.upgradePerk(p, 'powder');
-  progression.upgradePerk(p, 'bulwark');
-  assert.deepEqual(Object.keys(p.castle.mounts), ['powder'], 'the bulwark is the ground floor itself');
-  assert.ok(progression.setMount(p, 'powder', 0).ok);
-  assert.equal(loadoutOf(p).mounts.powder, 0);
-  assert.equal(progression.setMount(p, 'powder', 5).ok, false);
-  // Widening the base at the back leaves it where it was.
-  progression.buildRoom(p, -1, 0);
-  assert.equal(p.castle.mounts.powder, 0);
-  assert.equal(loadoutOf(p).mounts.powder, 1, 'counted from the new back end');
+  progression.upgradePerk(p, 'drums');
+  progression.upgradePerk(p, 'wool');
+  assert.deepEqual(p.equipped, ['powder', 'wool'], 'the drums wait their turn');
+  assert.ok(progression.togglePerk(p, 'drums').ok);
+  assert.deepEqual(p.equipped, ['wool', 'drums']);
+  assert.ok(progression.togglePerk(p, 'drums').ok);
+  assert.deepEqual(p.equipped, ['wool']);
+  assert.equal(progression.togglePerk(p, 'ward').ok, false, 'not built yet');
+});
+
+test('a save with more gear than there are spots keeps it all and equips one a side', () => {
+  const p = rich();
+  p.perks = { powder: 2, watchtower: 3, wool: 1, ward: 4 };
+  p.equipped = ['watchtower', 'powder', 'ward', 'wool'];
+  p.castle.mounts = { powder: 0 };
+  const fixed = repairProfile(structuredClone(p));
+  assert.deepEqual(fixed.equipped, ['watchtower', 'ward']);
+  assert.deepEqual(fixed.perks, p.perks, 'nothing bought is lost');
+  assert.equal(fixed.castle.mounts, undefined);
 });
 
 test('the Local PvP friend has your upgrades but their own name and crew', () => {

@@ -1,0 +1,56 @@
+// Picking what goes on a keep: a row of tiles, each thing drawn as it looks, and the
+// facts about it in a few words.
+import { h, icon } from './dom.js';
+import { GEAR_SHOTS } from '../core/gear.js';
+import { drawRunningGear } from '../render/castleart.js';
+
+export const SPOTS = { offense: 'Offense', defense: 'Defense' };
+
+/** When each perk does its work, and what it does at a level. */
+export const PERK_FACTS = {
+  powder: { when: 'Always on', effect: (l) => `+${5 * l}% damage` },
+  watchtower: { when: 'Always on', effect: (l) => `+${12 * l}% aim line` },
+  drums: { when: 'Always on', effect: (l) => `Fury fills ${20 * l}% faster` },
+  ballista: { when: `Every ${GEAR_SHOTS.ballista.every} turns`, effect: (l) => `${GEAR_SHOTS.ballista.dmg(l)} damage a bolt` },
+  pitch: { when: 'After your shot', effect: (l) => `${15 * l}% chance of fire` },
+  mortar: { when: `Every ${GEAR_SHOTS.mortar.every} turns`, effect: (l) => `${GEAR_SHOTS.mortar.dmg(l)} damage a shell` },
+  bulwark: { when: 'Always on', effect: (l) => `Ground floor +${10 * l}% health` },
+  buckets: { when: 'Always on', effect: (l) => `Burn and acid ${18 * l}% weaker` },
+  crew: { when: 'Each of your turns', effect: (l) => `Patches ${7 * l} health` },
+  anchor: { when: 'Always on', effect: (l) => `Shoved ${15 * l}% less` },
+  wool: { when: 'Always on', effect: (l) => `Heroes take ${7 * l}% less` },
+  shields: { when: 'Always on', effect: (l) => `Rooms take ${5 * l}% less` },
+  ward: { when: 'Until used up', effect: (l) => `Swallows ${Math.ceil(l / 2)} shot${l > 2 ? 's' : ''}` },
+  gargoyle: { when: 'Each shot at you', effect: (l) => `${6 * l}% chance to swat it` },
+};
+
+/** The front end of the hull on a set of wheels, large enough to tell them apart. */
+export function wheelArt(id, width = 76, height = 56) {
+  const canvas = h('canvas', { width: width * 2, height: height * 2, style: `width:${width}px;height:${height}px`, class: 'wheel-art', 'aria-hidden': 'true' });
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(2, 0, 0, 2, 0, 0);
+  // Balloons stand far taller than any wheel, and out to the side.
+  const tall = id === 'balloons';
+  const k = height / (tall ? 134 : 50);
+  ctx.translate(width / 2 - (tall ? 80 : 55) * k, height - 3);
+  ctx.scale(k, k);
+  drawRunningGear(ctx, id, 0, 0);
+  return canvas;
+}
+
+/**
+ * items: [{ id, name, art, level, locked, used }]. `used` is the one in place (ticked),
+ * `locked` one not yet owned; `chosen` is the one being looked at.
+ */
+export const tileRow = (items, chosen, pick, extra = '') => h('div', { class: `tiles ${extra}` }, items.map((item) => h('button', {
+  class: `tile${item.id === chosen ? ' on' : ''}${item.locked ? ' locked' : ''}${item.used ? ' used' : ''}`,
+  title: item.name,
+  'aria-label': `${item.name}${item.level ? `, level ${item.level}` : ''}${item.used ? ', in place' : item.locked ? ', not owned' : ''}`,
+  'aria-pressed': String(item.id === chosen),
+  onclick: () => pick(item.id),
+},
+item.art,
+h('span', null, item.name),
+item.level ? h('i', { class: 'lvl' }, String(item.level)) : null,
+item.used ? h('i', { class: 'tick' }, icon('check', 22)) : null,
+item.locked ? h('i', { class: 'lock' }, icon('lock', 17)) : null)));

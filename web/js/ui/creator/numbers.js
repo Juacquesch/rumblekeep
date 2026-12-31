@@ -42,7 +42,7 @@ export function keepNumbers(ctx, { castle, crew }, project, scale, onlyHurt = fa
   }
   for (const mount of castle.mounts) {
     if (mount.hp <= 0 || (onlyHurt && mount.hp >= mount.max)) continue;
-    const at = mountPos(castle, mount.col);
+    const at = mountPos(castle, mount);
     const p = project(at.x, at.y + 18);
     pill(ctx, String(Math.ceil(mount.hp)), p.x, p.y, size, '#9fd8ff', 'center');
   }

@@ -2,19 +2,21 @@
 import { h, heroPortrait, icon, clear } from '../dom.js';
 import { app, show, register, rerender, modal, toast } from '../app.js';
 import { openBench, saveBenchData } from './data.js';
-import { keepStage, roomName } from '../screens/workshop.js';
+import { keepStage, roomName } from '../keepstage.js';
+import { tileRow, PERK_FACTS, SPOTS } from '../gearpick.js';
+import { foundationSpots } from '../../core/progression.js';
+import { BASE_H, CELL_H } from '../../core/config.js';
 import { worldArt } from '../keep.js';
 import { gearIcon } from '../gearicon.js';
 import * as bench from '../../core/bench.js';
 import {
-  roomAt, baseOf, buildSpots, canDemolish, crewLimit, beamLimit, BEAM_ROOMS, MAX_ROOMS,
+  roomAt, buildSpots, canDemolish, crewLimit, beamLimit, BEAM_ROOMS, MAX_ROOMS,
 } from '../../core/shape.js';
 import { HEROES, HERO_BY_ID, RARITIES, MAX_HERO_LEVEL } from '../../core/data/heroes.js';
-import { PERKS, MAX_PERK_LEVEL } from '../../core/data/perks.js';
+import { PERKS, PERK_BY_ID, MAX_PERK_LEVEL } from '../../core/data/perks.js';
 import { WHEELS, MAX_WHEEL_LEVEL } from '../../core/data/wheels.js';
 import { BIOMES, BIOME_BY_ID } from '../../core/data/biomes.js';
 import { MAX_WALL, wallName, wallHealth } from '../../core/walls.js';
-import { mountable } from '../../core/castle.js';
 import { loadoutOf } from '../../core/profile.js';
 import { wallImage } from '../../render/castleart.js';
 import { play } from '../../audio/sound.js';
@@ -22,6 +24,7 @@ import { play } from '../../audio/sound.js';
 let which = 'mine'; // whose keep is on the stage
 let tab = 'room';
 let chosen = null; // { c, r }
+let laying = false; // clicks on the keep lay and lift foundations
 
 const spec = () => app.bench[which];
 const other = () => (which === 'mine' ? 'foe' : 'mine');
@@ -37,6 +40,13 @@ function changed(sound = 'click') {
 function deny(message) {
   play('deny');
   toast(message, 'bad');
+}
+
+const beamedAt = (c, r) => spec().beams.some((b) => b.col === c && b.row === r);
+
+function layBeam(c, r) {
+  if (bench.toggleBeam(spec(), c, r)) changed('place');
+  else deny(`Foundations come with ${BEAM_ROOMS[0]} rooms.`);
 }
 
 const stepper = (label, value, lo, hi, set, text = String(value)) => h('div', { class: 'stepper' },
@@ -73,6 +83,19 @@ function stage() {
     width: Math.round(Math.max(440, Math.min(820, innerWidth - 470))),
     height: Math.round(Math.max(300, Math.min(580, innerHeight - 290))),
   };
+  if (laying) {
+    return keepStage(rooms, bench.toLoadout(spec()), (place) => foundationSpots(rooms).map(({ col, row }) => {
+      const laid = beamedAt(col, row);
+      const name = `${roomName(rooms, col, row)}, underneath`;
+      return h('button', {
+        class: `beam-spot${laid ? ' on' : ''}`,
+        style: place(col, row, BASE_H + row * CELL_H + 11, 22), // the gap under this room
+        title: laid ? `Take up the foundation in ${name}` : `Lay a foundation in ${name}`,
+        'aria-label': laid ? `Foundation in ${name}. Take it up` : `Lay a foundation in ${name}`,
+        onclick: () => layBeam(col, row),
+      }, laid ? '' : '+');
+    }), { size, cutaway: true });
+  }
   const pick = (c, r) => {
     chosen = { c, r };
     tab = 'room';
@@ -90,7 +113,7 @@ function stage() {
         title: `${who}${wallName(room.w)} · ${roomName(rooms, room.c, room.r)}`,
         'aria-label': `${who}${wallName(room.w)} room, ${roomName(rooms, room.c, room.r)}`,
         onclick: () => pick(room.c, room.r),
-      }, member ? [heroPortrait(member.type, 40), h('i', null, String(member.level))] : null);
+      }, member ? h('i', null, String(member.level)) : null);
     }),
     ...spots.map((s) => h('button', {
       class: `build-spot${on(s.c, s.r)}`,
@@ -105,7 +128,7 @@ function stage() {
         changed('place');
       },
     }, h('span', null, '+'))),
-  ], spots.some((spot) => !rooms.some((room) => room.r >= spot.r)) ? 1 : 0, size);
+  ], { spare: spots.some((spot) => !rooms.some((room) => room.r >= spot.r)) ? 1 : 0, size, cutaway: true });
 }
 
 // ---- The panel beside it ----
@@ -188,13 +211,10 @@ function roomPanel() {
           changed();
         },
       }, 'Take out') : null),
-    r > 0 ? h('h4', null, 'Under this room') : null,
-    r > 0 ? (beams
-      ? toggle(`Foundation (${s.beams.length} of ${beams} in use)`, beamed, () => {
-        bench.toggleBeam(s, c, r);
-        changed('place');
-      })
-      : h('p', { class: 'hint' }, `Foundations come with ${BEAM_ROOMS[0]} rooms.`)) : null,
+    h('h4', null, 'Foundation', h('em', null, `${s.beams.length} of ${beams} in use`)),
+    r > 0 && beams
+      ? h('button', { class: `btn small ${beamed ? 'plain' : 'green'}`, onclick: () => layBeam(c, r) }, beamed ? 'Take up the foundation' : 'Lay one under this room')
+      : h('p', { class: 'hint' }, beams ? 'Foundations go under upper rooms. Pick one, or use the Foundations button under the keep.' : `Foundations come with ${BEAM_ROOMS[0]} rooms.`),
     h('div', { class: 'tear' },
       canDemolish(s.rooms, c, r)
         ? h('button', {
@@ -228,32 +248,33 @@ function heroesPanel() {
 
 function gearPanel() {
   const s = spec();
-  const { slots, used } = bench.perkUse(s);
-  const { from, width } = baseOf(s.rooms);
-  const row = (perk) => {
-    const level = s.perks[perk.id] || 0;
-    return h('div', { class: `bench-perk${level ? ' on' : ''}`, title: perk.desc },
-      h('div', { class: 'line' },
-        gearIcon(perk.id, 36),
-        h('b', { class: 'grow' }, perk.name),
-        stepper(`${perk.name}`, level, 0, MAX_PERK_LEVEL, (v) => {
-          if (bench.setPerk(s, perk.id, v)) changed();
-          else deny(`No free ${perk.side} place. Turn another one off, or build more rooms.`);
-        }, level ? `Lv ${level}` : 'Off')),
-      level && mountable(perk.id) ? h('div', { class: 'under-col' },
-        h('small', null, 'Under ground room'),
-        Array.from({ length: width }, (_, i) => h('button', {
-          class: s.mounts[perk.id] === from + i ? 'on' : '',
-          onclick: () => {
-            bench.mountPerk(s, perk.id, from + i);
-            changed('place');
-          },
-        }, String(i + 1)))) : null);
-  };
-  return ['offense', 'defense'].map((side) => [
-    h('h3', null, side === 'offense' ? 'Offense' : 'Defense', h('em', null, `${used[side]} of ${slots[side]} places`)),
-    PERKS.filter((p) => p.side === side).map(row),
-  ]);
+  return Object.entries(SPOTS).map(([spot, label]) => {
+    const id = bench.perkIn(s, spot);
+    const level = id ? s.perks[id] : 0;
+    const items = [
+      { id: '', name: 'Empty', art: h('i', { class: 'none' }), used: !id },
+      ...PERKS.filter((perk) => perk.side === spot).map((perk) => ({
+        id: perk.id, name: perk.name, art: gearIcon(perk.id, 40), used: id === perk.id, level: id === perk.id ? level : 0,
+      })),
+    ];
+    return [
+      h('h3', null, `${label} spot`),
+      // A newcomer takes over the level of what stood there, to compare like with like.
+      tileRow(items, id || '', (next) => {
+        if (next) bench.setPerk(s, next, level || 1);
+        else if (id) bench.setPerk(s, id, 0);
+        changed('place');
+      }, 'small wrap'),
+      id ? h('div', { class: 'bench-perk on' },
+        h('div', { class: 'line' },
+          h('b', { class: 'grow' }, PERK_BY_ID[id].name),
+          stepper(PERK_BY_ID[id].name, level, 1, MAX_PERK_LEVEL, (v) => {
+            bench.setPerk(s, id, v);
+            changed();
+          }, `Lv ${level}`)),
+        h('small', null, `${PERK_FACTS[id].effect(level)} · ${PERK_FACTS[id].when.toLowerCase()}`)) : null,
+    ];
+  });
 }
 
 function wheelsPanel() {
@@ -385,6 +406,7 @@ function copy(source, message) {
 /** Back to the real game, leaving the bench as it is. */
 export function leaveCreator() {
   app.inCreator = false;
+  laying = false;
   show('menu');
 }
 
@@ -423,7 +445,17 @@ register('creator', (root) => {
           h('button', { class: 'btn small plain', onclick: () => copy(loadoutOf(app.profile), 'Copied from your real keep.') }, 'Copy my real keep'),
           h('button', { class: 'btn small plain', onclick: () => copy(app.bench[other()], `Copied from ${NAMES[other()].toLowerCase()}.`) }, `Copy ${NAMES[other()].toLowerCase()}`),
           h('button', { class: 'btn small plain', onclick: () => { play('click'); saveSetup(); } }, 'Save…'),
-          h('button', { class: 'btn small plain', onclick: () => { play('click'); loadSetup(); } }, 'Load…'))),
+          h('button', { class: 'btn small plain', onclick: () => { play('click'); loadSetup(); } }, 'Load…'),
+          h('button', {
+            class: `btn small ${laying ? 'gold' : 'plain'}`,
+            'aria-pressed': String(laying),
+            onclick: () => {
+              if (!laying && !beamLimit(s.rooms.length)) return deny(`Foundations come with ${BEAM_ROOMS[0]} rooms.`);
+              laying = !laying;
+              play('click');
+              return rerender();
+            },
+          }, icon('stone', 18), laying ? 'Done with foundations' : `Foundations ${s.beams.length}/${beamLimit(s.rooms.length)}`))),
       h('section', { class: 'panel bench-side' },
         h('div', { class: 'seg wide' }, TABS.map(([id, label]) => h('button', {
           class: tab === id ? 'on' : '',

@@ -6,6 +6,7 @@ import { WHEEL_BY_ID } from '../../core/data/wheels.js';
 import { PERK_BY_ID } from '../../core/data/perks.js';
 import { setCrew, placeFoundation } from '../../core/progression.js';
 import { winReward } from '../../core/economy.js';
+import { loadoutOf } from '../../core/profile.js';
 import { gearIcon } from '../gearicon.js';
 import { aiSkill } from '../../core/ai.js';
 import { play } from '../../audio/sound.js';
@@ -25,6 +26,7 @@ register('warroom', (root) => {
     setCrew: (crew) => setCrew(p, crew),
     beams: p.castle.beams,
     layBeam: (col, row) => placeFoundation(p, col, row),
+    loadout: () => loadoutOf(p),
   });
   const wheels = WHEEL_BY_ID[p.wheels.equipped];
   const skill = aiSkill(p.level, p.rankPoints);

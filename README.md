@@ -79,7 +79,7 @@ In the workshop, click a **+** to add a room and click a room to work on it.
 - Above the ground, one room may hang out on each side of the second floor. It falls with the room it hangs from, unless a foundation holds it.
 - Every room is a castle level and costs more than the last; ground floor rooms cost double. Tearing one down gives back half.
 - Three heroes to start, a fourth at 9 rooms, then one more for every three, up to 10.
-- Perks hang under ground floor rooms of your choosing. Hits there wear them down, and a broken perk stays off for the rest of the battle.
+- There are two spots in the hull, one for offense and one for defense. Under the **Offense** and **Defense** tabs you pick what stands in each from a row of tiles. Hits on the room above a spot wear its gear down, and broken gear stays off for the rest of the battle.
 - **Offense:** Powder Cellar (more damage), Watchtower (longer aim line), War Drums (Royal Fury fills faster), Pitch Cauldron (may set a room alight), Siege Ballista (shoots a bolt every third turn) and Siege Mortar (lobs a shell every fourth).
 - **Defense:** Bulwark Base (stronger ground floor), Bucket Brigade (weaker burn and acid), Repair Crew, Anchor Chains (less shoving), Wool Bales (less harm to heroes), Shield Wall (less damage to rooms), Ward Stone and Gargoyle Sentry (stop shots).
 

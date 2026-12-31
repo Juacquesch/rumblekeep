@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  specFrom, toLoadout, buildRoom, tearDown, setPerk, placeHero, setHeroLevel, toggleBeam, perkUse,
+  specFrom, toLoadout, buildRoom, tearDown, setPerk, placeHero, setHeroLevel, toggleBeam, perkIn,
   newBench, repairBench, keepSetup, measureShot, tallyShot,
 } from '../web/js/core/bench.js';
 import { createBattle, fire, resolveAll, skip } from '../web/js/core/battle.js';
@@ -44,14 +44,17 @@ test('a bench keep can be built to the largest size and stays within the rules',
   assert.ok(tearDown(spec, spec.rooms.at(-1).c, spec.rooms.at(-1).r));
 });
 
-test('perks, foundations and heroes keep to the places a keep of that size has', () => {
+test('perks, foundations and heroes keep to the places a keep has', () => {
   const spec = specFrom({ rooms: block(2, 2), crew: [{ type: 'cannoneer' }] });
   assert.ok(setPerk(spec, 'powder', 9));
   assert.equal(spec.perks.powder, 5);
-  assert.ok(!setPerk(spec, 'drums', 1), 'a small keep has one offense place');
-  assert.deepEqual(perkUse(spec).used, { offense: 1, defense: 0 });
-  assert.ok(setPerk(spec, 'powder', 0));
-  assert.ok(setPerk(spec, 'drums', 2));
+  assert.equal(perkIn(spec, 'offense'), 'powder');
+  assert.equal(perkIn(spec, 'defense'), null);
+  assert.ok(setPerk(spec, 'drums', 2), 'the newcomer takes the spot');
+  assert.deepEqual(spec.perks, { drums: 2 });
+  assert.ok(setPerk(spec, 'wool', 3));
+  assert.ok(setPerk(spec, 'drums', 0));
+  assert.deepEqual(spec.perks, { wool: 3 }, 'the other spot is left alone');
   assert.ok(!toggleBeam(spec, 0, 1), 'no foundations before six rooms');
   assert.ok(placeHero(spec, 'cannoneer', 1, 1));
   assert.deepEqual([spec.crew[0].col, spec.crew[0].row], [1, 1]);

@@ -1,9 +1,9 @@
 // Setting up a keep before a fight: heroes into rooms, foundations under them, and a world.
 import { h, heroPortrait, icon } from './dom.js';
 import { app, rerender, save, toast } from './app.js';
-import { roomAt, crewLimit, towerColumns } from '../core/shape.js';
+import { crewLimit } from '../core/shape.js';
 import { wallName, wallHealth } from '../core/walls.js';
-import { wallImage } from '../render/castleart.js';
+import { keepStage, roomName } from './keepstage.js';
 import { HERO_BY_ID, HEROES, RARITIES } from '../core/data/heroes.js';
 import { BIOMES } from '../core/data/biomes.js';
 import { play } from '../audio/sound.js';
@@ -19,8 +19,28 @@ export function letGo() {
   laying = false;
 }
 
+/** How large the opened keep is drawn between the other panels. */
+const editorSize = () => ({
+  width: Math.round(Math.max(360, Math.min(720, innerWidth - 2 * 300 - 160))),
+  height: Math.round(Math.max(260, Math.min(560, innerHeight - 320))),
+});
+
+/** What a room does with a hero card dragged onto it. */
+export const dropTarget = (p, drop) => ({
+  ondragover: (e) => {
+    e.preventDefault();
+    e.currentTarget.classList.add('over');
+  },
+  ondragleave: (e) => e.currentTarget.classList.remove('over'),
+  ondrop: (e) => {
+    e.preventDefault();
+    const type = e.dataTransfer.getData('text/plain');
+    if (HERO_BY_ID[type] && p.heroes[type].unlocked) drop(type);
+  },
+});
+
 /** The crew after putting `type` in a room, swapping with whoever is there. Null if it cannot. */
-function moved(crew, limit, type, col, row) {
+export function moved(crew, limit, type, col, row) {
   const next = crew.map((m) => ({ ...m }));
   const moving = next.find((m) => m.type === type);
   const there = next.find((m) => m.col === col && m.row === row);
@@ -39,9 +59,9 @@ function moved(crew, limit, type, col, row) {
 
 /**
  * The parts of the screen that arrange one player's keep.
- * side: { crew, setCrew(list), beams, layBeam(col, row) }
+ * side: { crew, setCrew(list), beams, layBeam(col, row), loadout() }
  */
-export function keepEditor(side) {
+export function keepEditor(side, size = editorSize()) {
   const p = app.profile;
   const built = p.castle.rooms;
   const limit = crewLimit(built.length);
@@ -64,62 +84,38 @@ export function keepEditor(side) {
     done();
   };
 
-  const first = Math.min(...built.map((room) => room.c));
-  const cols = 1 + Math.max(...built.map((room) => room.c)) - first;
   const rows = 1 + Math.max(...built.map((room) => room.r));
-  const towers = towerColumns(built);
-
-  const rooms = h('div', { class: `grid${laying ? ' laying' : ''}`, style: `grid-template-columns:repeat(${cols}, auto)` });
-  for (let row = rows - 1; row >= 0; row--) {
-    for (let col = first; col < first + cols; col++) {
-      const room = roomAt(built, col, row);
-      if (!room) {
-        rooms.append(h('i', { class: 'cell void' }, h('i', { class: 'room' })));
-        continue;
-      }
-      const member = side.crew.find((m) => m.col === col && m.row === row);
-      const wall = room.w;
-      const beamed = side.beams.some((b) => b.col === col && b.row === row);
-      const top = roomAt(built, col, row + 1) ? '' : towers.has(col) ? ' tower' : ' top';
-      rooms.append(h('div', { class: `cell${top}` }, h('button', {
-        class: `room${member ? ' filled' : ''}${held && member?.type === held ? ' held' : ''}${beamed ? ' beamed' : ''}`,
-        style: `--wall:url(${wallImage(wall)})`,
-        title: `${member ? `${HERO_BY_ID[member.type].name} · ` : ''}${wallName(wall)} room · ${wallHealth(wall, p.castle.level)} health`,
-        draggable: member && !laying ? 'true' : null,
-        onclick: () => {
-          if (laying) {
-            const result = side.layBeam(col, row);
-            play(result.ok ? 'place' : 'deny');
-            if (!result.ok) toast(result.error, 'bad');
-            done();
-          } else if (held) drop(held, col, row);
-          else if (member) {
-            held = member.type;
-            play('click');
-            rerender();
-          }
-        },
-        ondragstart: (e) => e.dataTransfer.setData('text/plain', member.type),
-        ondragover: (e) => {
-          e.preventDefault();
-          e.currentTarget.classList.add('over');
-        },
-        ondragleave: (e) => e.currentTarget.classList.remove('over'),
-        ondrop: (e) => {
-          e.preventDefault();
-          const type = e.dataTransfer.getData('text/plain');
-          if (HERO_BY_ID[type] && p.heroes[type].unlocked) drop(type, col, row);
-        },
-      }, member
-        ? [heroPortrait(member.type, 70), h('span', null, `${HERO_BY_ID[member.type].name} · ${p.heroes[member.type].level}`)]
-        : h('span', { class: 'empty' }, '+'))));
+  const click = (col, row, member) => {
+    if (laying) {
+      const result = side.layBeam(col, row);
+      play(result.ok ? 'place' : 'deny');
+      if (!result.ok) toast(result.error, 'bad');
+      done();
+    } else if (held) drop(held, col, row);
+    else if (member) {
+      held = member.type;
+      play('click');
+      rerender();
     }
-  }
-
-  // Past six columns or four floors the rooms are too small to carry names.
-  const keep = h('div', { class: `keep${cols > 6 || rows > 4 ? ' dense' : ''}`, style: `--cols:${cols};--rows:${rows}` },
-    rooms,
-    h('div', { class: 'axles' }, icon('wheel', 58), icon('wheel', 58)),
+  };
+  const keep = h('div', { class: `keep-open${laying ? ' laying' : ''}` },
+    keepStage(built, side.loadout(), (place) => built.map((room) => {
+      const { c: col, r: row } = room;
+      const member = side.crew.find((m) => m.col === col && m.row === row);
+      const who = member ? `${HERO_BY_ID[member.type].name} · ` : '';
+      return h('button', {
+        class: `seat${member ? ' filled' : ''}${held && member?.type === held ? ' held' : ''}`,
+        style: place(col, row),
+        title: `${who}${wallName(room.w)} room · ${wallHealth(room.w, p.castle.level)} health`,
+        'aria-label': `${who}${wallName(room.w)} room, ${roomName(built, col, row)}`,
+        draggable: member && !laying ? 'true' : null,
+        onclick: () => click(col, row, member),
+        ondragstart: (e) => e.dataTransfer.setData('text/plain', member.type),
+        ...dropTarget(p, (type) => drop(type, col, row)),
+      }, member
+        ? [h('span', null, HERO_BY_ID[member.type].name), h('i', null, String(p.heroes[member.type].level))]
+        : h('b', null, '+'));
+    }), { size, cutaway: true }),
     h('div', { class: 'facing' }, h('span', null, 'Back'), h('span', null, 'Faces the enemy ▶')));
 
   let tip = 'Drag a hero onto a room, or click a hero and then a room.';

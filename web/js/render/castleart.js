@@ -1,13 +1,13 @@
 // Castles: walls by material, damage, roofs, banners, wheels and fitted gadgets.
 import { CELL_W, CELL_H, BASE_H } from '../core/config.js';
 import { PAINT_BY_ID, BANNER_BY_ID } from '../core/data/cosmetics.js';
-import { heroPos, halfSpan } from '../core/castle.js';
+import { heroPos, halfSpan, portX, PORT_W, PORT_H, BASE_PORT_Y } from '../core/castle.js';
 import { towerColumns } from '../core/shape.js';
 import { grounded, hasFloor, holds } from '../core/structure.js';
 import { wallMaterial, cover, isBroken, isCut, brokenCount, PIECES } from '../core/walls.js';
 import { rr, circle, poly, inked, shade, noise, star, flame, trailing, INK } from './draw.js';
 import { drawHero } from './heroart.js';
-import { drawGear, gearAge, GEAR_W } from './gearart.js';
+import { drawGear, gearAge } from './gearart.js';
 
 // Timber, stone, iron, steel, mithril, adamant.
 export const MATERIAL_COLORS = ['#b97f47', '#b4ab9d', '#6f7482', '#a9bcd4', '#86d0c2', '#584690'];
@@ -402,61 +402,50 @@ function wheel(ctx, id, x, r, angle) {
 }
 
 /** Running gear under the ground floor, as wide as the base. */
+/** The wooden hull the rooms stand on, deep enough to take the two spots for gear. */
+function hull(ctx, half) {
+  const top = -BASE_H;
+  ctx.beginPath();
+  ctx.moveTo(-half - 7, top + 6);
+  ctx.lineTo(half + 7, top + 6);
+  ctx.lineTo(half + 7, -22);
+  ctx.quadraticCurveTo(half + 6, -9, half - 8, -8);
+  ctx.lineTo(-half + 8, -8);
+  ctx.quadraticCurveTo(-half - 6, -9, -half - 7, -22);
+  ctx.closePath();
+  inked(ctx, '#8a5a34', 2.8);
+  line(ctx, -half - 5, -25, half + 5, -25, 'rgba(20,12,24,0.35)', 1.6);
+  line(ctx, -half - 3, -15, half + 3, -15, 'rgba(20,12,24,0.35)', 1.6);
+  // Iron straps at both ends.
+  for (const x of [-half + 3, half - 8]) {
+    rect(ctx, x, top + 7, 5, BASE_H - 16, '#565c6e');
+    for (const y of [-29, -13]) rivet(ctx, x + 2.5, y, '#d5dbe6');
+  }
+  // The deck beam the walls stand on.
+  rr(ctx, -half - 11, top - 1, half * 2 + 22, 9, 4);
+  inked(ctx, '#7a4f2c', 2.6);
+  ctx.fillStyle = '#c99a62';
+  for (let x = -half + 8; x < half - 4; x += 24) ctx.fillRect(x, top + 2, 4, 3);
+}
+
+/** Where the axles sit: one at each end, and in pairs on a long keep, clear of the two spots. */
+function axles(base) {
+  const half = (base * CELL_W) / 2;
+  const end = base === 2 ? half - 1 : half - 7;
+  const xs = [-end, end];
+  if (base >= 5) xs.push(-(end - 38), end - 38);
+  if (base >= 7) xs.push(-(end - 76), end - 76);
+  return xs;
+}
+
 function undercarriage(ctx, castle, t) {
   const half = (castle.base * CELL_W) / 2;
   const { wheels } = castle;
   const id = wheels.id;
-  const r = id === 'mammoth' ? 22 : 18;
+  const r = id === 'mammoth' ? 20 : 17;
   const angle = castle.travel / r;
-  // A wheel at each end, and on a wide base more where two rooms meet, clear of what hangs between.
-  const joints = castle.base >= 4 ? [Math.floor(castle.base / 2), Math.ceil(castle.base / 2)] : [];
-  if (castle.base >= 7) joints.push(2, castle.base - 2);
-  const busy = new Set((castle.mounts || []).map((m) => m.col - 1));
-  const free = joints.filter((j) => !busy.has(j - 1) && !busy.has(j));
-  const xs = [-half - 12, half + 12, ...new Set(free.map((j) => -half + j * CELL_W))];
-  if (id === 'sled') {
-    ctx.lineCap = 'round';
-    for (const x of xs) {
-      ctx.fillStyle = '#7a4f2c';
-      ctx.fillRect(x - 3, -BASE_H, 6, BASE_H - 6);
-    }
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 10;
-    const run = () => {
-      ctx.beginPath();
-      ctx.moveTo(-half - 6, -5);
-      ctx.lineTo(half - 4, -5);
-      ctx.quadraticCurveTo(half + 22, -6, half + 14, -26);
-      ctx.stroke();
-    };
-    ctx.save();
-    ctx.scale(castle.facing, 1);
-    run();
-    ctx.strokeStyle = '#b9c6d8';
-    ctx.lineWidth = 6;
-    run();
-    ctx.restore();
-  } else if (id === 'treads') {
-    rr(ctx, -half - 6, -34, half * 2 + 12, 36, 18);
-    inked(ctx, '#3c3a45', 3);
-    ctx.strokeStyle = '#8b8798';
-    ctx.lineWidth = 3;
-    const offset = ((castle.travel % 14) + 14) % 14;
-    for (let x = -half + offset; x < half; x += 14) {
-      ctx.beginPath();
-      ctx.moveTo(x, -34);
-      ctx.lineTo(x + 3, -28);
-      ctx.moveTo(x, 2);
-      ctx.lineTo(x + 3, -4);
-      ctx.stroke();
-    }
-    for (let x = -half + 14; x <= half - 12; x += (half * 2 - 26) / (castle.base + 1)) {
-      circle(ctx, x, -16, 10);
-      inked(ctx, '#77808f', 2);
-      circle(ctx, x, -16, 3);
-      inked(ctx, '#2d2b36', 0);
-    }
-  } else if (id === 'balloons') {
+  const xs = axles(castle.base);
+  if (id === 'balloons') {
     for (const d of [-1, 1]) {
       const bx = d * (half + 26 + (castle.overhang ? CELL_W : 0)); // clear of a room on the side
       const by = -BASE_H - 56 + Math.sin(t * 1.7 + d) * 4;
@@ -475,26 +464,65 @@ function undercarriage(ctx, castle, t) {
       ctx.ellipse(bx - 8, by - 10, 6, 11, 0.5, 0, Math.PI * 2);
       inked(ctx, 'rgba(255,255,255,0.35)', 0);
     }
-    for (let x = -half + 20; x < half; x += 40) flame(ctx, x, -BASE_H + 30, 9, t, x);
-  } else {
+    for (let x = -half + 20; x < half; x += 40) flame(ctx, x, 6, 9, t, x);
+  }
+  hull(ctx, half);
+  if (id === 'sled') {
+    ctx.lineCap = 'round';
+    for (const x of xs) {
+      ctx.fillStyle = '#7a4f2c';
+      ctx.fillRect(x - 3, -14, 6, 10);
+    }
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 10;
+    const run = () => {
+      ctx.beginPath();
+      ctx.moveTo(-half - 6, -5);
+      ctx.lineTo(half - 4, -5);
+      ctx.quadraticCurveTo(half + 22, -6, half + 14, -26);
+      ctx.stroke();
+    };
+    ctx.save();
+    ctx.scale(castle.facing, 1);
+    run();
+    ctx.strokeStyle = '#b9c6d8';
+    ctx.lineWidth = 6;
+    run();
+    ctx.restore();
+  } else if (id === 'treads') {
+    rr(ctx, -half - 6, -19, half * 2 + 12, 21, 10);
+    inked(ctx, '#3c3a45', 3);
+    ctx.strokeStyle = '#8b8798';
+    ctx.lineWidth = 3;
+    const offset = ((castle.travel % 14) + 14) % 14;
+    for (let x = -half + offset; x < half; x += 14) {
+      ctx.beginPath();
+      ctx.moveTo(x, -19);
+      ctx.lineTo(x + 3, -15);
+      ctx.moveTo(x, 2);
+      ctx.lineTo(x + 3, -2);
+      ctx.stroke();
+    }
+    for (let x = -half + 8; x <= half - 6; x += (half * 2 - 14) / (castle.base * 2)) {
+      circle(ctx, x, -8.5, 7);
+      inked(ctx, '#77808f', 2);
+      circle(ctx, x, -8.5, 2.2);
+      inked(ctx, '#2d2b36', 0);
+    }
+  } else if (id !== 'balloons') {
     for (const x of xs) {
       if (id === 'springs') {
         ctx.strokeStyle = '#c3ccd8';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        for (let i = 0; i <= 8; i++) ctx.lineTo(x + (i % 2 ? 7 : -7), -BASE_H + 2 + i * 1.6);
+        for (let i = 0; i <= 8; i++) ctx.lineTo(x + (i % 2 ? 8 : -8), -BASE_H + 9 + i * 2.4);
         ctx.stroke();
       }
       wheel(ctx, id, x, r, angle);
     }
   }
-  rr(ctx, -half - 14, -BASE_H - 2, half * 2 + 28, 11, 4);
-  inked(ctx, '#7a4f2c', 2.6);
-  ctx.fillStyle = '#c99a62';
-  for (let x = -half + 6; x < half; x += 26) ctx.fillRect(x, -BASE_H + 1, 3, 4);
 }
 
-/** A set of running gear on its own, for the workshop. Origin is the ground, under the middle. */
 export function drawRunningGear(ctx, id, travel, t) {
   ctx.lineJoin = 'round';
   undercarriage(ctx, { wheels: { id }, base: 2, travel, facing: 1, side: 0 }, t);
@@ -659,28 +687,64 @@ function roofworks(ctx, castle, paint, t) {
   ctx.restore();
 }
 
-/** Specialties stand under the ground floor room they are mounted on, between the wheels. */
-function gear(ctx, castle, paint, t) {
-  const half = (castle.cols * CELL_W) / 2;
-  for (const mount of castle.mounts) {
-    const sharing = castle.mounts.filter((m) => m.col === mount.col);
-    const wide = Math.min(GEAR_W, (CELL_W - 2) / sharing.length);
-    const x = -half + (mount.col + 0.5) * CELL_W + (sharing.indexOf(mount) - (sharing.length - 1) / 2) * wide;
-    const up = mount.hp > 0;
-    const k = Math.min(1.12, wide / (GEAR_W - 6));
-    // A plank slung from the deck carries it, so that it never floats.
-    for (const dx of [-wide / 2 + 3, wide / 2 - 3]) line(ctx, x + dx, -BASE_H + 8, x + dx, -2, INK, 2.4);
-    rr(ctx, x - wide / 2 + 1, -2.5, wide - 2, 4.5, 2);
-    inked(ctx, '#7a4f2c', 1.6);
+const GEAR_SCALE = 0.9; // of the gear's own drawing, to sit in a spot
+
+/** An arched opening in the hull. */
+function arch(ctx, x, grow = 0) {
+  const w = PORT_W / 2 + grow;
+  const bottom = -BASE_PORT_Y + grow;
+  const top = -(BASE_PORT_Y + PORT_H) - grow;
+  ctx.beginPath();
+  ctx.moveTo(x - w, bottom);
+  ctx.lineTo(x - w, top + 13);
+  ctx.quadraticCurveTo(x - w, top, x, top);
+  ctx.quadraticCurveTo(x + w, top, x + w, top + 13);
+  ctx.lineTo(x + w, bottom);
+  ctx.closePath();
+}
+
+/** The mark on a shuttered spot: crossed blades for attack, a shield for defence. */
+function spotMark(ctx, x, side) {
+  const y = -(BASE_PORT_Y + PORT_H * 0.48);
+  if (side === 'offense') {
+    for (const d of [-1, 1]) {
+      line(ctx, x - 7 * d, y - 7, x + 7 * d, y + 7, '#d5dbe6', 2.6);
+      line(ctx, x + 2 * d, y + 7, x + 7 * d, y + 2, '#d9aa4a', 2.6);
+    }
+  } else {
+    poly(ctx, [[x - 8, y - 7], [x + 8, y - 7], [x + 7, y + 2], [x, y + 9], [x - 7, y + 2]]);
+    inked(ctx, '#d5dbe6', 1.6);
+    line(ctx, x, y - 5, x, y + 6, '#565c6e', 2);
+  }
+}
+
+/** The two spots in the hull: attack at the front, defence behind it. */
+function spots(ctx, castle, paint, t) {
+  for (const side of ['defense', 'offense']) {
+    const x = portX(castle.base, side) * castle.facing;
+    const mount = castle.mounts.find((m) => m.side === side);
+    const id = mount ? mount.id : side === 'defense' && castle.perks.bulwark ? 'bulwark' : null;
+    const up = !mount || mount.hp > 0;
+    arch(ctx, x, 3);
+    inked(ctx, '#c99a62', 2.4);
+    arch(ctx, x);
+    inked(ctx, id ? '#241a2c' : '#6d4527', 1.8);
+    if (!id) {
+      for (const dx of [-10, 0, 10]) line(ctx, x + dx, -BASE_PORT_Y - 2, x + dx, -BASE_PORT_Y - PORT_H + 6, 'rgba(20,12,24,0.45)', 1.4);
+      spotMark(ctx, x, side);
+      continue;
+    }
+    rr(ctx, x - PORT_W / 2 - 3, -BASE_PORT_Y - 4, PORT_W + 6, 6, 2);
+    inked(ctx, '#7a4f2c', 1.8);
     ctx.save();
-    ctx.translate(x, -2);
-    ctx.scale(k * castle.facing, k);
-    drawGear(ctx, mount.id, { t: t + mount.col, age: gearAge(castle, mount.id), broken: !up, trim: paint.roof });
+    ctx.translate(x, -BASE_PORT_Y - 4);
+    ctx.scale(GEAR_SCALE * castle.facing, GEAR_SCALE);
+    drawGear(ctx, id, { t: t + (side === 'offense' ? 1 : 0), age: gearAge(castle, id), broken: !up, trim: paint.roof });
     ctx.restore();
-    if (up && mount.hp < mount.max) {
+    if (mount && up && mount.hp < mount.max) {
       const share = mount.hp / mount.max;
-      rect(ctx, x - wide / 2 + 3, 3.5, wide - 6, 4, 'rgba(20,12,24,0.85)');
-      rect(ctx, x - wide / 2 + 3, 3.5, (wide - 6) * share, 4, share > 0.55 ? '#6fe05a' : share > 0.25 ? '#ffc43d' : '#ff5a4a');
+      rect(ctx, x - 17, -BASE_PORT_Y + 4, 34, 4, 'rgba(20,12,24,0.85)');
+      rect(ctx, x - 17, -BASE_PORT_Y + 4, 34 * share, 4, share > 0.55 ? '#6fe05a' : share > 0.25 ? '#ffc43d' : '#ff5a4a');
     }
   }
 }
@@ -879,7 +943,7 @@ export function drawCastle(ctx, side, opts = {}) {
 
   plinth(ctx, castle);
   roofworks(ctx, castle, paint, t);
-  gear(ctx, castle, paint, t);
+  spots(ctx, castle, paint, t);
 
   // Bubble shields sit over their rooms, thinning as they soak up harm.
   castle.cells.forEach((cell) => {

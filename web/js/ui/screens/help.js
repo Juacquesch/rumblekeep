@@ -20,7 +20,7 @@ export function howToPlay() {
       card('eye', 'Look around', 'Drag the sky or ground to pan. Scroll or pinch to zoom. C shows both keeps.'),
       card('castle', 'Broken walls', 'Walls fall apart as they lose health, and a gap is a real gap: shoot through it to hit whoever is inside. Stronger materials take more punishment.'),
       card('hammer', 'Build your keep', 'In the workshop, click a + to add a room and a room to work on it. Widening the base lets the middle rise higher, and one room may hang out on each side of the second floor. Every room is a level.'),
-      card('swords', 'Perks under the keep', 'Your perks stand under the ground floor. The Siege Ballista and Siege Mortar shoot by themselves every third and fourth turn. Hits on the room above wear a perk down, and a broken one stays off for the rest of the battle. Aim low to silence a rival.'),
+      card('swords', 'Two spots in the hull', 'One for offense, one for defense: pick what stands in each in the workshop. The Siege Ballista and Siege Mortar shoot by themselves every third and fourth turn. Hits on the room above wear gear down, and broken gear stays off for the rest of the battle. Aim low to silence a rival.'),
       card('shield', 'Cave-ins', 'Break the ground floor, or cut clean through it, and the rooms above fall unless a solid one beside can hold them. Foundations from the workshop stop the fall.'),
       card('helm', 'A fair fight', 'The computer brings as many heroes as you, each as rare as one of yours and never higher in level. Castle and skill grow with you.'),
       card('trophy', 'Win the siege', `Knock out every enemy hero or bring their keep to 0%. After ${MAX_ROUNDS} rounds the healthier keep wins.`),

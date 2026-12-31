@@ -87,14 +87,15 @@ test('turnsToShot counts down to the turn a gear looses', () => {
 
 test('shields soften enemy blows only, and wool protects the heroes', () => {
   const bare = duel(keep(), keep());
-  const clad = duel(keep(), keep({ shields: 4, wool: 5 }));
+  const clad = duel(keep(), keep({ shields: 4 }));
+  const woolly = duel(keep(), keep({ wool: 5 }));
   const room = (st) => st.sides[1].castle.cells.findIndex((c, i) => !c.void && i > st.sides[1].castle.cols);
   const plain = damageCell(bare, 1, room(bare), 50, 0, []);
   const softened = damageCell(clad, 1, room(clad), 50, 0, []);
   assert.equal(softened, Math.round(plain * 0.8));
   assert.equal(damageCell(clad, 1, room(clad) + 1, 50, 1, []), 50, 'their own falls are not an enemy blow');
   assert.equal(damageHero(bare, 1, 0, 40, 0, []), 40);
-  assert.equal(damageHero(clad, 1, 0, 40, 0, []), 26);
+  assert.equal(damageHero(woolly, 1, 0, 40, 0, []), 26);
 });
 
 test('the pitch cauldron sets alight what a shot hurt most, more often the higher it is', () => {

@@ -200,8 +200,6 @@ header h1 { flex: 1; }
 .columns.scroll > section { overflow: visible; align-self: flex-start; }
 .grow { flex: 1; min-width: 0; }
 .narrow { width: 308px; flex: none; }
-.stacked { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
-.stacked > .hint { margin: 0; flex: none; }
 .center { text-align: center; }
 section.center { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .scroll { overflow: auto; min-height: 0; }
@@ -334,38 +332,19 @@ section.center { display: flex; flex-direction: column; align-items: center; gap
 .update-pill { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 3; animation: pop 0.4s both; }
 
 /* ---------- War room ---------- */
-/* The rooms shrink to fit: a level 16 keep is four wide and four high. --chrome is the height of everything else. */
-.keep-panel { display: flex; flex-direction: column; align-items: center; container-type: inline-size; --chrome: 395px; }
-.keep-panel.tabbed { --chrome: 440px; }
-.keep { margin: auto; display: flex; flex-direction: column; align-items: center; }
-/* Every room brings its own bit of timber, so the frame follows the shape of the keep. */
-.grid { display: grid; justify-content: center; filter: drop-shadow(3px 0 0 var(--ink)) drop-shadow(-3px 0 0 var(--ink)) drop-shadow(0 3px 0 var(--ink)) drop-shadow(0 -3px 0 var(--ink)); padding-top: calc(var(--size) * 0.4); }
-.cell { position: relative; padding: var(--pad, 4px); background: repeating-linear-gradient(90deg, #a86b34 0 16px, #9b602d 16px 18px); font-style: normal; }
-.cell.void { background: none; visibility: hidden; }
-.cell.top::before, .cell.tower::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; }
-/* Battlements on an ordinary column, a pointed roof on a tower. */
-.cell.top::before { height: calc(var(--size) * 0.14); background: linear-gradient(90deg, #c98d50 0 22%, transparent 22% 39%, #c98d50 39% 61%, transparent 61% 78%, #c98d50 78%); }
-.cell.tower::before { height: calc(var(--size) * 0.38); background: linear-gradient(90deg, #e0564a 0 50%, #b23a35 50%); clip-path: polygon(50% 0, 96% 82%, 100% 82%, 100% 100%, 0 100%, 0 82%, 4% 82%); }
-.axles { display: flex; justify-content: space-between; width: 82%; margin-top: -8px; position: relative; }
-.axles .icon { filter: drop-shadow(0 4px 0 rgba(0, 0, 0, 0.35)); }
-.keep { --pad: 4px; --size: max(30px, min(132px, 10.4vw, 17vh, (100cqw - 30px) / var(--cols, 3) - var(--pad) * 2 - 1px, (100vh - var(--chrome)) / (var(--rows, 3) + 0.5))); }
-.room { position: relative; display: flex; width: var(--size); height: calc(var(--size) * 0.96); padding: 0; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: linear-gradient(#3b2a4f, #2a1d3b); border: 2.5px solid var(--ink); border-radius: 10px; cursor: pointer; font-size: 12px; font-weight: 900; font-style: normal; color: #fff; box-shadow: inset 0 6px 10px rgba(0, 0, 0, 0.35); transition: transform 0.1s; }
-.room.filled { background: linear-gradient(#6a4a78, #48305a); cursor: grab; }
-/* The room's own wall frames it, faded in the middle so the hero stands out. */
-.room::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--wall) center / 100% 100%; -webkit-mask: radial-gradient(closest-side, transparent 58%, #000 128%); mask: radial-gradient(closest-side, transparent 58%, #000 128%); pointer-events: none; }
-.room > * { position: relative; }
-.room:hover { transform: scale(1.05); outline: 3px solid #fff; }
-.room.held, .room.over { outline: 4px solid var(--gold); }
-.room canvas, .mini canvas { pointer-events: none; }
-.room > span:not(.empty) { font-size: clamp(9.5px, var(--size) * 0.12, 12px); white-space: nowrap; }
-.keep.dense { --pad: 2px; }
-.keep.dense .room { border-width: 2px; border-radius: 7px; }
-.keep.dense .room > span:not(.empty) { display: none; }
-.keep.dense .room canvas { width: 88% !important; }
-.keep.dense .room .empty { font-size: 20px; }
-.room canvas { width: 66% !important; height: auto !important; aspect-ratio: 1; }
-.room .empty { color: rgba(255, 255, 255, 0.35); font-size: 30px; font-weight: 700; }
-.facing { display: flex; justify-content: space-between; width: 100%; margin-top: 8px; font-size: 12px; color: var(--muted); font-weight: 800; }
+.keep-panel { display: flex; flex-direction: column; align-items: center; }
+.keep-open { margin: auto; display: flex; flex-direction: column; align-items: center; max-width: 100%; }
+.facing { display: flex; justify-content: space-between; width: 100%; margin-top: 4px; font-size: 12px; color: var(--muted); font-weight: 800; }
+/* A room of the opened keep: click it, or drop a hero card on it. */
+.seat { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 0 0 1px; background: transparent; border: 2.5px solid transparent; border-radius: 9px; color: #fff; font: 900 10.5px/1.1 var(--font); cursor: pointer; }
+.seat.filled { cursor: grab; }
+.seat span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: clip; font-size: 9.5px; text-shadow: var(--outline); pointer-events: none; }
+.seat i { position: absolute; right: -1px; top: -1px; min-width: 15px; padding: 0 3px; border-radius: 8px; background: var(--ink); color: #ffe27a; font: 900 10px/15px var(--font); font-style: normal; pointer-events: none; }
+.seat b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; color: rgba(255, 255, 255, 0.6); pointer-events: none; }
+.seat:hover { border-color: rgba(255, 255, 255, 0.85); }
+.seat.held, .seat.over { border-color: var(--gold); box-shadow: 0 0 0 2px var(--ink), inset 0 0 14px rgba(255, 220, 90, 0.65); }
+.keep-open.laying .seat:hover { border-color: #e0a93a; }
+.mini canvas { pointer-events: none; }
 
 .roster { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); align-content: start; gap: 8px; padding: 6px 7px 8px 6px; min-height: 0; overflow: auto; }
 .mini { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; background: var(--slot); border: 2.5px solid; border-radius: 15px; padding: 7px 4px 8px; cursor: grab; position: relative; transition: transform 0.1s; }
@@ -428,14 +407,9 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 26p
 .wall-work .grow { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .wall-work p { font-size: 13px; color: var(--muted); }
 .swatch { width: 66px; height: 60px; flex: none; border: 2.5px solid var(--ink); border-radius: 10px; background-size: 100% 100%; }
-.hung { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .tear { display: flex; gap: 10px; align-items: center; border-top: 1px solid rgba(255, 255, 255, 0.12); padding-top: 10px; }
 .tear small { color: var(--muted); font-size: 12px; font-weight: 650; }
 .tear .btn { flex: none; white-space: nowrap; }
-.mounts { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; font-size: 11.5px; font-weight: 800; color: var(--muted); margin-top: 4px; }
-.mounts span { flex-basis: 100%; }
-.mounts button { width: 24px; height: 22px; padding: 0; border: 2px solid var(--ink); border-radius: 6px; background: rgba(8, 5, 26, 0.6); color: #fff; font: 900 12px/1 var(--font); cursor: pointer; }
-.mounts button.on { background: linear-gradient(#ffe063, #ff9d14); text-shadow: var(--outline); }
 .build-stage { position: relative; max-width: 100%; margin: 0 auto; }
 .build-stage .preview { width: 100% !important; height: auto !important; }
 .build-room, .build-spot { position: absolute; padding: 0; background: transparent; cursor: pointer; border-radius: 9px; }
@@ -793,10 +767,45 @@ th { font-size: 12px; color: var(--muted); }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(160, 150, 255, 0.4); border-radius: 6px; }
 
+/* ---------- What stands in the hull, and the wheels ---------- */
+.fit { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.panel.fit-card { width: 330px; flex: none; display: flex; flex-direction: column; gap: 9px; }
+.fit-card > * { flex-shrink: 0; }
+.fit-card h2 { justify-content: center; margin: 0; }
+.fit-card .row { flex-wrap: wrap; row-gap: 4px; }
+.fit-card .chip { padding-left: 11px; }
+.fit-card .delta, .fit-card .maxed { justify-content: center; }
+.fit-art { display: flex; justify-content: center; }
+.panel.fit-tiles { flex: none; padding: 7px 10px; }
+.chip.here { background: rgba(60, 190, 80, 0.3); border-color: var(--green); }
+.tiles { display: flex; gap: 9px; justify-content: center; padding: 6px 5px 3px; }
+.tile { position: relative; flex: 0 1 108px; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 2px; padding: 7px 3px 5px; border: 2.5px solid var(--ink); border-radius: 15px; background: var(--slot); color: #fff; font: 800 11px/1.15 var(--font); cursor: pointer; }
+.tile:hover { transform: translateY(-2px); }
+.tile > span { display: flex; align-items: center; justify-content: center; min-height: 2.3em; text-align: center; }
+.tile.used { background: rgba(60, 190, 80, 0.24); }
+.tile.on { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.tile.locked > canvas { filter: grayscale(1) brightness(0.62); }
+.tile .lvl { position: absolute; left: 4px; top: 4px; min-width: 17px; padding: 0 4px; border-radius: 9px; background: var(--ink); color: #ffe27a; font: 900 11px/17px var(--font); font-style: normal; }
+.tile .tick { position: absolute; right: -6px; top: -8px; }
+.tile .lock { position: absolute; right: 4px; top: 4px; }
+.tile .none { width: 40px; height: 40px; border-radius: 10px; border: 2px dashed rgba(255, 255, 255, 0.35); }
+.tiles.small { flex-wrap: wrap; justify-content: flex-start; gap: 7px; padding: 6px 4px 2px; }
+.tiles.small .tile { flex: 0 0 74px; padding: 5px 2px 4px; border-radius: 12px; font-size: 10px; }
+.port-spot { position: absolute; padding: 0; background: transparent; border: 2.5px solid transparent; border-radius: 14px 14px 6px 6px; cursor: pointer; }
+.port-spot:hover { border-color: rgba(255, 255, 255, 0.85); }
+.port-spot.on { border-color: var(--gold); box-shadow: 0 0 10px 2px rgba(255, 220, 90, 0.75); }
+
+/* ---------- Your keep above the heroes ---------- */
+.hero-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.panel.keep-strip { flex: none; display: flex; flex-direction: column; align-items: center; padding: 6px 8px; }
+.keep-strip .hint { margin: 0; }
+.keep-strip .seat span { font-size: 8.5px; }
+
 /* ---------- Smaller windows ---------- */
 @media (max-width: 1150px) {
   .fighter { width: 290px; }
   .narrow { width: 274px; }
+  .tiles.small .tile { flex-basis: 68px; }
   .detail { width: 300px; }
   .coin { min-width: 70px; padding-right: 10px; }
   .who { min-width: 150px; }
@@ -824,15 +833,16 @@ th { font-size: 12px; color: var(--muted); }
   .detail .arc-view { height: 62px; }
   .spoils { gap: 8px; }
   .versus { display: none; }
+  .fit { gap: 8px; }
+  .fit-card { gap: 6px; }
+  /* The keep and the tile already show it: the room is better spent on the buttons. */
+  .fit-art { display: none; }
+  .fit-card .hint { margin: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01s !important; animation-iteration-count: 1 !important; transition-duration: 0.01s !important; }
 }
-/* A war room tile that rests on a foundation. */
-.grid .room.beamed { border-bottom: 7px solid #e0a93a; }
-.grid.laying .room[class] { cursor: pointer; }
-.grid.laying .room:hover { outline-color: #e0a93a; }
 .pick { display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px; font-size: 12px; font-weight: 900; color: var(--muted); }
 .pick.name { flex-direction: row; align-items: center; gap: 9px; margin: 10px 0 0; }
 .keep-panel .seg { align-self: center; }
@@ -848,14 +858,13 @@ th { font-size: 12px; color: var(--muted); }
 .seg.wide button { padding: 6px 2px; }
 header .btn .icon { vertical-align: -4px; margin-right: 6px; }
 .bench-stage { justify-content: center; }
-.bench-stage .build-room canvas { position: absolute; left: 14%; top: 14%; width: 72% !important; height: auto !important; pointer-events: none; }
 .bench-stage .build-room i { position: absolute; right: 2px; bottom: 2px; min-width: 16px; padding: 0 3px; border-radius: 8px; background: var(--ink); color: #ffe27a; font: 900 11px/16px var(--font); font-style: normal; pointer-events: none; }
 .bench-stage h2 { font-size: 17px; }
 .panel.bench-side { width: 366px; flex: none; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
 .bench-side > .scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 9px; padding: 2px 4px 8px; }
 .bench-side > .scroll > * { flex: none; }
 .bench-side h3 { font-size: 16px; margin-top: 4px; }
-.bench-side h3 em { font-style: normal; font-size: 12px; color: var(--muted); margin-left: 8px; }
+.bench-side h3 em, .bench-side h4 em { font-style: normal; font-size: 12px; color: var(--muted); margin-left: 8px; }
 .bench-side h4 { font-size: 13px; color: var(--muted); margin-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.12); padding-top: 9px; }
 .bench-side .row.wrap { gap: 7px; }
 .bench-side .hint { margin: 0; }
@@ -877,10 +886,6 @@ header .btn .icon { vertical-align: -4px; margin-right: 6px; }
 .bench-perk .line { display: flex; align-items: center; gap: 9px; }
 .bench-perk b.grow { flex: 1; min-width: 0; font-size: 13.5px; }
 .bench-perk .name { flex: 1; display: flex; align-items: center; gap: 8px; font: 900 13.5px var(--font); color: #fff; background: transparent; border: 0; padding: 3px 0; cursor: pointer; text-align: left; }
-.under-col { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.under-col small { color: var(--muted); font-weight: 700; margin-right: 4px; }
-.under-col button { width: 25px; height: 23px; border-radius: 7px; border: 1.5px solid var(--ink); background: rgba(8, 5, 26, 0.6); color: #fff; font: 900 12px var(--font); cursor: pointer; }
-.under-col button.on { background: linear-gradient(#ffe063, #ff9d14); }
 .wind-set { display: flex; justify-content: center; }
 .wind-set b { min-width: 74px; }
 .pick-heroes { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; padding: 6px; }

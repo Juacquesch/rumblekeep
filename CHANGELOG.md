@@ -1,5 +1,21 @@
 # Release notes
 
+## 1.9.0
+
+Closed and open
+- On the main menu your keep now stands closed. It opens up, with see-through front walls, where you choose and place your crew: Heroes, the war room, Local PvP and creator mode.
+- The Heroes screen shows your whole keep: drag a hero onto a room to bring them along.
+
+Wheels and gear
+- The keep rides on a wooden hull with its wheels tucked under it.
+- The hull has two spots, one for offense and one for defense. Under the Offense and Defense tabs you pick from a row of tiles: the one in place is ticked and the ones you have not built are greyed out. Wheels work the same way.
+- If you had more than one of either in use, the first stays in and the rest are taken out. Nothing you bought or leveled is lost. The computer follows the same rule.
+
+Fixed
+- Foundations can be placed in creator mode: press Foundations under the keep and click a +.
+
+Online play needs this version on both Macs.
+
 ## 1.8.0
 
 Real gear under your keep

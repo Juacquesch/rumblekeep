@@ -3,7 +3,7 @@
 import { DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, FURY_MAX, clamp } from './config.js';
 import { makeRng, next, range, int, chance, pick, gauss } from './rng.js';
 import { heightAt } from './terrain.js';
-import { toLocal, heroPos, castleWidth, gridWidth, halfSpan, castleHeight, perkSlots, MAX_CASTLE_LEVEL } from './castle.js';
+import { toLocal, heroPos, castleWidth, gridWidth, halfSpan, castleHeight, MAX_CASTLE_LEVEL } from './castle.js';
 import { buildSpots, block, crewLimit, beamLimit, MIN_ROOMS, MAX_ROOMS } from './shape.js';
 import { FIELDS } from './data/fields.js';
 import { distanceToCell } from './damage.js';
@@ -471,16 +471,15 @@ export function aiLoadout(player, rng) {
   }
 
   const perks = {};
-  const caps = perkSlots(castleLevel);
   let budget = Math.floor((player.perkLevels || 0) * range(rng, 0.6, 1));
   const bag = [...PERKS];
-  const used = { offense: 0, defense: 0 };
+  const used = new Set();
   while (budget > 0 && bag.length) {
     const p = bag.splice(int(rng, 0, bag.length - 1), 1)[0];
-    if (used[p.side] >= caps[p.side]) continue;
+    if (used.has(p.side)) continue;
     const lv = Math.min(budget, int(rng, 1, Math.min(5, 1 + Math.floor(level / 4))));
     perks[p.id] = lv;
-    used[p.side]++;
+    used.add(p.side);
     budget -= lv;
   }
 
@@ -490,15 +489,11 @@ export function aiLoadout(player, rng) {
   if (level >= 10) wheels.push('treads', 'springs');
   if (level >= 14) wheels.push('mammoth', 'balloons');
 
-  const ground = rooms.filter((room) => room.r === 0);
-  const mounts = Object.fromEntries(Object.keys(perks).map((id) => [id, pick(rng, ground).c]));
-
   return {
     name: AI_NAMES[int(rng, 0, AI_NAMES.length - 1)],
     castleLevel,
     rooms,
     beams,
-    mounts,
     wheels: { id: pick(rng, wheels), level: clamp(Math.min(player.wheelLevel || 1, 1 + Math.floor((level - 1) / 4)), 1, 10) },
     perks,
     crew,

@@ -67,7 +67,7 @@ test('loadouts from anywhere are forced into shape', () => {
   assert.equal(l.crew.length, 2);
   assert.equal(l.crew[0].level, 15);
   assert.notDeepEqual([l.crew[0].col, l.crew[0].row], [l.crew[1].col, l.crew[1].row]);
-  assert.equal(Object.keys(l.perks).length, 3, 'offense slots cap the perks');
+  assert.deepEqual(Object.keys(l.perks), ['powder'], 'one spot for attack');
   assert.equal(l.wheels.id, 'oak');
   assert.equal(sanitizeLoadout(null).crew.length, 1);
 });

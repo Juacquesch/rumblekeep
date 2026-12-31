@@ -18,7 +18,7 @@ export const MAX_GAP = 1800;
 
 export const CELL_W = 60;
 export const CELL_H = 54;
-export const BASE_H = 30; // wheels and axle below the first floor
+export const BASE_H = 42; // the hull below the first floor, with its wheels and two spots for gear
 export const CHAR_R = 16;
 export const CHAR_HP = 125;
 export const FURY_MAX = 100;

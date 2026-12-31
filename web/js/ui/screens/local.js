@@ -1,15 +1,15 @@
 // Local PvP: both players set up their keeps on the same Mac before the fight.
 import { h, icon } from '../dom.js';
-import { app, show, register, header, rerender, save, toast } from '../app.js';
-import { setCrew, placeFoundation, togglePerk, equipWheels, setCosmetic, setMount, layFoundation, fitCrew, toggleEquipped } from '../../core/progression.js';
-import { ensureGuest, GUEST_NAME } from '../../core/guest.js';
-import { mountable } from '../../core/castle.js';
-import { baseOf } from '../../core/shape.js';
+import { app, show, register, header, rerender, save } from '../app.js';
+import { setCrew, placeFoundation, togglePerk, equipWheels, setCosmetic, layFoundation, fitCrew, toggleEquipped } from '../../core/progression.js';
+import { ensureGuest, guestLoadout, GUEST_NAME } from '../../core/guest.js';
+import { loadoutOf } from '../../core/profile.js';
 import { WHEEL_BY_ID } from '../../core/data/wheels.js';
-import { PERKS, PERK_BY_ID } from '../../core/data/perks.js';
+import { PERKS } from '../../core/data/perks.js';
 import { PAINTS, BANNERS } from '../../core/data/cosmetics.js';
 import { play } from '../../audio/sound.js';
 import { gearIcon } from '../gearicon.js';
+import { tileRow, SPOTS } from '../gearpick.js';
 import { keepEditor, worldPicker, chosenWorld, letGo } from '../keep.js';
 
 const tidy = (name) => name.replace(/[<>\u0000-\u001f]/g, '').slice(0, 20);
@@ -24,8 +24,7 @@ function host(p) {
     setCrew: (crew) => setCrew(p, crew),
     beams: p.castle.beams,
     layBeam: (col, row) => placeFoundation(p, col, row),
-    mounts: p.castle.mounts,
-    setMount: (id, c) => setMount(p, id, c),
+    loadout: () => loadoutOf(p),
     wheels: p.wheels.equipped,
     setWheels: (id) => equipWheels(p, id),
     equipped: p.equipped,
@@ -47,12 +46,11 @@ function visitor(p) {
     setCrew: (crew) => { g.crew = fitCrew(p, crew); },
     beams: g.beams,
     layBeam: (col, row) => layFoundation(g.beams, { col, row }, p.castle.foundations, p.castle.rooms),
-    mounts: g.mounts,
-    setMount: (id, c) => { g.mounts = { ...g.mounts, [id]: c }; },
+    loadout: () => guestLoadout(p),
     wheels: g.wheels,
     setWheels: (id) => { g.wheels = id; },
     equipped: g.equipped,
-    togglePerk: (id) => toggleEquipped(g.equipped, id, p.perks, p.castle.level),
+    togglePerk: (id) => toggleEquipped(g.equipped, id, p.perks),
     paint: g.paint,
     banner: g.banner,
     setLook: (kind, id) => { g[kind] = id; },
@@ -119,34 +117,20 @@ register('local', (root, params) => {
           choose('Wheels', side.wheels, Object.keys(p.wheels.owned).map((id) => ({ id, name: `${WHEEL_BY_ID[id].name} ${p.wheels.owned[id]}` })), side.setWheels),
           choose('Castle paint', side.paint, owned('paint', PAINTS), (id) => side.setLook('paint', id)),
           choose('Banner', side.banner, owned('banner', BANNERS), (id) => side.setLook('banner', id)),
-          perks.length ? [
-            h('h2', { style: 'margin-top:14px' }, 'Perks'),
-            h('div', { class: 'summary' }, perks.map((perk) => h('button', {
-              class: `chip toggle${side.equipped.includes(perk.id) ? ' on' : ''}`,
-              title: perk.desc,
-              'aria-pressed': String(side.equipped.includes(perk.id)),
-              onclick: () => {
-                const result = side.togglePerk(perk.id);
-                play(result.ok ? 'click' : 'deny');
-                if (!result.ok) toast(result.error, 'bad');
+          Object.entries(SPOTS).map(([spot, label]) => {
+            const mine = perks.filter((perk) => perk.side === spot);
+            if (!mine.length) return null;
+            const inPlace = side.equipped.find((id) => mine.some((perk) => perk.id === id)) || null;
+            return [
+              h('h2', { style: 'margin-top:14px' }, `${label} spot`),
+              tileRow(mine.map((perk) => ({
+                id: perk.id, name: perk.name, art: gearIcon(perk.id, 40), level: p.perks[perk.id], used: inPlace === perk.id,
+              })), inPlace, (id) => {
+                play(side.togglePerk(id).ok ? 'click' : 'deny');
                 done();
-              },
-            }, gearIcon(perk.id, 24), `${perk.name} ${p.perks[perk.id]}`))),
-            side.equipped.filter(mountable).map((id) => h('div', { class: 'mounts' },
-              h('span', null, `${PERK_BY_ID[id].name} under ground room`),
-              Array.from({ length: baseOf(p.castle.rooms).width }, (_, i) => {
-                const c = baseOf(p.castle.rooms).from + i;
-                return h('button', {
-                  class: side.mounts[id] === c ? 'on' : '',
-                  'aria-pressed': String(side.mounts[id] === c),
-                  onclick: () => {
-                    side.setMount(id, c);
-                    play('click');
-                    done();
-                  },
-                }, String(i + 1));
-              }))),
-          ] : null,
+              }, 'small'),
+            ];
+          }),
           h('h2', { style: 'margin-top:14px' }, 'World'),
           worldPicker()),
         h('button', {

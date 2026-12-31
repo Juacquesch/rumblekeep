@@ -67,7 +67,7 @@ export function fireGear(state, side, events) {
       : cellCentre(enemy.castle, pick(state.rng, rooms).i);
 
     const mount = me.castle.mounts.find((m) => m.id === id);
-    const from = mount ? mountPos(me.castle, mount.col) : { x: me.castle.x, y: me.castle.y - 14 };
+    const from = mount ? mountPos(me.castle, mount) : { x: me.castle.x, y: me.castle.y - 20 };
     const spec = {
       kind: gear.kind, gravity: gear.gravity, wind: 0, radius: gear.radius, crater: gear.crater,
       dmg: gear.dmg(level), charDmg: gear.charDmg(level), times: gear.times,

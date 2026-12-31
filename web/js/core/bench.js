@@ -2,14 +2,14 @@
 // obeys, and the same shot thrown again with its hero at other levels. No profile is
 // ever touched here.
 import {
-  sanitizeLoadout, fitCrew, fitBeams, fitPerks, fitMounts, perkSlots, MAX_CASTLE_LEVEL,
+  sanitizeLoadout, fitCrew, fitBeams, fitPerks, MAX_CASTLE_LEVEL,
 } from './castle.js';
 import {
-  block, roomAt, baseOf, legalise, canBuild, canDemolish, crewLimit, beamLimit, MIN_ROOMS,
+  block, roomAt, legalise, canBuild, canDemolish, crewLimit, beamLimit, MIN_ROOMS,
 } from './shape.js';
 import { clampWall } from './walls.js';
 import { HEROES, HERO_BY_ID, MAX_HERO_LEVEL, heroToughness } from './data/heroes.js';
-import { PERKS, PERK_BY_ID, MAX_PERK_LEVEL } from './data/perks.js';
+import { PERK_BY_ID, MAX_PERK_LEVEL } from './data/perks.js';
 import { wheelStats } from './data/wheels.js';
 import { CHAR_HP, MAX_FOUNDATIONS, clamp } from './config.js';
 import { fire, resolveAll } from './battle.js';
@@ -26,9 +26,8 @@ export function fitSpec(spec) {
   if (!spec.crew.length) spec.crew = fitCrew([{ type: 'cannoneer' }], spec.rooms);
   spec.beams = fitBeams(spec.beams, spec.rooms, MAX_FOUNDATIONS);
   const wanted = spec.perks && typeof spec.perks === 'object' ? spec.perks : {};
-  const ids = fitPerks(Object.keys(wanted).filter((id) => wanted[id] > 0), wanted, castleLevelFor(spec.rooms));
+  const ids = fitPerks(Object.keys(wanted).filter((id) => wanted[id] > 0), wanted);
   spec.perks = Object.fromEntries(ids.map((id) => [id, clamp(Math.round(wanted[id]), 1, MAX_PERK_LEVEL)]));
-  spec.mounts = fitMounts(spec.mounts, ids, spec.rooms);
   const wheels = wheelStats(spec.wheels?.id, spec.wheels?.level);
   spec.wheels = { id: wheels.id, level: wheels.level };
   spec.paint = String(spec.paint || 'classic').slice(0, 20);
@@ -44,7 +43,6 @@ export function specFrom(source, name) {
     rooms: s.rooms || block(3, 2),
     beams: s.beams || [],
     perks: s.perks || {},
-    mounts: s.mounts || {},
     wheels: s.wheels,
     crew: s.crew || [],
     paint: s.paint,
@@ -140,36 +138,23 @@ export function toggleBeam(spec, c, r) {
   return true;
 }
 
-/** Perk places taken and open, per side. */
-export function perkUse(spec) {
-  const slots = perkSlots(castleLevelFor(spec.rooms));
-  const used = { offense: 0, defense: 0 };
-  for (const id of Object.keys(spec.perks)) used[PERK_BY_ID[id].side]++;
-  return { slots, used };
-}
+/** What stands in the offence or defence spot, or null. */
+export const perkIn = (spec, side) => Object.keys(spec.perks).find((id) => PERK_BY_ID[id].side === side) || null;
 
-/** Level 0 takes a perk off. False when its side has no place left for another. */
+/** Puts a perk in its spot at a level, in place of what was there. Level 0 empties it. */
 export function setPerk(spec, id, level) {
-  const perk = PERKS.find((p) => p.id === id);
+  const perk = PERK_BY_ID[id];
   if (!perk) return false;
   const value = clamp(Math.round(Number(level)) || 0, 0, MAX_PERK_LEVEL);
-  if (!value) {
-    delete spec.perks[id];
-    delete spec.mounts[id];
-  } else {
-    if (!spec.perks[id]) {
-      const { slots, used } = perkUse(spec);
-      if (used[perk.side] >= slots[perk.side]) return false;
-    }
+  if (value) {
+    const there = perkIn(spec, perk.side);
+    if (there && there !== id) delete spec.perks[there];
     spec.perks[id] = value;
+  } else {
+    delete spec.perks[id];
   }
   fitSpec(spec);
   return true;
-}
-
-export function mountPerk(spec, id, c) {
-  const { from, to } = baseOf(spec.rooms);
-  if (spec.perks[id] && c >= from && c <= to) spec.mounts[id] = c;
 }
 
 export function setWheels(spec, id, level) {

@@ -1,12 +1,16 @@
 // The heroes: who you have, how their shot flies, and training them with cards.
 import { h, heroPortrait, priceTag, bar, icon } from '../dom.js';
-import { app, register, header, rerender, buy } from '../app.js';
+import { app, register, header, rerender, buy, save, toast } from '../app.js';
 import {
   HEROES, HERO_BY_ID, RARITIES, MAX_HERO_LEVEL, CARDS_PER_LEVEL, heroPower, heroToughness,
 } from '../../core/data/heroes.js';
 import { CHAR_HP } from '../../core/config.js';
 import { flightOf, fly } from '../../core/flight.js';
-import { priceOf, trainHero } from '../../core/progression.js';
+import { priceOf, trainHero, setCrew } from '../../core/progression.js';
+import { loadoutOf } from '../../core/profile.js';
+import { crewLimit } from '../../core/shape.js';
+import { keepStage, roomName } from '../keepstage.js';
+import { moved, dropTarget } from '../keep.js';
 import { play } from '../../audio/sound.js';
 import { openRange } from '../practice.js';
 
@@ -104,13 +108,54 @@ function detail(p, id) {
     ] : h('p', { class: 'maxed', style: 'justify-content:center' }, icon('star', 24), 'A true master'));
 }
 
+/** Your keep with its walls opened, so that you can see who stands where. */
+function keepStrip(p) {
+  const rooms = p.castle.rooms;
+  const size = {
+    width: Math.round(Math.max(400, Math.min(760, innerWidth - 470))),
+    height: Math.round(Math.max(230, Math.min(360, innerHeight * 0.37))),
+  };
+  const put = (type, room) => {
+    const next = moved(p.castle.crew, crewLimit(rooms.length), type, room.c, room.r);
+    if (!next) {
+      play('deny');
+      toast('Your crew is full. Drop the hero onto someone to swap them out.', 'bad');
+      return;
+    }
+    setCrew(p, next);
+    chosen = type;
+    play('place');
+    save();
+    rerender();
+  };
+  return h('section', { class: 'panel keep-strip' },
+    keepStage(rooms, loadoutOf(p), (place) => rooms.map((room) => {
+      const member = p.castle.crew.find((m) => m.col === room.c && m.row === room.r);
+      const name = member ? HERO_BY_ID[member.type].name : null;
+      return h('button', {
+        class: `seat${member ? ' filled' : ''}${member && member.type === chosen ? ' held' : ''}`,
+        style: place(room.c, room.r),
+        title: name || 'Drag a hero here',
+        'aria-label': `${name || 'Empty room'}, ${roomName(rooms, room.c, room.r)}`,
+        onclick: () => {
+          if (!member) return;
+          chosen = member.type;
+          play('click');
+          rerender();
+        },
+        ...dropTarget(p, (type) => put(type, room)),
+      }, member ? h('span', null, name) : h('b', null, '+'));
+    }), { size, cutaway: true }),
+    h('p', { class: 'hint' }, 'Your keep. Drag a hero onto a room to bring them along.'));
+}
+
 register('barracks', (root) => {
   const p = app.profile;
   const recruited = HEROES.filter((def) => p.heroes[def.id].unlocked).length;
   root.append(
     header(`Heroes ${recruited}/${HEROES.length}`),
     h('div', { class: 'columns' },
-      h('div', { class: 'hero-grid scroll grow' }, HEROES.map((def) => {
+      h('div', { class: 'hero-col' }, keepStrip(p), h('div', { class: 'hero-grid scroll grow' }, HEROES.map((def) => {
         const hero = p.heroes[def.id];
         const rarity = RARITIES[def.rarity];
         const cards = p.cards[def.id] || 0;
@@ -119,6 +164,8 @@ register('barracks', (root) => {
         return h('button', {
           class: `hero-card ${def.rarity}${chosen === def.id ? ' on' : ''}${hero.unlocked ? '' : ' locked'}`,
           style: `--tone:${rarity.color}`,
+          draggable: hero.unlocked ? 'true' : null,
+          ondragstart: (e) => e.dataTransfer.setData('text/plain', def.id),
           onclick: () => {
             chosen = def.id;
             play('click');
@@ -132,7 +179,7 @@ register('barracks', (root) => {
         h('b', null, def.name),
         h('small', null, def.title),
         need ? bar(cards / need, `${cards}/${need}`, cards >= need ? 'ready' : '') : bar(1, 'MAX'));
-      })),
+      }))),
       detail(p, chosen)),
   );
 });

@@ -74,7 +74,8 @@ function idle(now) {
   if (fresh) Object.assign(cam, { x: cam.tx, y: cam.ty, zoom: cam.tz });
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawScene(ctx, backdrop.scene, backdrop.state, { cutaway: 0, bars: false }, W, H, dt);
+  // Seen from outside, its walls are shut: they open where heroes are being picked.
+  drawScene(ctx, backdrop.scene, backdrop.state, { cutaway: null, bars: false }, W, H, dt);
 }
 
 /** Counts time only while the player is actually there. */

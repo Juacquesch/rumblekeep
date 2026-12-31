@@ -40,11 +40,12 @@ test('a keep is laid out on its base with a spare column at each end', () => {
   assert.ok(halfSpan(castle) > (castle.base * 60) / 2, 'the side rooms reach past the base');
 });
 
-test('a perk under a ground room wears down with it and then stops working', () => {
-  const st = duel(keep(), keep({ perks: { powder: 3, ward: 1, bulwark: 2 }, mounts: { powder: 0, ward: 2 } }));
+test('what stands in a spot wears down with the room above it and then stops working', () => {
+  const st = duel(keep(), keep({ perks: { powder: 3, ward: 1 } }));
   const { castle } = st.sides[1];
-  assert.deepEqual(castle.mounts.map((m) => m.id).sort(), ['powder', 'ward'], 'the bulwark is the ground floor itself');
-  const under = indexOf(castle, 0, 0);
+  assert.deepEqual(castle.mounts.map((m) => [m.id, m.side]), [['powder', 'offense'], ['ward', 'defense']]);
+  // The base is three wide: attack stands under the front room, defence under the back one.
+  const under = indexOf(castle, 2, 0);
   const powder = castle.mounts.find((m) => m.id === 'powder');
   assert.equal(powder.col, under % castle.cols);
   assert.equal(castle.ward, 1);
@@ -58,19 +59,26 @@ test('a perk under a ground room wears down with it and then stops working', () 
   damageCell(st, 1, under, 9999, 0, events);
   assert.equal(powder.hp, 0);
   assert.equal(castle.perks.powder, undefined, 'off for the rest of the battle');
-  assert.equal(castle.ward, 1, 'the ward hangs elsewhere');
+  assert.equal(castle.ward, 1, 'the ward stands elsewhere');
   assert.equal(events.filter((e) => e.type === 'perkdown').length, 1);
 
-  damageCell(st, 1, indexOf(castle, 2, 0), 9999, 0, events);
+  damageCell(st, 1, indexOf(castle, 0, 0), 9999, 0, events);
   assert.equal(castle.ward, 0);
   assert.equal(events.filter((e) => e.type === 'perkdown').length, 2);
   assert.ok(validState({ ...packState(st), phase: 'aim' }), 'a friend can be told about it');
 });
 
-test('a hit upstairs leaves the perks alone', () => {
-  const st = duel(keep(), keep({ perks: { powder: 1 }, mounts: { powder: 1 } }));
+test('a keep has one spot for attack and one for defence', () => {
+  const st = duel(keep(), keep({ perks: { powder: 3, drums: 2, bulwark: 2, ward: 1 } }));
   const { castle } = st.sides[1];
-  damageCell(st, 1, indexOf(castle, 1, 1), 9999, 0, []);
+  assert.deepEqual(Object.keys(castle.perks), ['powder', 'bulwark']);
+  assert.deepEqual(castle.mounts.map((m) => m.id), ['powder'], 'the bulwark is the ground floor itself');
+});
+
+test('a hit upstairs leaves the perks alone', () => {
+  const st = duel(keep(), keep({ perks: { powder: 1 } }));
+  const { castle } = st.sides[1];
+  damageCell(st, 1, indexOf(castle, 2, 1), 9999, 0, []);
   assert.equal(castle.mounts[0].hp, castle.mounts[0].max);
 });
 

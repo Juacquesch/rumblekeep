@@ -40,7 +40,7 @@ function wearMounts(castle, side, column, amount, events) {
     if (mount.hp > 0) continue;
     delete castle.perks[mount.id];
     if (mount.id === 'ward') castle.ward = 0;
-    events.push({ type: 'perkdown', side, id: mount.id, ...mountPos(castle, column) });
+    events.push({ type: 'perkdown', side, id: mount.id, ...mountPos(castle, mount) });
   }
 }
 

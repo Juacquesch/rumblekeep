@@ -7,7 +7,7 @@ import { HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
 import { WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
 import { PERK_BY_ID, STAFF, STAFF_DISCOUNT, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
 import {
-  MAX_CASTLE_LEVEL, perkSlots, fitBeams, fitPerks, fitMounts, mountable, fitCrew as seatCrew,
+  MAX_CASTLE_LEVEL, fitBeams, fitPerks, fitCrew as seatCrew,
 } from './castle.js';
 import {
   MIN_ROOMS, BEAM_ROOMS, roomAt, baseOf, canBuild, canDemolish, crewLimit, beamLimit,
@@ -60,8 +60,7 @@ function refit(p) {
   const { castle } = p;
   castle.crew = fitCrew(p, castle.crew);
   castle.beams = fitBeams(castle.beams, castle.rooms, castle.foundations);
-  p.equipped = fitPerks(p.equipped, p.perks, castle.level);
-  castle.mounts = fitMounts(castle.mounts, p.equipped, castle.rooms);
+  p.equipped = fitPerks(p.equipped, p.perks);
 }
 
 /** Adds a room where one may go. It starts as plain timber, and the keep gains a level. */
@@ -163,15 +162,6 @@ export function layFoundation(beams, spot, owned, rooms) {
 
 export const placeFoundation = (p, col, row) => layFoundation(p.castle.beams, { col, row }, p.castle.foundations, p.castle.rooms);
 
-/** Moves an equipped perk under another ground-floor room. */
-export function setMount(p, id, c) {
-  if (!p.equipped.includes(id) || !mountable(id)) return fail('Equip it first.');
-  const { from, to } = baseOf(p.castle.rooms);
-  if (c < from || c > to) return fail('Perks hang under ground-floor rooms.');
-  p.castle.mounts = { ...p.castle.mounts, [id]: c };
-  return ok();
-}
-
 export function upgradePerk(p, id) {
   const perk = PERK_BY_ID[id];
   if (!perk) return fail('Unknown perk.');
@@ -179,34 +169,29 @@ export function upgradePerk(p, id) {
   if (!spend(p, priceOf.perk(p, id))) return fail('Not enough resources.');
   const fresh = !p.perks[id];
   p.perks[id] = (p.perks[id] || 0) + 1;
-  if (fresh) {
-    const used = p.equipped.filter((x) => PERK_BY_ID[x].side === perk.side).length;
-    if (used < perkSlots(p.castle.level)[perk.side]) p.equipped.push(id);
-  }
+  // Something new goes straight into its spot if that is empty.
+  if (fresh && !p.equipped.some((x) => PERK_BY_ID[x].side === perk.side)) p.equipped.push(id);
   refit(p);
   bought(p);
   return ok();
 }
 
-/** Takes a perk out of the list of those in use, or puts it in if a slot is free. */
-export function toggleEquipped(equipped, id, owned, level) {
+/** Takes a perk out of its spot, or puts it there in place of whatever stands in it. */
+export function toggleEquipped(equipped, id, owned) {
   const perk = PERK_BY_ID[id];
   if (!perk || !owned[id]) return fail('Build it first.');
   const at = equipped.indexOf(id);
-  if (at >= 0) {
-    equipped.splice(at, 1);
-    return ok();
+  if (at >= 0) equipped.splice(at, 1);
+  else {
+    const taken = equipped.findIndex((x) => PERK_BY_ID[x].side === perk.side);
+    if (taken >= 0) equipped.splice(taken, 1);
+    equipped.push(id);
   }
-  const used = equipped.filter((x) => PERK_BY_ID[x].side === perk.side).length;
-  if (used >= perkSlots(level)[perk.side]) {
-    return fail(`All ${perk.side} slots are full. Unequip one first.`);
-  }
-  equipped.push(id);
   return ok();
 }
 
 export function togglePerk(p, id) {
-  const result = toggleEquipped(p.equipped, id, p.perks, p.castle.level);
+  const result = toggleEquipped(p.equipped, id, p.perks);
   refit(p);
   return result;
 }

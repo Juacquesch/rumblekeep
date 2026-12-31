@@ -4,7 +4,7 @@ import { WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
 import { PERKS, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
 import { CHEST_ORDER } from './chests.js';
 import { CURRENCIES, MAX_PLAYER_LEVEL } from './economy.js';
-import { MAX_CASTLE_LEVEL, sanitizeLoadout, fitBeams, fitPerks, fitMounts, fitCrew } from './castle.js';
+import { MAX_CASTLE_LEVEL, sanitizeLoadout, fitBeams, fitPerks, fitCrew } from './castle.js';
 import { block, legalise } from './shape.js';
 import { MAX_FOUNDATIONS } from './config.js';
 import { clampWall } from './walls.js';
@@ -44,7 +44,6 @@ export function defaultProfile(now = new Date()) {
       rooms: block(2, 2), // { c, r, w }: column, floor and wall level of each room
       foundations: 0, // how many are owned
       beams: [], // the rooms they sit under
-      mounts: {}, // the ground-floor column each equipped perk hangs under
       crew: [
         { type: 'cannoneer', col: 1, row: 0 },
         { type: 'bowyer', col: 1, row: 1 },
@@ -64,7 +63,7 @@ export function defaultProfile(now = new Date()) {
       title: 'Rookie',
     },
     // The friend's side of a Local PvP match; filled in the first time they sit down.
-    guest: { ready: false, name: '', crew: [], beams: [], mounts: {}, wheels: '', equipped: [], paint: '', banner: '' },
+    guest: { ready: false, name: '', crew: [], beams: [], wheels: '', equipped: [], paint: '', banner: '' },
     stats: defaultStats(),
     history: [],
     settings: { sfx: 0.7, music: 0.35, shake: true, hints: true, tutorialDone: false },
@@ -161,12 +160,14 @@ export function repairProfile(raw, now = new Date()) {
     if (Number.isFinite(lv) && lv >= 1) perks[perk.id] = whole(lv, 1, MAX_PERK_LEVEL);
   }
   p.perks = perks;
-  p.equipped = fitPerks(p.equipped, perks, p.castle.level);
+  p.equipped = fitPerks(p.equipped, perks);
   for (const s of STAFF) p.staff[s.id] = whole(p.staff[s.id], 0, MAX_STAFF_LEVEL);
   const recruited = p.castle.crew.filter((m) => p.heroes[m?.type]?.unlocked);
   p.castle.crew = fitCrew(recruited.length ? recruited : [{ type: 'cannoneer' }], p.castle.rooms)
     .map((m) => ({ type: m.type, col: m.col, row: m.row }));
-  p.castle.mounts = fitMounts(p.castle.mounts, p.equipped, p.castle.rooms);
+  // Gear stands in two fixed spots now, so there is no column to remember for it.
+  delete p.castle.mounts;
+  delete p.guest?.mounts;
   if (!Array.isArray(p.history)) p.history = [];
   p.history = p.history.filter(isObject).slice(0, 30);
   if (p.season && !(Number.isFinite(p.season.wins) && Array.isArray(p.season.claimed))) p.season = null;
@@ -185,7 +186,6 @@ export function loadoutOf(p) {
     castleLevel: p.castle.level,
     rooms: p.castle.rooms,
     beams: p.castle.beams,
-    mounts: p.castle.mounts,
     wheels: { id: p.wheels.equipped, level: p.wheels.owned[p.wheels.equipped] },
     perks,
     crew: p.castle.crew.map((m) => ({ ...m, level: p.heroes[m.type].level })),
