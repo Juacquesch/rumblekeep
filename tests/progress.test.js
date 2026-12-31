@@ -4,6 +4,8 @@ import { defaultProfile, repairProfile, loadoutOf } from '../web/js/core/profile
 import { MAX_WALL, wallHealth } from '../web/js/core/walls.js';
 import * as progression from '../web/js/core/progression.js';
 import { buyFoundation, placeFoundation, foundationSpots } from '../web/js/core/progression.js';
+import { block, buildSpots, isLegal, roomAt, MAX_ROOMS } from '../web/js/core/shape.js';
+import { roomCost } from '../web/js/core/economy.js';
 import { ensureGuest, guestLoadout } from '../web/js/core/guest.js';
 import { ensureQuests, claimQuest, claimBonus, dayKey, weekKey, progressQuests } from '../web/js/core/quests.js';
 import { ensureSeason, claimTier, seasonIndex, seasonHero, seasonReward, finalHero, SEASON_TIERS } from '../web/js/core/season.js';
@@ -34,14 +36,15 @@ const match = (result, extra = {}) => ({
 
 test('a broken save is repaired rather than crashing', () => {
   const p = repairProfile({
-    level: 'ten', wallet: { coins: -5, wood: 1.6 }, castle: { level: 400, crew: 'none' },
+    level: 'ten', wallet: { coins: -5, wood: 1.6 }, castle: { level: 400, crew: 'none', rooms: 'rubble' },
     heroes: { bowyer: { level: 99 } }, wheels: { owned: { rocket: 3 }, equipped: 'rocket' },
     equipped: ['ward', 'ward', 'nope'], perks: { ward: 77 }, history: 'x', season: { wins: 'x' }, quests: 4,
   }, now);
   assert.equal(p.level, 1);
   assert.equal(p.wallet.coins, 300);
   assert.equal(p.wallet.wood, 2);
-  assert.equal(p.castle.level, 20);
+  assert.equal(p.castle.level, 45);
+  assert.deepEqual(p.castle.rooms, block(2, 2));
   assert.equal(p.heroes.bowyer.level, 15);
   assert.equal(p.wheels.equipped, 'oak');
   assert.deepEqual(p.equipped, ['ward']);
@@ -54,7 +57,7 @@ test('a broken save is repaired rather than crashing', () => {
 
 test('a save survives a round trip unchanged', () => {
   const p = rich();
-  progression.upgradeCastle(p);
+  assert.ok(progression.buildRoom(p, 2, 0).ok);
   progression.upgradePerk(p, 'powder');
   addCards(p, 'pyromancer', 9);
   p.stats.heroShots.bowyer = 4;
@@ -65,8 +68,8 @@ test('a save survives a round trip unchanged', () => {
 test('nothing can be bought without the money, and nothing goes negative', () => {
   const p = fresh();
   p.wallet = { coins: 0, wood: 0, stone: 0, diamonds: 0 };
-  assert.equal(progression.upgradeCastle(p).ok, false);
-  assert.equal(progression.upgradeWall(p, 0).ok, false);
+  assert.equal(progression.buildRoom(p, 2, 0).ok, false);
+  assert.equal(progression.upgradeWall(p, 0, 0).ok, false);
   assert.equal(progression.upgradePerk(p, 'powder').ok, false);
   assert.equal(progression.buyWheels(p, 'iron').ok, false);
   assert.equal(progression.trainStaff(p, 'builder').ok, false);
@@ -78,12 +81,15 @@ test('every upgrade track can be taken all the way to the top', () => {
   const p = rich();
   for (const h of HEROES) addCards(p, h.id, 2000);
   let guard = 0;
-  while (progression.upgradeCastle(p).ok && guard++ < 50);
-  for (let slot = 0; slot < 16; slot++) while (progression.upgradeWall(p, slot).ok && guard++ < 400);
-  assert.equal(p.castle.level, 20);
-  assert.ok(p.castle.walls.every((w) => w === MAX_WALL));
-  assert.equal(loadoutOf(p).walls.length, 16);
-  assert.equal(p.castle.crew.length, 6, 'new places are filled');
+  for (let spots = buildSpots(p.castle.rooms); spots.length && guard++ < 50; spots = buildSpots(p.castle.rooms)) {
+    assert.ok(progression.buildRoom(p, spots[0].c, spots[0].r).ok);
+  }
+  for (const room of p.castle.rooms) while (progression.upgradeWall(p, room.c, room.r).ok && guard++ < 500);
+  assert.equal(p.castle.rooms.length, MAX_ROOMS);
+  assert.equal(p.castle.level, 35, 'one level for every room built');
+  assert.ok(p.castle.rooms.every((x) => x.w === MAX_WALL));
+  assert.equal(loadoutOf(p).rooms.length, MAX_ROOMS);
+  assert.equal(p.castle.crew.length, 10, 'new places are filled');
   for (const perk of PERKS) while (progression.upgradePerk(p, perk.id).ok);
   for (const w of WHEELS) {
     progression.buyWheels(p, w.id);
@@ -98,15 +104,15 @@ test('every upgrade track can be taken all the way to the top', () => {
   assert.equal(p.equipped.length, 6);
   assert.ok(p.stats.spent.coins > 0);
   const l = loadoutOf(p);
-  assert.equal(l.crew.length, 6);
+  assert.equal(l.crew.length, 10);
   assert.equal(Object.keys(l.perks).length, 6);
 });
 
 test('staff make things cheaper', () => {
   const p = rich();
-  const before = progression.priceOf.castle(p).wood;
+  const before = progression.priceOf.room(p, false).wood;
   progression.trainStaff(p, 'builder');
-  assert.ok(progression.priceOf.castle(p).wood < before);
+  assert.ok(progression.priceOf.room(p, false).wood < before);
 });
 
 test('a loss pays half of a win', () => {
@@ -275,34 +281,95 @@ test('a hero earned but not collected arrives when the season rolls over', () =>
   assert.ok(p.heroes[champion].unlocked);
 });
 
-test('old saves keep the strength of their walls, room by room', () => {
+/** A save as versions before 1.7 wrote it: a castle level and one wall per place in a 4×4 grid. */
+function oldSave(level, extra = {}) {
   const old = JSON.parse(JSON.stringify(defaultProfile()));
-  delete old.castle.walls;
-  old.castle.fort = 9;
-  const p = repairProfile(old);
-  assert.ok(p.castle.walls.every((w) => w === 5));
+  delete old.castle.rooms;
+  delete old.castle.mounts;
+  Object.assign(old.castle, { level, walls: Array(16).fill(1), ...extra });
+  return old;
+}
+
+test('old saves keep the strength of their walls, room by room', () => {
+  const p = repairProfile(oldSave(1, { walls: undefined, fort: 9 }));
+  assert.equal(p.castle.rooms.length, 4);
+  assert.ok(p.castle.rooms.every((x) => x.w === 5));
   assert.equal(wallHealth(5, 1), Math.round(100 * (1 + 0.08 * 8)), 'the same health as fortification 9 gave');
   assert.equal(p.castle.fort, undefined);
 });
 
-test('walls are fortified one room at a time, and new rooms are never the weak spot', () => {
-  const p = rich();
-  assert.ok(progression.upgradeWall(p, 0).ok);
-  assert.ok(progression.upgradeWall(p, 0).ok);
-  assert.deepEqual([p.castle.walls[0], p.castle.walls[1], p.castle.walls[4]], [3, 1, 1]);
-  assert.equal(progression.upgradeWall(p, 2).ok, false, 'a 2x2 keep has no third column');
-  for (const slot of [1, 4, 5]) progression.upgradeWall(p, slot);
-  progression.upgradeCastle(p);
-  progression.upgradeCastle(p);
-  assert.equal(p.castle.walls[2], 2, 'the new column matches the weakest room');
+test('an old rectangle keeps its rooms, and the tall 4x4 hangs two of them off its sides', () => {
+  const walls = Array.from({ length: 16 }, (_, i) => 1 + (i % 9));
+  const three = repairProfile(oldSave(4, { walls, beams: [5], foundations: 1 }));
+  assert.equal(three.castle.rooms.length, 6);
+  assert.equal(roomAt(three.castle.rooms, 2, 1).w, walls[6]);
+  assert.deepEqual(three.castle.beams, [{ col: 1, row: 1 }]);
+  assert.equal(three.castle.level, 4, 'the level is not lost');
+
+  const big = repairProfile(oldSave(18, { walls, crew: [{ type: 'cannoneer', col: 3, row: 3 }, { type: 'bowyer', col: 1, row: 3 }] }));
+  assert.ok(isLegal(big.castle.rooms));
+  assert.equal(big.castle.rooms.length, 16, 'not one room fewer');
+  assert.equal(roomAt(big.castle.rooms, -1, 1).w, walls[12]);
+  assert.equal(roomAt(big.castle.rooms, 4, 1).w, walls[15]);
+  assert.deepEqual(big.castle.crew.map((m) => [m.col, m.row]), [[4, 1], [1, 3]], 'whoever was in a moved room moves with it');
+  assert.deepEqual(repairProfile(structuredClone(big)).castle, big.castle);
 });
 
-test('foundations cost more each time, stop at three and travel into battle', () => {
-  const p = defaultProfile();
-  p.castle.level = 8;
+test('walls are fortified one room at a time, and new rooms start as timber', () => {
+  const p = rich();
+  assert.ok(progression.upgradeWall(p, 0, 0).ok);
+  assert.ok(progression.upgradeWall(p, 0, 0).ok);
+  assert.deepEqual([roomAt(p.castle.rooms, 0, 0).w, roomAt(p.castle.rooms, 1, 0).w], [3, 1]);
+  assert.equal(progression.upgradeWall(p, 2, 0).ok, false, 'there is no third column yet');
+  assert.ok(progression.buildRoom(p, 2, 0).ok);
+  assert.equal(roomAt(p.castle.rooms, 2, 0).w, 1);
+});
+
+test('rooms get dearer, the ground floor twice over, and each brings a level and in time a hero', () => {
+  const p = rich();
+  p.heroes.pyromancer.unlocked = true;
+  assert.deepEqual(progression.priceOf.room(p, false), roomCost(1, false));
+  assert.deepEqual(progression.priceOf.room(p, true), { wood: roomCost(1, false).wood * 2, coins: roomCost(1, false).coins * 2 });
+  assert.ok(roomCost(2, false).wood > roomCost(1, false).wood);
+  for (const [c, r] of [[2, 0], [2, 1], [0, 2], [1, 2]]) assert.ok(progression.buildRoom(p, c, r).ok);
+  assert.equal(p.castle.rooms.length, 8);
+  assert.equal(p.castle.level, 5);
+  assert.equal(p.castle.crew.length, 3);
+  assert.ok(progression.buildRoom(p, 2, 2).ok);
+  assert.equal(p.castle.crew.length, 4, 'the ninth room brings a fourth hero');
+  assert.ok(!progression.buildRoom(p, 0, 3).ok, 'an end column stops at three');
+});
+
+test('tearing a room down gives back half, costs a level and never leaves a broken keep', () => {
+  const p = rich();
+  assert.equal(progression.demolishRoom(p, 0, 1).ok, false, 'four rooms at the very least');
+  progression.buildRoom(p, 2, 0);
+  progression.buildRoom(p, 2, 1);
+  progression.upgradeWall(p, 2, 1);
+  assert.equal(progression.demolishRoom(p, 1, 0).error, 'Another room stands on it.');
+  const before = structuredClone(p.wallet);
+  const { refund, ok } = progression.demolishRoom(p, 2, 1);
+  assert.ok(ok);
+  assert.equal(refund.wood, Math.floor(roomCost(2, false).wood / 2));
+  assert.ok(refund.stone > 0, 'half of the work on its walls too');
+  assert.equal(p.wallet.wood, before.wood + refund.wood);
+  assert.equal(p.castle.level, 2);
+  assert.equal(p.castle.rooms.length, 5);
+  assert.ok(p.castle.crew.every((m) => roomAt(p.castle.rooms, m.col, m.row)), 'everyone still has a room');
+});
+
+test('foundations cost more each time, unlock with rooms and travel into battle', () => {
+  const p = rich();
+  assert.equal(progression.buyFoundation(p).ok, false, 'not with four rooms');
+  for (const [c, r] of [[2, 0], [2, 1]]) progression.buildRoom(p, c, r);
   p.wallet.coins = 35100;
-  for (const price of [100, 5000, 30000]) {
+  assert.ok(buyFoundation(p).ok);
+  assert.equal(p.wallet.coins, 35000);
+  assert.match(buyFoundation(p).error, /12 rooms/);
+  p.castle.rooms = block(4, 3);
+  for (const price of [5000, 30000]) {
     const before = p.wallet.coins;
+    if (price === 30000) p.castle.rooms = [...block(6, 3)];
     assert.ok(buyFoundation(p).ok);
     assert.equal(before - p.wallet.coins, price);
   }
@@ -310,18 +377,34 @@ test('foundations cost more each time, stop at three and travel into battle', ()
   assert.equal(p.castle.beams.length, 3);
   assert.equal(loadoutOf(p).beams.length, 3);
   // With all three in use, laying one somewhere new moves the oldest.
-  const spare = foundationSpots(8).find((slot) => !p.castle.beams.includes(slot));
+  const laid = (s) => p.castle.beams.some((b) => b.col === s.col && b.row === s.row);
+  const spare = foundationSpots(p.castle.rooms).find((s) => !laid(s));
   const oldest = p.castle.beams[0];
-  assert.ok(placeFoundation(p, spare).ok);
-  assert.ok(p.castle.beams.includes(spare) && !p.castle.beams.includes(oldest));
-  assert.ok(!placeFoundation(p, 0).ok, 'the ground floor needs none');
+  assert.ok(placeFoundation(p, spare.col, spare.row).ok);
+  assert.ok(laid(spare) && !laid(oldest));
+  assert.ok(!placeFoundation(p, 0, 0).ok, 'the ground floor needs none');
   assert.deepEqual(repairProfile(structuredClone(p)).castle.beams, p.castle.beams);
+});
+
+test('perks hang under ground-floor rooms and can be moved along the base', () => {
+  const p = rich();
+  progression.upgradePerk(p, 'powder');
+  progression.upgradePerk(p, 'bulwark');
+  assert.deepEqual(Object.keys(p.castle.mounts), ['powder'], 'the bulwark is the ground floor itself');
+  assert.ok(progression.setMount(p, 'powder', 0).ok);
+  assert.equal(loadoutOf(p).mounts.powder, 0);
+  assert.equal(progression.setMount(p, 'powder', 5).ok, false);
+  // Widening the base at the back leaves it where it was.
+  progression.buildRoom(p, -1, 0);
+  assert.equal(p.castle.mounts.powder, 0);
+  assert.equal(loadoutOf(p).mounts.powder, 1, 'counted from the new back end');
 });
 
 test('the Local PvP friend has your upgrades but their own name and crew', () => {
   const p = defaultProfile(now);
   p.castle.level = 8;
-  p.castle.walls[0] = 5;
+  p.castle.rooms = block(3, 3);
+  p.castle.rooms[0].w = 5;
   p.heroes.bowyer.level = 4;
   const before = structuredClone(p.castle);
   const guest = ensureGuest(p);
@@ -330,7 +413,7 @@ test('the Local PvP friend has your upgrades but their own name and crew', () =>
   const theirs = guestLoadout(p);
   const mine = loadoutOf(p);
   assert.equal(theirs.name, 'Robin');
-  assert.deepEqual(theirs.walls, mine.walls);
+  assert.deepEqual(theirs.rooms, mine.rooms);
   assert.equal(theirs.castleLevel, mine.castleLevel);
   assert.deepEqual(theirs.crew, [{ type: 'bowyer', col: 2, row: 2, level: 4 }], 'only recruited heroes, at your level');
   assert.notEqual(theirs.paint, mine.paint);

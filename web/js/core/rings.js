@@ -7,7 +7,7 @@
 import { clamp } from './config.js';
 import { range, int, chance, weighted } from './rng.js';
 import { heightAt } from './terrain.js';
-import { castleWidth, driveCastle } from './castle.js';
+import { castleWidth, halfSpan, driveCastle } from './castle.js';
 import { FIELDS, FIELD_R } from './data/fields.js';
 import { BIOME_BY_ID } from './data/biomes.js';
 
@@ -40,7 +40,7 @@ export function ringAt(state, ring, t) {
   if (ring.side !== undefined) {
     // A ring raised by a sigil stays just ahead of its own keep.
     const castle = state.sides[ring.side].castle;
-    x = castle.x + castle.facing * (castleWidth(castle) / 2 + 105);
+    x = castle.x + castle.facing * (halfSpan(castle) + 105);
     y = castle.y - 175;
   }
   const s = t / ring.beat;

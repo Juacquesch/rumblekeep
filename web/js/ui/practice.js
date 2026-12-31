@@ -3,7 +3,7 @@ import { h } from './dom.js';
 import { app, modal } from './app.js';
 import { DT, FURY_MAX, WORLD_W, clamp } from '../core/config.js';
 import { createBattle, fire, step, practiceAgain } from '../core/battle.js';
-import { settle, castleHealth, castleSize } from '../core/castle.js';
+import { settle, castleHealth } from '../core/castle.js';
 import { HERO_BY_ID } from '../core/data/heroes.js';
 import { loadoutOf } from '../core/profile.js';
 import { createScene, drawScene, overview } from '../render/scene.js';
@@ -17,8 +17,9 @@ const APART = 760; // a middling gap between the two keeps
 /** Your keep with only this hero aboard, facing a copy of your keep and crew. */
 function rangeBattle(profile, type) {
   const mine = loadoutOf(profile);
-  const { cols, rows } = castleSize(mine.castleLevel);
-  const slot = mine.crew.find((m) => m.type === type) || { col: cols - 1, row: Math.min(1, rows - 1) };
+  // Where the hero sits already, or else near the front and one floor up.
+  const [front] = mine.rooms.filter((room) => room.r <= 1).sort((a, b) => b.r - a.r || b.c - a.c);
+  const slot = mine.crew.find((m) => m.type === type) || { col: front.c, row: front.r };
   const state = createBattle({
     seed: 7,
     biomeId: 'vale',

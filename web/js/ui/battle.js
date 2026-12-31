@@ -35,7 +35,8 @@ export function playerSummary(p) {
     level: p.level,
     rankPoints: p.rankPoints,
     castleLevel: p.castle.level,
-    walls: loadoutOf(p).walls,
+    rooms: p.castle.rooms.length,
+    walls: p.castle.rooms.map((room) => room.w),
     foundations: p.castle.beams.length,
     crew: p.castle.crew.map((m) => ({ type: m.type, level: p.heroes[m.type].level })),
     wheelLevel: p.wheels.owned[p.wheels.equipped],
@@ -105,7 +106,7 @@ function fighterPanel(side, i, mine) {
     h('div', { class: 'body' },
       h('div', { class: 'name' }, h('b', null, side.name), mine ? h('em', null, 'YOU') : null),
       hp,
-      h('div', { class: 'under' }, faces, fury)));
+      h('div', { class: `under${faces.length > 7 ? ' many' : ''}` }, faces, fury)));
   let last = null;
   return {
     el,
@@ -790,8 +791,8 @@ register('battle', (root, params) => {
       showAll();
     } else if (!myTurn()) {
       return;
-    } else if (key >= '1' && key <= '6') {
-      chooseHero(Number(key) - 1);
+    } else if (key >= '0' && key <= '9' && key.length === 1) {
+      chooseHero((Number(key) + 9) % 10); // 1 to 9, and 0 for the tenth
     } else if (key === 'tab') {
       const crew = state.sides[state.active].crew;
       for (let k = 1; k <= crew.length; k++) {
@@ -854,6 +855,7 @@ register('battle', (root, params) => {
   function crewCards(side, live) {
     const s = state.sides[side];
     clear(hand);
+    hand.classList.toggle('many', s.crew.length > 6);
     hand.append(...s.crew.map((m, i) => {
       const def = HERO_BY_ID[m.type];
       const on = c.selected[side] === i && live;
@@ -864,7 +866,7 @@ register('battle', (root, params) => {
         'aria-label': `${def.name} the ${def.title}`,
         onclick: () => chooseHero(i),
       },
-      h('kbd', null, String(i + 1)),
+      h('kbd', null, String((i + 1) % 10)),
       heroPortrait(m.type, 54),
       h('b', null, def.name),
       bar(m.hp / m.max, m.alive ? `${m.hp}` : 'down', m.hp / m.max > 0.55 ? 'good' : m.hp / m.max > 0.25 ? 'mid' : 'low'),

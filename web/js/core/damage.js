@@ -1,6 +1,6 @@
 // Everything that hurts: rooms, heroes, explosions and falls.
-import { CHAR_R, FURY_MAX, CELL_W, CELL_H } from './config.js';
-import { toLocal, cellRect, cellCentre, heroPos, settle } from './castle.js';
+import { CHAR_R, FURY_MAX, CELL_W } from './config.js';
+import { toLocal, cellRect, cellCentre, heroPos, settle, mountPos } from './castle.js';
 import { carve, heightAt } from './terrain.js';
 import { reshape, cover, shear, isCut } from './walls.js';
 import { unsupported, hasFloor } from './structure.js';
@@ -29,6 +29,18 @@ function credit(state, source, targetSide, amount) {
     const drums = me.castle.perks.drums || 0;
     me.fury = Math.min(FURY_MAX, me.fury + amount * 0.2 * (1 + 0.2 * drums));
     if (state.shot && state.shot.side === source) state.shot.damage += amount;
+  }
+}
+
+/** The perks under a ground-floor room take what the room takes. At nothing they are gone. */
+function wearMounts(castle, side, column, amount, events) {
+  for (const mount of castle.mounts) {
+    if (mount.col !== column || mount.hp <= 0) continue;
+    mount.hp = Math.max(0, mount.hp - amount);
+    if (mount.hp > 0) continue;
+    delete castle.perks[mount.id];
+    if (mount.id === 'ward') castle.ward = 0;
+    events.push({ type: 'perkdown', side, id: mount.id, ...mountPos(castle, column) });
   }
 }
 
@@ -72,6 +84,7 @@ export function damageCell(state, side, index, amount, source, events, at, blade
   const p = cellCentre(castle, index);
   events.push({ type: 'damage', x: p.x, y: p.y, amount: lost, side, target: 'room' });
   credit(state, source, side, lost);
+  if (cell.r === 0) wearMounts(castle, side, cell.c, lost, events);
   if (cut) {
     events.push({ type: 'sever', x: p.x, y: p.y, side });
     caveIn(state, side, source, events);
@@ -121,6 +134,10 @@ export function caveIn(state, side, source, events) {
     const inside = caved.has(hero.cell);
     let floors = 0;
     while (castle.cells[hero.cell].hp <= 0 && !hasFloor(castle, hero.cell)) {
+      // Off an overhang, one tumbles in towards the keep on the way down.
+      const column = hero.cell % castle.cols;
+      if (column === 0) hero.cell++;
+      else if (column === castle.cols - 1) hero.cell--;
       hero.cell -= castle.cols;
       floors++;
     }

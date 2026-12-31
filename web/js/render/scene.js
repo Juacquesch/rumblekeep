@@ -1,6 +1,6 @@
 // Puts one frame of a battle together and owns the camera.
 import { WORLD_W, BASE_H, CELL_H, clamp, lerp } from '../core/config.js';
-import { castleHealth } from '../core/castle.js';
+import { castleHealth, halfSpan } from '../core/castle.js';
 import { createBackground, drawBackground, drawAmbient } from './background.js';
 import { drawTerrain, drawLiquid, drawObstacles, drawSigils, drawFields, drawBalloons, drawHazards, drawProjectile } from './worldart.js';
 import { drawCastle, drawHeroBars } from './castleart.js';
@@ -26,7 +26,8 @@ export function focus(scene, x, y, zoom) {
   if (zoom) c.tz = zoom;
 }
 
-const KEEP_REACH = 130; // from a keep's middle to just past its outer wall
+/** From a keep's middle to just past its outer wall. */
+const reach = (castle) => Math.max(130, halfSpan(castle) + 40);
 const EDGE_ROOM = 60; // screen pixels left beyond a keep nobody is pulling from
 
 /**
@@ -40,8 +41,8 @@ export function overview(scene, state, W, H, shooter = null, pull = EDGE_ROOM) {
   const westmost = a.x <= b.x ? 0 : 1;
   const roomLeft = shooter === westmost ? pull : EDGE_ROOM;
   const roomRight = shooter === 1 - westmost ? pull : EDGE_ROOM;
-  const left = Math.min(a.x, b.x) - KEEP_REACH;
-  const right = Math.max(a.x, b.x) + KEEP_REACH;
+  const left = Math.min(a.x - reach(a), b.x - reach(b));
+  const right = Math.max(a.x + reach(a), b.x + reach(b));
   const fit = Math.min((W - roomLeft - roomRight) / (right - left), H / (760 + Math.abs(a.y - b.y)));
   const zoom = clamp(fit, zoomLimits(W).min, 1.15);
   // Centred, unless that would leave the shooter without room.
@@ -228,7 +229,7 @@ function drawLesson(ctx, { hero, facing, t }) {
 function drawPlates(ctx, state, camera, W, H, active) {
   state.sides.forEach((side, i) => {
     const { castle } = side;
-    const top = castle.y - BASE_H - castle.rows * CELL_H - 62;
+    const top = castle.y - BASE_H - castle.rows * CELL_H - 96; // over the tower roofs
     const at = worldToScreen(camera, W, H, castle.x, top);
     if (at.x < -60 || at.x > W + 60 || at.y > H) return;
     const y = Math.max(at.y, 150);

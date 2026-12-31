@@ -1,7 +1,8 @@
 // Castles: walls by material, damage, roofs, banners, wheels and fitted gadgets.
 import { CELL_W, CELL_H, BASE_H } from '../core/config.js';
 import { PAINT_BY_ID, BANNER_BY_ID } from '../core/data/cosmetics.js';
-import { heroPos } from '../core/castle.js';
+import { heroPos, halfSpan } from '../core/castle.js';
+import { towerColumns } from '../core/shape.js';
 import { grounded, hasFloor, holds } from '../core/structure.js';
 import { wallMaterial, cover, isBroken, isCut, brokenCount, PIECES } from '../core/walls.js';
 import { rr, circle, poly, inked, shade, noise, star, flame, trailing, INK } from './draw.js';
@@ -399,12 +400,17 @@ function wheel(ctx, id, x, r, angle) {
   ctx.restore();
 }
 
-function undercarriage(ctx, castle, half, t) {
+/** Running gear under the ground floor, as wide as the base. */
+function undercarriage(ctx, castle, t) {
+  const half = (castle.base * CELL_W) / 2;
   const { wheels } = castle;
   const id = wheels.id;
   const r = id === 'mammoth' ? 22 : 18;
   const angle = castle.travel / r;
-  const xs = castle.cols >= 4 ? [-half + 24, -half / 3 + 4, half / 3 - 4, half - 24] : [-half + 22, half - 22];
+  // A wheel at each end, and on a wide base more where two rooms meet, clear of what hangs between.
+  const joints = castle.base >= 4 ? [Math.floor(castle.base / 2), Math.ceil(castle.base / 2)] : [];
+  if (castle.base >= 7) joints.push(2, castle.base - 2);
+  const xs = [-half + 8, half - 8, ...new Set(joints)].map((x, i) => (i < 2 ? x : -half + x * CELL_W));
   if (id === 'sled') {
     ctx.lineCap = 'round';
     for (const x of xs) {
@@ -441,7 +447,7 @@ function undercarriage(ctx, castle, half, t) {
       ctx.lineTo(x + 3, -4);
       ctx.stroke();
     }
-    for (let x = -half + 14; x <= half - 12; x += (half * 2 - 26) / (castle.cols + 1)) {
+    for (let x = -half + 14; x <= half - 12; x += (half * 2 - 26) / (castle.base + 1)) {
       circle(ctx, x, -16, 10);
       inked(ctx, '#77808f', 2);
       circle(ctx, x, -16, 3);
@@ -449,7 +455,7 @@ function undercarriage(ctx, castle, half, t) {
     }
   } else if (id === 'balloons') {
     for (const d of [-1, 1]) {
-      const bx = d * (half + 26);
+      const bx = d * (half + 26 + (castle.overhang ? CELL_W : 0)); // clear of a room on the side
       const by = -BASE_H - 56 + Math.sin(t * 1.7 + d) * 4;
       ctx.strokeStyle = '#5b3b22';
       ctx.lineWidth = 1.6;
@@ -488,7 +494,7 @@ function undercarriage(ctx, castle, half, t) {
 /** A set of running gear on its own, for the workshop. Origin is the ground, under the middle. */
 export function drawRunningGear(ctx, id, travel, t) {
   ctx.lineJoin = 'round';
-  undercarriage(ctx, { wheels: { id }, cols: 2, travel, facing: 1, side: 0 }, 60, t);
+  undercarriage(ctx, { wheels: { id }, base: 2, travel, facing: 1, side: 0 }, t);
 }
 
 export function drawEmblem(ctx, symbol, x, y) {
@@ -548,106 +554,222 @@ export function drawFlag(ctx, x, y, banner, t, facing = 1) {
   inked(ctx, '#e8c15a', 1.5);
 }
 
-const middleWall = (castle) => castle.cells.map((c) => c.wall).sort((a, b) => a - b)[Math.floor(castle.cells.length / 2)];
-
-/** A turret. Once the room under it is nearly gone, only its broken stump is left. */
-function tower(ctx, castle, x, top, height, width, paint) {
-  const half = (castle.cols * CELL_W) / 2;
-  const col = Math.max(0, Math.min(castle.cols - 1, Math.floor((x + half) / CELL_W)));
-  const under = castle.cells[(castle.rows - 1) * castle.cols + col];
-  if (!holds(under)) return;
-  const level = middleWall(castle);
-  const color = wallColor(level);
-  const { brace } = wallMaterial(level);
-  const broken = under.hp / under.max < 0.4;
-  const h = broken ? height * 0.6 : height;
-  const left = x - width / 2;
-  if (broken) {
-    poly(ctx, [[left, top], [left, top - h], [left + width * 0.3, top - h + 9], [left + width * 0.55, top - h - 5], [left + width * 0.75, top - h + 7], [left + width, top - h + 2], [left + width, top]]);
-    inked(ctx, shade(color, -0.08), 2.4);
-    return;
+/** The highest room built in a grid column, standing or not. */
+function topOf(castle, col) {
+  for (let r = castle.rows - 1; r >= 0; r--) {
+    const cell = castle.cells[r * castle.cols + col];
+    if (!cell.void) return cell;
   }
-  rr(ctx, left, top - h, width, h, 3);
-  inked(ctx, shade(color, -0.08), 2.4);
-  for (let y = top - h + 10; y < top - 4; y += 10) line(ctx, left + 2, y, left + width - 2, y, shade(color, -0.35), 1.2);
-  if (brace !== null) rect(ctx, left + 1, top - h + 2, width - 2, 5, MATERIAL_COLORS[brace]);
-  rr(ctx, x - 4, top - h + 9, 8, 12, 4);
-  inked(ctx, '#ffd97a', 1.6);
-  poly(ctx, [[left - 7, top - h + 2], [x, top - h - width * 1.05], [left + width + 7, top - h + 2]]);
-  inked(ctx, paint.roof, 2.6);
-  poly(ctx, [[x, top - h - width * 1.05], [left + width + 7, top - h + 2], [x + 2, top - h + 2]]);
-  inked(ctx, paint.roofDark, 0);
-  circle(ctx, x, top - h - width * 1.05 - 3, 3.4);
-  inked(ctx, paint.trim, 1.6);
+  return null;
 }
 
 /** Battlements follow the wall below: stakes on timber, merlons on stone and metal. */
-function battlements(ctx, castle, half, top) {
-  for (let c = 0; c < castle.cols; c++) {
-    const x = -half + c * CELL_W;
-    const cell = castle.cells[(castle.rows - 1) * castle.cols + c];
-    if (cell.hp <= 0) continue;
-    const { base, brace } = wallMaterial(cell.wall);
-    const color = shade(MATERIAL_COLORS[base], 0.08);
-    for (let k = 0; k < 3; k++) {
-      const dx = 3 + k * 20;
-      if (isBroken(cell, Math.min(PIECES - 1, Math.floor(((dx + 7) / CELL_W) * PIECES)), 0)) continue;
-      if (base === 0) {
-        for (const sx of [dx, dx + 7]) {
-          poly(ctx, [[x + sx, top + 1], [x + sx, top - 9], [x + sx + 3.5, top - 15], [x + sx + 7, top - 9], [x + sx + 7, top + 1]]);
-          inked(ctx, color, 2);
-        }
-      } else {
-        rr(ctx, x + dx, top - 12, 14, 14, base === 1 ? 3 : 1);
-        inked(ctx, color, 2.2);
+function battlements(ctx, cell, x, top) {
+  const { base, brace } = wallMaterial(cell.wall);
+  const color = shade(MATERIAL_COLORS[base], 0.08);
+  for (let k = 0; k < 3; k++) {
+    const dx = 3 + k * 20;
+    if (isBroken(cell, Math.min(PIECES - 1, Math.floor(((dx + 7) / CELL_W) * PIECES)), 0)) continue;
+    if (base === 0) {
+      for (const sx of [dx, dx + 7]) {
+        poly(ctx, [[x + sx, top + 1], [x + sx, top - 9], [x + sx + 3.5, top - 15], [x + sx + 7, top - 9], [x + sx + 7, top + 1]]);
+        inked(ctx, color, 2);
       }
-      if (brace !== null || base >= 2) rect(ctx, x + dx + 1, top - 11, 12, 3.5, MATERIAL_COLORS[brace ?? base]);
+    } else {
+      rr(ctx, x + dx, top - 12, 14, 14, base === 1 ? 3 : 1);
+      inked(ctx, color, 2.2);
     }
+    if (brace !== null || base >= 2) rect(ctx, x + dx + 1, top - 11, 12, 3.5, MATERIAL_COLORS[brace ?? base]);
   }
 }
 
-function roofworks(ctx, castle, half, top, paint, t) {
-  const back = -castle.facing;
-  battlements(ctx, castle, half, top);
-  // The keep grows grander with castle level.
-  if (castle.level >= 5 || castle.perks.watchtower) {
-    tower(ctx, castle, back * (half - 16), top, castle.perks.watchtower ? 56 : 30, 28, paint);
-  }
-  if (castle.level >= 10) tower(ctx, castle, castle.facing * (half - 14), top, 24, 24, paint);
-  if (castle.level >= 15) tower(ctx, castle, 0, top, 42, 34, paint);
-  const flagX = castle.level >= 15 ? back * (half / 2) : back * (castle.level >= 5 ? 4 : half - 10);
-  // What stands on the roof goes down with the room under it.
-  const roofed = (x) => holds(castle.cells[(castle.rows - 1) * castle.cols + Math.max(0, Math.min(castle.cols - 1, Math.floor((x + half) / CELL_W)))]);
-  if (roofed(flagX)) drawFlag(ctx, flagX, top - 11, castle.banner, t, castle.facing);
+const towerHeight = (big) => (big ? 42 : 32);
 
-  if (castle.perks.ballista && roofed(castle.facing * (half - 34))) {
-    const x = castle.facing * (half - 34);
-    ctx.save();
-    ctx.translate(x, top - 18);
-    ctx.scale(castle.facing, 1);
-    ctx.fillStyle = '#7a4f2c';
-    ctx.fillRect(-8, 2, 16, 8);
-    ctx.strokeStyle = '#4a4f5c';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(2, 0, 13, -1.2, 1.2);
-    ctx.stroke();
-    rr(ctx, -12, -3, 30, 5, 2);
-    inked(ctx, '#9b6a3e', 1.6);
-    ctx.restore();
+/**
+ * A tower top: a stone lip and a pointed roof. Once the room under it is nearly
+ * gone, only the broken stump of the roof is left.
+ */
+function towerTop(ctx, cell, x, top, big, paint) {
+  const mid = x + CELL_W / 2;
+  const height = towerHeight(big);
+  const eaves = top - 8;
+  const apex = eaves - height;
+  if (cell.hp / cell.max < 0.4) {
+    poly(ctx, [[x + 3, eaves], [x + 13, eaves - height * 0.45], [x + 22, eaves - height * 0.2], [x + 33, eaves - height * 0.38], [x + 43, eaves - height * 0.1], [x + CELL_W - 4, eaves - height * 0.26], [x + CELL_W - 3, eaves]]);
+    inked(ctx, paint.roofDark, 2.4);
+  } else {
+    const side = (dir) => {
+      ctx.beginPath();
+      ctx.moveTo(mid, apex);
+      ctx.quadraticCurveTo(mid + dir * 9, eaves - height * 0.3, mid + dir * (CELL_W / 2 + 1), eaves);
+      ctx.lineTo(mid, eaves);
+      ctx.closePath();
+    };
+    side(-1);
+    inked(ctx, paint.roof, 2.6);
+    side(1);
+    inked(ctx, paint.roofDark, 2.6);
+    for (const k of [0.3, 0.62]) {
+      const reach = (CELL_W / 2) * (1 - k) * 0.8;
+      line(ctx, mid - reach, eaves - height * k, mid + reach, eaves - height * k, 'rgba(20,12,24,0.3)', 1.4);
+    }
+    circle(ctx, mid, eaves - height * 0.3, big ? 5.5 : 4.5);
+    inked(ctx, '#ffd97a', 1.6);
+    line(ctx, mid, apex, mid, apex - 5, INK, 2.4);
+    circle(ctx, mid, apex - 6, 3.4);
+    inked(ctx, paint.trim, 1.6);
   }
-  if (castle.perks.gargoyle && roofed(back * (half - 4))) {
-    const x = back * (half + 2);
+  rr(ctx, x - 3, top - 10, CELL_W + 6, 11, 3);
+  inked(ctx, shade(wallColor(cell.wall), 0.04), 2.4);
+  for (let k = 0; k < 4; k++) rect(ctx, x + 4 + k * 15, top - 4, 5, 4, shade(wallColor(cell.wall), -0.4));
+}
+
+/**
+ * Every column gets its own roof: towers on the two ends of the base, and in the
+ * middle once it rises above its neighbours; battlements everywhere else.
+ */
+function roofworks(ctx, castle, paint, t) {
+  const half = (castle.cols * CELL_W) / 2;
+  const towers = towerColumns(castle.cells.filter((cell) => !cell.void));
+  const middle = (castle.cols - 1) / 2;
+  const tops = [];
+  for (let col = 0; col < castle.cols; col++) {
+    const cell = topOf(castle, col);
+    // What stands on the roof goes down with the room under it.
+    if (!cell || !holds(cell)) continue;
+    const x = -half + col * CELL_W;
+    const top = -(BASE_H + (cell.r + 1) * CELL_H);
+    const tower = towers.has(col);
+    const big = tower && Math.abs(col - middle) < 1;
+    if (tower) towerTop(ctx, cell, x, top, big, paint);
+    else battlements(ctx, cell, x, top);
+    tops.push({ col, x: x + CELL_W / 2, top, tower, height: tower ? towerHeight(big) : 0, whole: cell.hp / cell.max >= 0.4 });
+  }
+  // The flag flies from the tower furthest back that is still whole.
+  const fromBack = tops.filter((s) => s.col >= 1 && s.col <= castle.base).sort((a, b) => (a.col - b.col) * castle.facing);
+  const mast = fromBack.find((s) => s.tower && s.whole) || fromBack[0];
+  if (!mast) return;
+  ctx.save();
+  ctx.translate(mast.x, mast.tower && mast.whole ? mast.top - 12 - mast.height : mast.top - 10);
+  ctx.scale(0.66, 0.66);
+  drawFlag(ctx, 0, 0, castle.banner, t, castle.facing);
+  ctx.restore();
+}
+
+/** The little picture on a perk's plaque, drawn around the origin. */
+const GLYPHS = {
+  powder(ctx) {
+    rr(ctx, -5, -5, 10, 12, 3);
+    inked(ctx, '#b5753c', 1.6);
+    rect(ctx, -5, -2, 10, 2, '#4a4f5c');
+    rect(ctx, -5, 3, 10, 2, '#4a4f5c');
+    star(ctx, 3, -6, 4, 5);
+    inked(ctx, '#ffd23f', 1);
+  },
+  watchtower(ctx) {
     ctx.save();
-    ctx.translate(x, top + 4);
-    ctx.scale(back, 1);
-    circle(ctx, 2, -8, 7);
-    inked(ctx, '#8f94a6', 2);
-    poly(ctx, [[-2, -10], [-14, -26], [-8, -10], [-16, -12], [-6, -2]]);
-    inked(ctx, '#7a7f92', 1.8);
-    circle(ctx, 5, -9, 1.6);
-    inked(ctx, '#ff5d4a', 0);
+    ctx.rotate(-0.55);
+    rr(ctx, -8, -3, 9, 6, 1.5);
+    inked(ctx, '#c9a15a', 1.4);
+    rr(ctx, 0, -4.5, 8, 9, 2);
+    inked(ctx, '#e8c15a', 1.4);
     ctx.restore();
+  },
+  drums(ctx) {
+    rr(ctx, -7, -3, 14, 10, 3);
+    inked(ctx, '#d8493c', 1.6);
+    line(ctx, -6, -1, -2, 6, '#ffe7a3', 1.2);
+    line(ctx, -2, 6, 2, -1, '#ffe7a3', 1.2);
+    line(ctx, 2, -1, 6, 6, '#ffe7a3', 1.2);
+    ctx.beginPath();
+    ctx.ellipse(0, -3, 7, 3, 0, 0, Math.PI * 2);
+    inked(ctx, '#f3e2c0', 1.4);
+  },
+  ballista(ctx) {
+    ctx.strokeStyle = '#d5dbe6';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(-1, 0, 7, -1.2, 1.2);
+    ctx.stroke();
+    line(ctx, -8, 0, 8, 0, '#e8a860', 2.2);
+    poly(ctx, [[5, -3], [9, 0], [5, 3]]);
+    inked(ctx, '#e8a860', 1);
+  },
+  buckets(ctx) {
+    poly(ctx, [[-7, -3], [7, -3], [5, 7], [-5, 7]]);
+    inked(ctx, '#b5753c', 1.6);
+    ctx.beginPath();
+    ctx.ellipse(0, -3, 7, 2.6, 0, 0, Math.PI * 2);
+    inked(ctx, '#6fd0f5', 1.4);
+    ctx.strokeStyle = '#d5dbe6';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(0, -3, 7, Math.PI, 0);
+    ctx.stroke();
+  },
+  crew(ctx) {
+    line(ctx, -6, 6, 2, -2, INK, 4);
+    line(ctx, -6, 6, 2, -2, '#b5753c', 2.2);
+    poly(ctx, [[-1, -6], [3, -8], [8, -3], [6, 1]]);
+    inked(ctx, '#c9d3ee', 1.4);
+  },
+  anchor(ctx) {
+    ctx.strokeStyle = '#d5dbe6';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -5);
+    ctx.lineTo(0, 7);
+    ctx.moveTo(-4, -2);
+    ctx.lineTo(4, -2);
+    ctx.moveTo(-7, 1);
+    ctx.quadraticCurveTo(0, 12, 7, 1);
+    ctx.stroke();
+    circle(ctx, 0, -6, 2);
+    ctx.stroke();
+  },
+  ward(ctx) {
+    poly(ctx, [[0, -8], [6, -1], [0, 8], [-6, -1]]);
+    inked(ctx, '#8fd8ff', 1.6);
+    poly(ctx, [[0, -8], [6, -1], [0, 0]]);
+    inked(ctx, '#d8f4ff', 0);
+  },
+  gargoyle(ctx) {
+    poly(ctx, [[-7, -7], [-2, -3], [2, -3], [7, -7], [6, 3], [0, 7], [-6, 3]]);
+    inked(ctx, '#9aa0b4', 1.6);
+    circle(ctx, -2.5, 0, 1.4);
+    ctx.fillStyle = '#ff5d4a';
+    ctx.fill();
+    circle(ctx, 2.5, 0, 1.4);
+    ctx.fill();
+  },
+};
+
+/** Perks hang in plaques under the ground floor room they are mounted on. */
+function plaques(ctx, castle) {
+  const half = (castle.cols * CELL_W) / 2;
+  for (const mount of castle.mounts) {
+    const sharing = castle.mounts.filter((m) => m.col === mount.col);
+    const wide = Math.min(26, (CELL_W - 6) / sharing.length);
+    const x = -half + (mount.col + 0.5) * CELL_W + (sharing.indexOf(mount) - (sharing.length - 1) / 2) * wide;
+    const up = mount.hp > 0;
+    for (const dx of [-wide / 4, wide / 4]) line(ctx, x + dx, -BASE_H + 8, x + dx, -23, INK, 2);
+    rr(ctx, x - wide / 2 + 1, -24, wide - 2, 22, 5);
+    inked(ctx, up ? '#3d3170' : '#33303a', 2.2);
+    ctx.save();
+    ctx.translate(x, -13);
+    const k = Math.min(1, (wide - 4) / 18);
+    ctx.scale(k, k);
+    if (!up) ctx.globalAlpha = 0.3;
+    GLYPHS[mount.id]?.(ctx);
+    ctx.restore();
+    if (!up) {
+      line(ctx, x - wide / 3, -22, x + 2, -13, '#ff6a5a', 2);
+      line(ctx, x + 2, -13, x - 2, -4, '#ff6a5a', 2);
+    } else if (mount.hp < mount.max) {
+      const share = mount.hp / mount.max;
+      rect(ctx, x - wide / 2 + 2, -1, wide - 4, 3.5, 'rgba(20,12,24,0.85)');
+      rect(ctx, x - wide / 2 + 2, -1, (wide - 4) * share, 3.5, share > 0.55 ? '#6fe05a' : share > 0.25 ? '#ffc43d' : '#ff5a4a');
+    }
   }
 }
 
@@ -799,15 +921,16 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
  */
 export function drawCastle(ctx, side, opts = {}) {
   const { castle, crew } = side;
-  const { t = 0, cutaway = false, selected = -1, charge = 0, firing = null } = opts;
+  const { t = 0, cutaway = false, selected = -1, charge = 0, firing = null, dome = true } = opts;
   const paint = PAINT_BY_ID[castle.paint] || PAINT_BY_ID.classic;
-  const half = (castle.cols * CELL_W) / 2;
+  const half = (castle.cols * CELL_W) / 2; // the grid, with a spare column each side
+  const base = (castle.base * CELL_W) / 2;
   const top = -(BASE_H + castle.rows * CELL_H);
   ctx.save();
   ctx.translate(castle.x, castle.y);
   ctx.rotate(castle.tilt);
 
-  undercarriage(ctx, castle, half, t);
+  undercarriage(ctx, castle, t);
 
   const heroAt = new Map();
   crew.forEach((hero, i) => {
@@ -816,19 +939,21 @@ export function drawCastle(ctx, side, opts = {}) {
 
   const acting = { t, cutaway, selected, charge, firing };
   castle.cells.forEach((cell, index) => {
-    room(ctx, castle, cell, index, heroAt.get(index), acting, paint);
+    if (!cell.void) room(ctx, castle, cell, index, heroAt.get(index), acting, paint);
   });
 
   // Braces and foundations go on last, over the edges of the rooms they carry.
   const firm = grounded(castle);
   castle.cells.forEach((cell, index) => {
+    if (cell.void) return;
     const x = -half + cell.c * CELL_W;
     const y = -(BASE_H + (cell.r + 1) * CELL_H);
     if (cell.hp > 0 && !firm[index]) brace(ctx, x, y, cell.c > 0 && firm[index - 1] && !isCut(castle.cells[index - 1]) ? -1 : 1);
     if (cell.beam) foundation(ctx, castle, cell, index, x, y);
   });
 
-  roofworks(ctx, castle, half, top, paint, t);
+  roofworks(ctx, castle, paint, t);
+  plaques(ctx, castle);
 
   // Bubble shields sit over their rooms, thinning as they soak up harm.
   castle.cells.forEach((cell) => {
@@ -857,32 +982,15 @@ export function drawCastle(ctx, side, opts = {}) {
     ctx.restore();
   }
 
-  if (castle.perks.buckets) {
-    for (const x of [-half - 10, half + 10]) {
-      poly(ctx, [[x - 7, -BASE_H - 2], [x + 7, -BASE_H - 2], [x + 5, -BASE_H + 12], [x - 5, -BASE_H + 12]]);
-      inked(ctx, '#9b6a3e', 2);
-    }
-  }
-  if (castle.perks.anchor) {
-    ctx.strokeStyle = '#4a4f5c';
-    ctx.lineWidth = 3;
-    const x = -castle.facing * (half + 12);
-    ctx.beginPath();
-    ctx.moveTo(x, -BASE_H);
-    ctx.lineTo(x, -4);
-    ctx.moveTo(x - 8, -10);
-    ctx.quadraticCurveTo(x, 4, x + 8, -10);
-    ctx.stroke();
-  }
   if (castle.frozen > 0) {
-    rr(ctx, -half - 14, -BASE_H - 4, half * 2 + 28, BASE_H + 6, 10);
+    rr(ctx, -base - 14, -BASE_H - 4, base * 2 + 28, BASE_H + 6, 10);
     inked(ctx, 'rgba(160,225,255,0.55)', 2, '#e3f7ff');
   }
   if (castle.rooted > 0) {
     ctx.strokeStyle = '#3f9a35';
     ctx.lineWidth = 5;
     for (let i = 0; i < 4; i++) {
-      const x = -half + 10 + i * ((half * 2 - 20) / 3);
+      const x = -base + 10 + i * ((base * 2 - 20) / 3);
       ctx.beginPath();
       ctx.moveTo(x, 6);
       ctx.quadraticCurveTo(x + 18, -14, x, -BASE_H);
@@ -892,9 +1000,9 @@ export function drawCastle(ctx, side, opts = {}) {
   }
   ctx.restore();
 
-  if (castle.ward > 0) {
+  if (castle.ward > 0 && dome) {
     const cy = castle.y + top / 2;
-    const r = Math.hypot(half, -top / 2) + 30;
+    const r = Math.hypot(halfSpan(castle), -top / 2) + 30; // as far as the ward itself reaches
     const g = ctx.createRadialGradient(castle.x, cy, r * 0.6, castle.x, cy, r);
     g.addColorStop(0, 'rgba(120,200,255,0)');
     g.addColorStop(1, `rgba(150,215,255,${0.16 + 0.05 * Math.sin(t * 2)})`);

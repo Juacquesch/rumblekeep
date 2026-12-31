@@ -12,6 +12,7 @@ import './ui/battle.js';
 import { lookForUpdate } from './ui/screens/settings.js';
 import { createBattle, resolveAll } from './core/battle.js';
 import { loadoutOf } from './core/profile.js';
+import { BASE_H, CELL_W, CELL_H } from './core/config.js';
 import { aiLoadout } from './core/ai.js';
 import { playerSummary } from './ui/battle.js';
 import { createScene, drawScene, focus } from './render/scene.js';
@@ -57,7 +58,6 @@ function idle(now) {
   // Rebuilt after an upgrade or a change of crew, in the same world.
   const loadout = loadoutOf(app.profile);
   const key = JSON.stringify(loadout);
-  const zoom = Math.max(1.05, Math.min(1.65, H / 540));
   const fresh = !backdrop || key !== backdropKey;
   if (fresh) {
     backdropKey = key;
@@ -65,6 +65,8 @@ function idle(now) {
   }
   backdrop.clock += dt;
   const keep = backdrop.state.sides[0].castle;
+  // As large as the window allows, but a tall or wide keep still has to fit between the title and the buttons.
+  const zoom = Math.max(0.7, Math.min(1.65, H / 540, (H * 0.5) / (BASE_H + keep.rows * CELL_H + 110), (W * 0.52) / (keep.cols * CELL_W + 40)));
   // The keep stands a little below the middle, under the title and between the buttons.
   focus(backdrop.scene, keep.x + Math.sin(backdrop.clock * 0.16) * 14, keep.y - (H * 0.22) / zoom, zoom);
   const cam = backdrop.scene.camera;

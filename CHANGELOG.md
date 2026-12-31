@@ -1,5 +1,26 @@
 # Release notes
 
+## 1.7.0
+
+Build your keep your way
+- Click a + in the workshop to add a room, along the ground or upward. Click a room to fortify it or tear it down, which gives back half of what it is worth.
+- The limits: a base of up to 8, columns of 3, 4, 5 and at most 6 floors counting in from either end, and one room hanging out on each side of the second floor. 38 rooms in all.
+- Every room is a castle level. Each one costs more than the last, and ground floor rooms cost double, because they widen the base.
+- Towers with pointed roofs crown the two end columns, and the middle once it rises above its neighbours.
+- A fourth hero joins at 9 rooms, then one more for every three, up to 10.
+- Foundations unlock as you build: the first at 6 rooms, then at 12 and 18.
+
+Perks under the keep
+- The crossbow and the other perks now hang under ground floor rooms, and you choose which. Hits on that room wear them down, and a broken perk stays off for the rest of the battle. Bulwark Base is the ground floor's own extra health.
+
+Your old keep
+- It carries over room for room, with its walls, crew and level. A 4x4 keep stood taller at its ends than the new rules allow, so its two top corner rooms now hang off the sides of the second floor.
+- A few older 3x3 keeps carried 5 heroes; they carry 4 until they reach 12 rooms. Foundations you own stay yours, but only as many can be laid as your rooms have unlocked.
+
+Also
+- Big keeps make long battles, and more of them are decided at round 28.
+- Online play needs this version on both Macs.
+
 ## 1.6.0
 
 Cut walls come down

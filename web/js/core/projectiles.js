@@ -1,9 +1,9 @@
 // Flight, collisions, rings and what each kind of shot does on impact.
 import {
   GRAVITY, DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, MAX_PROJECTILES,
-  MIN_GAP, MAX_GAP, clamp,
+  MAX_GAP, clamp,
 } from './config.js';
-import { toLocal, toWorld, heroPos, cellCentre, castleWidth, castleHeight } from './castle.js';
+import { toLocal, toWorld, heroPos, cellCentre, castleWidth, gridWidth, castleHeight, halfSpan, minGap } from './castle.js';
 import {
   explode, damageCell, damageHero, eachInBlast, popBalloons, settleCastle, mendCell,
 } from './damage.js';
@@ -219,7 +219,7 @@ function statusInBlast(state, p, x, y, radius, events) {
 function shoveCastle(state, side, push, source, events) {
   const castle = state.sides[side].castle;
   const other = state.sides[1 - side].castle;
-  const half = castleWidth(castle) / 2;
+  const half = halfSpan(castle);
   const dir = Math.sign(push);
   let left = Math.abs(push);
   let moved = 0;
@@ -228,7 +228,7 @@ function shoveCastle(state, side, push, source, events) {
     const nx = castle.x + dir * step;
     const gap = Math.abs(other.x - nx);
     if (nx - half < 24 || nx + half > WORLD_W - 24) break;
-    if ((gap < MIN_GAP && gap < Math.abs(other.x - castle.x))
+    if ((gap < minGap(castle, other) && gap < Math.abs(other.x - castle.x))
       || (gap > MAX_GAP && gap > Math.abs(other.x - castle.x))) break;
     castle.x = nx;
     castle.travel += dir * step;
@@ -248,7 +248,7 @@ const RAMPART_REACH = 280;
 
 const nearCastle = (castle, x, y, margin) => {
   const local = toLocal(castle, x, y);
-  return Math.abs(local.x) <= castleWidth(castle) / 2 + margin
+  return Math.abs(local.x) <= halfSpan(castle) + margin
     && local.y >= -castleHeight(castle) - margin && local.y <= margin;
 };
 
@@ -594,12 +594,15 @@ function lightningStrike(state, strike, events) {
   let struck = false;
   for (let side = 0; side < 2; side++) {
     const { castle, crew } = state.sides[side];
-    const half = castleWidth(castle) / 2;
+    const half = gridWidth(castle) / 2;
     const lx = x - castle.x;
     if (Math.abs(lx) > half) continue;
-    struck = true;
     const col = clamp(Math.floor((lx + half) / CELL_W), 0, castle.cols - 1);
-    top = Math.min(top, toWorld(castle, lx, -castleHeight(castle)).y);
+    const built = castle.cells.filter((cell) => cell.c === col && !cell.void);
+    if (!built.length) continue;
+    struck = true;
+    const roof = BASE_H + (1 + Math.max(...built.map((cell) => cell.r))) * CELL_H;
+    top = Math.min(top, toWorld(castle, lx, -roof).y);
     let hits = 0;
     const weights = [1, 0.8, 0.62];
     for (let row = castle.rows - 1; row >= 0 && hits < 3; row--) {
@@ -638,7 +641,7 @@ function bounceOff(p, nx, ny, keep) {
 /** Is there still a piece of wall at this spot of a room? Gaps let shots through. */
 export function solidAt(castle, cell, local) {
   if (cell.hp <= 0) return false;
-  const { i, j } = pieceAt(local.x + castleWidth(castle) / 2 - cell.c * CELL_W, local.y + BASE_H + (cell.r + 1) * CELL_H);
+  const { i, j } = pieceAt(local.x + gridWidth(castle) / 2 - cell.c * CELL_W, local.y + BASE_H + (cell.r + 1) * CELL_H);
   return !isBroken(cell, i, j);
 }
 
@@ -647,7 +650,7 @@ function hitCastles(state, p, events) {
   for (let side = 0; side < 2; side++) {
     const { castle, crew } = state.sides[side];
     const local = toLocal(castle, p.x, p.y);
-    const half = castleWidth(castle) / 2;
+    const half = gridWidth(castle) / 2;
     const top = -castleHeight(castle);
     const inside = Math.abs(local.x) <= half + pad && local.y >= top - pad && local.y <= 2;
 
@@ -657,7 +660,7 @@ function hitCastles(state, p, events) {
     }
 
     if (side !== p.side) {
-      const reach = Math.hypot(half, castleHeight(castle) / 2) + 30;
+      const reach = Math.hypot(halfSpan(castle), castleHeight(castle) / 2) + 30;
       const centre = toWorld(castle, 0, top / 2);
       const d = Math.hypot(p.x - centre.x, p.y - centre.y);
       if (d < reach && castle.ward > 0) {
@@ -687,7 +690,7 @@ function hitCastles(state, p, events) {
 
     if (p.kind === 'phantom') {
       // Walls mean nothing to it. It looks for someone, and gives up a little way in.
-      p.haunt += Math.hypot(p.vx, p.vy) * DT;
+      if (!cell.void) p.haunt += Math.hypot(p.vx, p.vy) * DT;
       const found = crew.findIndex((hero) => {
         const at = heroPos(castle, hero);
         return hero.alive && Math.hypot(p.x - at.x, p.y - at.y) <= CHAR_R + pad + 4;
@@ -792,7 +795,7 @@ function burnAlong(state, p, events) {
       for (let side = 0; side < 2; side++) {
         const { castle, crew } = state.sides[side];
         const local = toLocal(castle, x, y);
-        const half = castleWidth(castle) / 2;
+        const half = gridWidth(castle) / 2;
         const top = -castleHeight(castle);
         const inside = Math.abs(local.x) <= half && local.y >= top && local.y <= 0;
         if (side === p.side && !outside) {
@@ -892,7 +895,7 @@ function shielded(state, p, side, x, y, events) {
   const { castle } = state.sides[side];
   const top = -castleHeight(castle);
   const centre = toWorld(castle, 0, top / 2);
-  const reach = Math.hypot(castleWidth(castle) / 2, castleHeight(castle) / 2) + 30;
+  const reach = Math.hypot(halfSpan(castle), castleHeight(castle) / 2) + 30;
   const d = Math.hypot(x - centre.x, y - centre.y);
   if (p.stoppedBy === side) return d < reach;
   if (d >= reach) return false;
@@ -1020,7 +1023,7 @@ function startClimb(state, p, side, index) {
 function stepSaw(state, p, events) {
   const climb = p.climb;
   const { castle, crew } = state.sides[climb.side];
-  const lx = -castleWidth(castle) / 2 + (climb.col + climb.edge) * CELL_W;
+  const lx = -gridWidth(castle) / 2 + (climb.col + climb.edge) * CELL_W;
   ({ x: p.x, y: p.y } = toWorld(castle, lx, -(BASE_H + (climb.row + 0.5) * CELL_H)));
   p.age += DT;
   climb.wait -= DT;

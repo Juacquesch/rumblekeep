@@ -40,6 +40,7 @@ export const hasFloor = (castle, index) => {
 /** Whether a room would hold if it stood (a fallen one can only be rebuilt where it would). */
 export function canStand(castle, index) {
   const cell = castle.cells[index];
+  if (cell.void) return false;
   const { hp } = cell;
   cell.hp = hp > 0 ? hp : 1;
   const held = !unsupported(castle).includes(index);

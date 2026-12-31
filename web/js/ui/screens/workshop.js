@@ -2,12 +2,15 @@
 import { h, icon, priceTag, bar } from '../dom.js';
 import { app, register, header, rerender, buy } from '../app.js';
 import {
-  castleSize, perkSlots, builtSlots, GRID_COLS, MAX_CASTLE_LEVEL, sanitizeLoadout, buildCastle, buildCrew,
+  perkSlots, mountable, MAX_CASTLE_LEVEL, sanitizeLoadout, buildCastle, buildCrew,
 } from '../../core/castle.js';
-import { PERKS, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from '../../core/data/perks.js';
+import {
+  roomAt, baseOf, buildSpots, canBuild, crewLimit, nextCrewAt, beamLimit, BEAM_ROOMS, MAX_ROOMS, MAX_FLOORS,
+} from '../../core/shape.js';
+import { PERKS, PERK_BY_ID, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from '../../core/data/perks.js';
 import { WHEELS, wheelStats, MAX_WHEEL_LEVEL } from '../../core/data/wheels.js';
 import {
-  priceOf, staffDiscount, upgradeCastle, upgradeWall, upgradePerk, togglePerk,
+  priceOf, staffDiscount, buildRoom, demolishRoom, demolishBlock, refundOf, upgradeWall, upgradePerk, togglePerk, setMount,
   buyFoundation, placeFoundation, foundationSpots,
   buyWheels, upgradeWheels, equipWheels, trainStaff,
 } from '../../core/progression.js';
@@ -20,7 +23,7 @@ import { canAfford } from '../../core/wallet.js';
 import { play } from '../../audio/sound.js';
 
 let tab = 'keep';
-let chosenRoom = null; // grid slot picked for fortifying
+let chosen = null; // { c, r } of the room or free place being worked on
 
 /** Redraws a canvas while it is on screen. */
 function animate(canvas, paint) {
@@ -32,10 +35,10 @@ function animate(canvas, paint) {
   return canvas;
 }
 
-const previewScale = (cols, rows, width, height) => Math.min(2, (width - 90) / (cols * CELL_W + 60), (height - 40) / (rows * CELL_H + 130));
+/** How large the keep is drawn: its grid, plus the floor above where a + may sit. */
+const previewScale = (cols, floors, width, height) => Math.min(2, (width - 20) / (cols * CELL_W + 16), (height - 40) / (floors * CELL_H + BASE_H + 46));
 
-/** `marked` picks out one room: its place in the loadout's wall list. */
-export function castlePreview(loadout, width = 400, height = 360, marked = -1) {
+export function castlePreview(loadout, width = 400, height = 360, floors = 0) {
   const canvas = h('canvas', { width: width * 2, height: height * 2, style: `width:${width}px;height:${height}px`, class: 'preview' });
   const ctx = canvas.getContext('2d');
   return animate(canvas, (t) => {
@@ -43,21 +46,14 @@ export function castlePreview(loadout, width = 400, height = 360, marked = -1) {
     const crew = buildCrew(sanitizeLoadout(loadout), castle, 0);
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const k = previewScale(castle.cols, castle.rows, width, height);
+    const k = previewScale(castle.cols, Math.max(floors, castle.rows), width, height);
     ctx.translate(width / 2, height - 30);
     ctx.scale(k, k);
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath();
-    ctx.ellipse(0, 6, castle.cols * 42, 14, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 6, castle.cols * 34, 14, 0, 0, Math.PI * 2);
     ctx.fill();
-    drawCastle(ctx, { castle, crew }, { t, cutaway: false });
-    if (marked >= 0) {
-      const col = marked % castle.cols;
-      const row = Math.floor(marked / castle.cols);
-      ctx.strokeStyle = '#ffe066';
-      ctx.lineWidth = 3 + Math.sin(t * 5);
-      ctx.strokeRect(-(castle.cols * CELL_W) / 2 + col * CELL_W + 2, -(BASE_H + (row + 1) * CELL_H) + 2, CELL_W - 4, CELL_H - 4);
-    }
+    drawCastle(ctx, { castle, crew }, { t, cutaway: false, dome: false }); // the ward's bubble would be cropped
   });
 }
 
@@ -75,108 +71,205 @@ const delta = (rows) => h('div', { class: 'delta' }, rows.map(([name, now, next]
   'span', null, `${name} ${now}`, next !== undefined && next !== now ? h('em', null, ` → ${next}`) : null,
 )));
 
-/** The keep's rooms as a grid, to pick which wall the masons work on next. */
-function wallCard(p, slots, picked) {
-  const { cols, rows } = castleSize(p.castle.level);
-  const level = p.castle.walls[picked];
+const stageSize = () => ({
+  width: Math.round(Math.max(440, Math.min(760, innerWidth - 540))),
+  height: Math.round(Math.max(330, Math.min(580, innerHeight * 0.6))),
+});
+
+/**
+ * The keep with a layer of buttons over it. `buttons` get `place(c, r)`, the
+ * style that lays them over a room, in the same terms the preview draws it.
+ */
+function keepStage(p, buttons, spare = 0) {
+  const { width, height } = stageSize();
+  const rooms = p.castle.rooms;
+  const { from, width: base } = baseOf(rooms);
+  const cols = base + 2;
+  const floors = Math.min(MAX_FLOORS, 1 + Math.max(...rooms.map((room) => room.r)) + spare);
+  const k = previewScale(cols, floors, width, height);
+  const place = (c, r, top = BASE_H + (r + 1) * CELL_H, tall = CELL_H) => {
+    const left = width / 2 + k * (c - from + 1 - cols / 2) * CELL_W;
+    return `left:${(left / width) * 100}%;top:${((height - 30 - k * top) / height) * 100}%;width:${((k * CELL_W) / width) * 100}%;height:${((k * tall) / height) * 100}%`;
+  };
+  return h('div', { class: 'build-stage', style: `width:${width}px;aspect-ratio:${width}/${height}` },
+    castlePreview(loadoutOf(p), width, height, floors), buttons(place));
+}
+
+function roomName(rooms, c, r) {
+  const { from, to } = baseOf(rooms);
+  const where = c < from ? 'beside the back' : c > to ? 'beside the front' : `column ${c - from + 1}`;
+  return `${where}, floor ${r + 1}`;
+}
+
+/** What is picked on the keep: a room or a free place. The weakest room until something is. */
+function selection(p) {
+  const rooms = p.castle.rooms;
+  if (chosen) {
+    if (roomAt(rooms, chosen.c, chosen.r)) return { ...chosen, built: true };
+    if (canBuild(rooms, chosen.c, chosen.r)) return { ...chosen, built: false };
+  }
+  const weakest = rooms.reduce((a, b) => (b.w < a.w ? b : a));
+  return { c: weakest.c, r: weakest.r, built: true };
+}
+
+function pick(c, r) {
+  chosen = { c, r };
+  play('click');
+  rerender();
+}
+
+/** A wall to fortify, a way to tear the room down, and for the base, what hangs under it. */
+function roomCard(p, { c, r }) {
+  const rooms = p.castle.rooms;
+  const level = roomAt(rooms, c, r).w;
   const maxed = level >= MAX_WALL;
-  const bonus = picked < GRID_COLS ? 1 + 0.1 * (p.equipped.includes('bulwark') ? p.perks.bulwark : 0) : 1;
+  const bonus = r === 0 && p.equipped.includes('bulwark') ? 1 + 0.1 * p.perks.bulwark : 1;
   const health = (wall) => Math.round(wallHealth(wall, p.castle.level) * bonus);
   const swatch = (wall) => `background-image:url(${wallImage(wall)})`;
-  const room = (slot) => h('button', {
-    class: `wall-room${slot === picked ? ' on' : ''}`,
-    style: swatch(p.castle.walls[slot]),
-    title: `${wallName(p.castle.walls[slot])} · ${p.castle.walls[slot]} of ${MAX_WALL}`,
-    'aria-label': `Room ${slot + 1}: ${wallName(p.castle.walls[slot])}`,
-    onclick: () => {
-      chosenRoom = slot;
-      play('click');
-      rerender();
-    },
-  }, h('b', null, String(p.castle.walls[slot])));
+  const block = demolishBlock(rooms, c, r);
+  const refund = block ? null : refundOf(p, c, r);
+  const hung = p.equipped.filter((id) => mountable(id));
   return h('div', { class: 'wall-card' },
-    h('h3', null, 'Walls', h('em', null, 'one room at a time')),
+    h('h3', null, wallName(level), h('em', null, roomName(rooms, c, r))),
     h('div', { class: 'wall-work' },
-      // Top floor first, back of the keep on the left.
-      h('div', { class: 'wall-grid', style: `grid-template-columns:repeat(${cols}, auto)` },
-        Array.from({ length: rows }, (_, i) => rows - 1 - i).flatMap((row) => slots.slice(row * cols, (row + 1) * cols).map(room))),
+      h('i', { class: 'swatch', style: swatch(level) }),
       h('div', { class: 'grow' },
-        h('b', null, wallName(level)),
         maxed ? h('p', null, 'As strong as walls get.') : h('p', null, `Next: ${wallName(level + 1)}`),
         delta([['Room health', health(level), maxed ? undefined : health(level + 1)]]),
         maxed
           ? h('span', { class: 'maxed' }, icon('check', 24), 'Max')
-          : upgradeButton('Fortify', priceOf.wall(p, picked), (q) => upgradeWall(q, picked), `${wallName(level + 1)} walls raised.`))),
+          : upgradeButton('Fortify', priceOf.wall(p, c, r), (q) => upgradeWall(q, c, r), `${wallName(level + 1)} walls raised.`))),
     h('div', { class: 'ladder', title: 'Every material, weakest to strongest' },
-      Array.from({ length: MAX_WALL }, (_, i) => h('i', { class: i + 1 === level ? 'on' : '', style: swatch(i + 1), title: wallName(i + 1) }))));
+      Array.from({ length: MAX_WALL }, (_, i) => h('i', { class: i + 1 === level ? 'on' : '', style: swatch(i + 1), title: wallName(i + 1) }))),
+    r === 0 && hung.length ? h('div', { class: 'hung' },
+      h('b', null, 'Hanging under this room'),
+      h('div', { class: 'summary' }, hung.map((id) => {
+        const here = p.castle.mounts[id] === c;
+        return h('button', {
+          class: `chip toggle${here ? ' on' : ''}`,
+          'aria-pressed': String(here),
+          title: here ? 'It wears down with this room' : 'Move it under this room',
+          onclick: () => {
+            if (!here) buy((q) => setMount(q, id, c), `${PERK_BY_ID[id].name} moved.`);
+          },
+        }, icon(id, 18), PERK_BY_ID[id].name);
+      }))) : null,
+    h('div', { class: 'tear' },
+      block
+        ? h('small', null, `Cannot be torn down. ${block}`)
+        : h('button', {
+          class: 'btn small plain',
+          // Asks once more on the button itself, so that anything which redraws the screen disarms it.
+          onclick: (e) => {
+            const button = e.currentTarget;
+            if (!button.dataset.armed) {
+              button.dataset.armed = 'yes';
+              button.classList.replace('plain', 'red');
+              button.firstChild.textContent = 'Click again to tear down';
+              play('click');
+              return;
+            }
+            chosen = null;
+            buy((q) => demolishRoom(q, c, r), 'Room torn down. Half its worth is back.');
+          },
+        }, h('span', null, 'Tear down'), priceTag(refund)),
+      block ? null : h('small', null, 'You get this back, and the castle loses a level.')));
+}
+
+/** A free place: what building there costs and brings. */
+function spotCard(p, { c, r }) {
+  const n = p.castle.rooms.length;
+  const ground = r === 0;
+  const slots = perkSlots(p.castle.level);
+  const next = perkSlots(Math.min(MAX_CASTLE_LEVEL, p.castle.level + 1));
+  const { from, to } = baseOf(p.castle.rooms);
+  const hanging = c < from || c > to;
+  return h('div', { class: 'wall-card' },
+    h('h3', null, ground ? 'Widen the base' : hanging ? 'Room on the side' : 'New room', h('em', null, 'plain timber walls')),
+    h('p', null, ground
+      ? 'A ground floor room costs double. A wider base lets the middle of the keep rise higher.'
+      : hanging
+        ? 'It hangs from the room beside it, and falls with it unless a foundation holds it.'
+        : 'It stands on the room below.'),
+    delta([
+      ['Rooms', n, n + 1],
+      ['Level', p.castle.level, Math.min(MAX_CASTLE_LEVEL, p.castle.level + 1)],
+      ['Heroes', crewLimit(n), crewLimit(n + 1)],
+      ['Perk slots', slots.offense + slots.defense, next.offense + next.defense],
+      ['Foundations', beamLimit(n), beamLimit(n + 1)],
+    ]),
+    upgradeButton('Build', priceOf.room(p, ground), (q) => {
+      const result = buildRoom(q, c, r);
+      if (result.ok) chosen = { c, r };
+      return result;
+    }, ground ? 'The base is wider!' : 'A new room!'));
 }
 
 function keepTab(p) {
-  const size = castleSize(p.castle.level);
-  const maxCastle = p.castle.level >= MAX_CASTLE_LEVEL;
-  const next = castleSize(Math.min(MAX_CASTLE_LEVEL, p.castle.level + 1));
+  const rooms = p.castle.rooms;
+  const n = rooms.length;
+  const at = selection(p);
+  const on = (c, r) => (at.c === c && at.r === r ? ' on' : '');
+  const spots = buildSpots(rooms);
   const slots = perkSlots(p.castle.level);
-  const nextSlots = perkSlots(Math.min(MAX_CASTLE_LEVEL, p.castle.level + 1));
-  const built = builtSlots(p.castle.level);
-  // Until a room is picked, offer the weakest one.
-  const picked = built.includes(chosenRoom) ? chosenRoom : built.reduce((a, b) => (p.castle.walls[b] < p.castle.walls[a] ? b : a));
+  const hero = nextCrewAt(n);
   return h('div', { class: 'columns' },
     h('section', { class: 'panel grow stage' },
-      castlePreview(loadoutOf(p), 460, Math.round(Math.max(330, Math.min(540, innerHeight * 0.6))), built.indexOf(picked)),
-      h('div', { class: 'stat-chips' },
-        h('span', { class: 'chip' }, icon('castle', 20), `${size.cols}×${size.rows} rooms`),
-        h('span', { class: 'chip' }, icon('helm', 20), `${size.crew} heroes`))),
-    h('section', { class: 'panel', style: 'width:520px;flex:none;max-width:52%' },
+      keepStage(p, (place) => [
+        ...rooms.map((room) => h('button', {
+          class: `build-room${on(room.c, room.r)}`,
+          style: place(room.c, room.r),
+          title: `${wallName(room.w)} · ${roomName(rooms, room.c, room.r)}`,
+          'aria-label': `${wallName(room.w)} room, ${roomName(rooms, room.c, room.r)}`,
+          onclick: () => pick(room.c, room.r),
+        })),
+        ...spots.map((s) => h('button', {
+          class: `build-spot${on(s.c, s.r)}`,
+          style: place(s.c, s.r),
+          title: s.r ? 'Build a room here' : 'Widen the base here',
+          'aria-label': `Build at ${roomName(rooms, s.c, s.r)}`,
+          onclick: () => pick(s.c, s.r),
+        }, h('span', null, '+'))),
+      ], spots.some((spot) => !rooms.some((room) => room.r >= spot.r)) ? 1 : 0),
+      h('p', { class: 'hint' }, 'Click a room to work on it, or a + to build there.')),
+    h('section', { class: 'panel', style: 'width:430px;flex:none;max-width:46%' },
       h('div', { class: 'upgrade-card' },
         emblem('castle', `Level ${p.castle.level}`),
         h('div', { class: 'grow' },
           h('h3', null, 'Castle'),
-          h('p', null, 'More rooms, more heroes, more perk slots.'),
-          bar(p.castle.level / MAX_CASTLE_LEVEL, `${p.castle.level} / ${MAX_CASTLE_LEVEL}`),
-          delta([
-            ['Rooms', size.cols * size.rows, maxCastle ? undefined : next.cols * next.rows],
-            ['Heroes', size.crew, maxCastle ? undefined : next.crew],
-            ['Perk slots', slots.offense + slots.defense, maxCastle ? undefined : nextSlots.offense + nextSlots.defense],
-          ])),
-        maxCastle ? h('span', { class: 'maxed' }, icon('check', 24), 'Max') : upgradeButton('Enlarge', priceOf.castle(p), upgradeCastle, 'Your castle has grown!')),
-      wallCard(p, built, picked)));
+          bar(n / MAX_ROOMS, `${n} of ${MAX_ROOMS} rooms`),
+          delta([['Heroes', crewLimit(n)], ['Perk slots', slots.offense + slots.defense], ['Foundations', `${beamLimit(n)} of ${MAX_FOUNDATIONS}`]]),
+          h('p', null, hero ? `Another hero joins at ${hero} rooms.` : 'The keep holds all the heroes it can.'))),
+      at.built ? roomCard(p, at) : spotCard(p, at)));
 }
 
 /** The keep with a button in every gap a foundation can go. */
-function foundationStage(p, width, height) {
-  const { cols, rows } = castleSize(p.castle.level);
-  const k = previewScale(cols, rows, width, height);
-  const spots = foundationSpots(p.castle.level).map((slot) => {
-    const col = slot % GRID_COLS;
-    const row = Math.floor(slot / GRID_COLS);
-    const laid = p.castle.beams.includes(slot);
-    // The gap under this room, in the same terms the preview draws it.
-    const left = width / 2 + k * (col - cols / 2) * CELL_W;
-    const middle = height - 30 - k * (BASE_H + row * CELL_H);
-    const name = `column ${col + 1}, under floor ${row + 1}`;
+function foundationStage(p) {
+  return keepStage(p, (place) => foundationSpots(p.castle.rooms).map(({ col, row }) => {
+    const laid = p.castle.beams.some((b) => b.col === col && b.row === row);
+    const name = `${roomName(p.castle.rooms, col, row)}, underneath`;
     return h('button', {
       class: `beam-spot${laid ? ' on' : ''}`,
-      style: `left:${((left + 4) / width) * 100}%;top:${((middle - 13) / height) * 100}%;width:${((k * CELL_W - 8) / width) * 100}%;height:${(26 / height) * 100}%`,
+      // The gap under this room.
+      style: place(col, row, BASE_H + row * CELL_H + 11, 22),
       title: laid ? `Take up the foundation in ${name}` : `Lay a foundation in ${name}`,
       'aria-label': laid ? `Foundation in ${name}. Take it up` : `Lay a foundation in ${name}`,
-      onclick: () => buy((q) => placeFoundation(q, slot)),
+      onclick: () => buy((q) => placeFoundation(q, col, row)),
     }, laid ? '' : '+');
-  });
-  return h('div', { class: 'beam-stage', style: `width:${width}px;aspect-ratio:${width}/${height}` },
-    castlePreview(loadoutOf(p), width, height), spots);
+  }));
 }
 
 function foundationTab(p) {
   const owned = p.castle.foundations;
   const laid = p.castle.beams.length;
-  const height = Math.round(Math.max(330, Math.min(540, innerHeight * 0.6)));
+  const unlocked = beamLimit(p.castle.rooms.length);
   return h('div', { class: 'columns' },
     h('section', { class: 'panel grow stage' },
-      foundationStage(p, 460, height),
+      foundationStage(p),
       h('div', { class: 'stat-chips' },
         h('span', { class: 'chip' }, icon('castle', 20), `${laid} of ${owned} laid`),
         h('span', { class: 'chip' }, 'Click a gap to lay or lift one'))),
-    h('section', { class: 'panel', style: 'width:430px;flex:none;max-width:48%' },
+    h('section', { class: 'panel', style: 'width:430px;flex:none;max-width:46%' },
       h('div', { class: 'upgrade-card' },
         emblem('shield', `${owned} / ${MAX_FOUNDATIONS}`),
         h('div', { class: 'grow' },
@@ -184,11 +277,26 @@ function foundationTab(p) {
           h('p', null, 'A room falls when the ones under it are gone and no solid room beside it can hold it. A foundation holds up its room, and everything above, whatever happens below.'),
           owned >= MAX_FOUNDATIONS
             ? h('span', { class: 'maxed' }, icon('check', 24), 'All three owned')
-            : upgradeButton('Buy', priceOf.foundation(p), buyFoundation, 'Foundation laid. Click another gap to move it.'))),
+            : owned >= unlocked
+              ? h('p', null, h('b', null, `The next one unlocks at ${BEAM_ROOMS[owned]} rooms.`))
+              : upgradeButton('Buy', priceOf.foundation(p), buyFoundation, 'Foundation laid. Click another gap to move it.'))),
       h('div', { class: 'tiers' }, Array.from({ length: MAX_FOUNDATIONS }, (_, i) => h(
         'div', { class: `tier${i < owned ? ' got' : ''}` },
         h('b', null, `${['First', 'Second', 'Third'][i]} foundation`),
-        i < owned ? h('span', null, icon('check', 18), 'Owned') : h('span', null, icon('coins', 18), foundationCost(i + 1).coins.toLocaleString('en-GB')))))));
+        i < owned
+          ? h('span', null, icon('check', 18), 'Owned')
+          : h('span', null, i >= unlocked ? `${BEAM_ROOMS[i]} rooms · ` : null, icon('coins', 18), foundationCost(i + 1).coins.toLocaleString('en-GB')))))));
+}
+
+/** Which ground floor room an equipped perk hangs under, counted from the back. */
+function mountPicker(p, id) {
+  const { from, width } = baseOf(p.castle.rooms);
+  return h('div', { class: 'mounts' }, h('span', null, 'Under ground room'), Array.from({ length: width }, (_, i) => h('button', {
+    class: p.castle.mounts[id] === from + i ? 'on' : '',
+    'aria-label': `Hang under ground room ${i + 1}`,
+    'aria-pressed': String(p.castle.mounts[id] === from + i),
+    onclick: () => buy((q) => setMount(q, id, from + i)),
+  }, String(i + 1))));
 }
 
 function perkTab(p) {
@@ -205,13 +313,16 @@ function perkTab(p) {
           h('div', { class: 'grow' },
             h('b', null, perk.name, perk.gear ? h('em', { class: 'tag' }, 'GEAR') : null),
             h('small', null, perk.desc),
-            h('div', { class: 'pips' }, Array.from({ length: MAX_PERK_LEVEL }, (_, i) => h('i', { class: i < level ? 'full' : '' })))),
+            h('div', { class: 'pips' }, Array.from({ length: MAX_PERK_LEVEL }, (_, i) => h('i', { class: i < level ? 'full' : '' }))),
+            on && mountable(perk.id) ? mountPicker(p, perk.id) : null),
           h('div', { class: 'col' },
             level < MAX_PERK_LEVEL ? upgradeButton(level ? 'Upgrade' : 'Build', priceOf.perk(p, perk.id), (q) => upgradePerk(q, perk.id), `${perk.name} improved.`) : h('span', { class: 'maxed' }, icon('check', 22), 'Max'),
             level ? h('button', { class: `btn small ${on ? 'plain' : ''}`, onclick: () => buy((q) => togglePerk(q, perk.id)) }, on ? 'Remove' : 'Equip') : null));
       }));
   };
-  return h('div', { class: 'columns scroll' }, column('offense', 'Offense'), column('defense', 'Defense'));
+  return h('div', { class: 'stacked' },
+    h('p', { class: 'hint wide' }, 'Perks hang under your ground floor. Hits on that room wear them down too, and a perk that breaks stays off for the rest of the battle.'),
+    h('div', { class: 'columns scroll' }, column('offense', 'Offense'), column('defense', 'Defense')));
 }
 
 const stat = (name, value, max) => h('div', { class: 'stat' }, h('span', null, name), bar(value / max, ''));

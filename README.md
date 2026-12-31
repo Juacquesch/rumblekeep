@@ -16,7 +16,7 @@ Needs macOS 13 or later, Apple silicon or Intel.
 | --- | --- |
 | Aim and fire | Press on or near your hero, drag back like a slingshot, then let go. A plain click does not fire |
 | Cancel a shot | Right-click or Esc |
-| Pick a hero | Click them or their card, or press 1 to 6 or Tab |
+| Pick a hero | Click them or their card, or press 1 to 9 and 0, or Tab |
 | Drive your keep | Arrow buttons, or A and D, before you shoot |
 | Look around | Drag the sky or ground (or right-drag) to pan, scroll or pinch to zoom, C shows both keeps |
 | Royal Fury | F, when the meter is full |
@@ -71,13 +71,23 @@ Heroes are balanced so that no rarity runs away with a match: rarer ones play di
 
 Sela's beam burns for under a second, longer the further you draw. The rooms above and below the one it bores are scorched too, though never the ones along the row. It slices along the row it shines on, and once it has taken about half a wall it is through: what stood on the cut comes down and only the stump stays. A hero in its way stops it and is hurt, more so the higher Sela's level is above theirs. How deep it cuts depends on Sela's level against the wall's: evenly matched, it tears into one room; well above, two; far above (a veteran against timber), it goes clean through. Fortify your walls to keep up.
 
+### Your keep
+
+In the workshop, click a **+** to add a room and click a room to work on it.
+
+- The ground floor can grow to 8 rooms. Columns reach 3, 4, 5 and then 6 floors counting in from either end, so a wide base lets the middle rise high.
+- Above the ground, one room may hang out on each side of the second floor. It falls with the room it hangs from, unless a foundation holds it.
+- Every room is a castle level and costs more than the last; ground floor rooms cost double. Tearing one down gives back half.
+- Three heroes to start, a fourth at 9 rooms, then one more for every three, up to 10.
+- Perks hang under ground floor rooms of your choosing. Hits there wear them down, and a broken perk stays off for the rest of the battle.
+
 ### The twists
 
 - **Wandering rings and hazards** drift about between the keeps. Fly through one to split your shot, hit harder or go faster, or get hexed, weighed down or bounced back. A shot takes one buff at most, and a ring is gone once used.
 - **Ground sigils**: yours alone, and only for that turn. Drive onto it to raise its ring in front of your keep; the other side gets one on their turn.
 - **Walls break piece by piece.** A gap can show who is hiding behind it, and a shot through the gap hits them.
 - **Cave-ins.** Take out the rooms underneath, or cut through them, and the ones above come down, unless a solid room beside them can hold them. A wall with no way left from floor to ceiling is cut: its lower part stays, but it holds nothing up. Heroes caught in it are hurt and ride down with the rubble.
-- **Foundations.** Buy up to three in the workshop (100, 5,000 and 30,000 guilders) and lay each under an upper room. Whatever happens below, that room and those above it stay up.
+- **Foundations.** Buy up to three in the workshop (100, 5,000 and 30,000 guilders, unlocked at 6, 12 and 18 rooms) and lay each under an upper room. Whatever happens below, that room and those above it stay up.
 - **Omens** at rounds 7, 13 and 19: meteors, gales, a low moon, fog, blessings, quakes or a treasure drake.
 - **Royal Fury** builds as you deal and take damage.
 - **Treasure balloons** drift past; pop one for extra loot.
@@ -85,7 +95,7 @@ Sela's beam burns for under a second, longer the further you draw. The rooms abo
 
 ### Between battles
 
-Wood builds the castle and its perks, stone fortifies the walls one room at a time (timber up to adamant), guilders pay the workers, and diamonds go on wheels, war gear and workers. Every hero can drop from battles and chests (legendaries from silver chests up), mostly for the ones you actually use. Upgrades are instant. Daily and weekly quests are sized to your level, every win moves you along the season pass, whose thirtieth step brings a legendary hero, and trophies raise your rank.
+Wood builds rooms and perks, stone fortifies the walls one room at a time (timber up to adamant), guilders pay the workers, and diamonds go on wheels, war gear and workers. Every hero can drop from battles and chests (legendaries from silver chests up), mostly for the ones you actually use. Upgrades are instant. Daily and weekly quests are sized to your level, every win moves you along the season pass, whose thirtieth step brings a legendary hero, and trophies raise your rank.
 
 ## Online PvP
 
@@ -93,9 +103,9 @@ Choose **Online PvP**, create a room and send the 7-character code. Your friend 
 
 ## Local PvP
 
-Two players on one Mac. Before the fight, each gets their own tab: a name, heroes (any you have recruited), where they stand, foundations, wheels, perks and colours. Both keeps use your walls and upgrades, and your hero levels. Changes on Player 1's tab change your own keep; your friend's setup is remembered for next time. No rewards or records.
+Two players on one Mac. Before the fight, each gets their own tab: a name, heroes (any you have recruited), where they stand, foundations, wheels, perks, where the perks hang, and colours. Both keeps use your rooms, walls and upgrades, and your hero levels. Changes on Player 1's tab change your own keep; your friend's setup is remembered for next time. No rewards or records.
 
-Moves travel through a free public MQTT relay (EMQX, HiveMQ or Mosquitto), encrypted with a key derived from the room code. The relay can see that two connections are talking, but not what they say. What is sent to your friend is your game name, your keep and your moves. Share codes only with the person you want to play. **Fair fight** sets both keeps and heroes to the same level.
+Moves travel through a free public MQTT relay (EMQX, HiveMQ or Mosquitto), encrypted with a key derived from the room code. The relay can see that two connections are talking, but not what they say. What is sent to your friend is your game name, your keep and your moves. Share codes only with the person you want to play. **Fair fight** gives both players the same nine-room stone keep and sets heroes to the same level.
 
 This relies on those free services being up. It suits friendly games, not competition: each Mac trusts the other.
 

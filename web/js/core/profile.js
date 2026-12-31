@@ -4,11 +4,12 @@ import { WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
 import { PERKS, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
 import { CHEST_ORDER } from './chests.js';
 import { CURRENCIES, MAX_PLAYER_LEVEL } from './economy.js';
-import { MAX_CASTLE_LEVEL, GRID_SLOTS, GRID_COLS, builtSlots, sanitizeLoadout, fitBeams, fitPerks } from './castle.js';
+import { MAX_CASTLE_LEVEL, sanitizeLoadout, fitBeams, fitPerks, fitMounts, fitCrew } from './castle.js';
+import { block, legalise } from './shape.js';
 import { MAX_FOUNDATIONS } from './config.js';
 import { clampWall } from './walls.js';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 const zeroWallet = () => ({ coins: 0, wood: 0, stone: 0, diamonds: 0 });
 
@@ -40,9 +41,10 @@ export function defaultProfile(now = new Date()) {
     heroes,
     castle: {
       level: 1,
-      walls: Array(GRID_SLOTS).fill(1), // one level per room of the war room grid
+      rooms: block(2, 2), // { c, r, w }: column, floor and wall level of each room
       foundations: 0, // how many are owned
-      beams: [], // and the grid slots they sit under
+      beams: [], // the rooms they sit under
+      mounts: {}, // the ground-floor column each equipped perk hangs under
       crew: [
         { type: 'cannoneer', col: 1, row: 0 },
         { type: 'bowyer', col: 1, row: 1 },
@@ -62,7 +64,7 @@ export function defaultProfile(now = new Date()) {
       title: 'Rookie',
     },
     // The friend's side of a Local PvP match; filled in the first time they sit down.
-    guest: { ready: false, name: '', crew: [], beams: [], wheels: '', equipped: [], paint: '', banner: '' },
+    guest: { ready: false, name: '', crew: [], beams: [], mounts: {}, wheels: '', equipped: [], paint: '', banner: '' },
     stats: defaultStats(),
     history: [],
     settings: { sfx: 0.7, music: 0.35, shake: true, hints: true, tutorialDone: false },
@@ -98,6 +100,35 @@ function overlay(base, saved) {
 
 const whole = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v)));
 
+/**
+ * Before 1.7 a keep was a rectangle sized by its level, with one wall level per place
+ * in a 4×4 grid. The rooms are kept as they were. The 4×4 stood taller at its ends
+ * than the rules now allow, so those two rooms move out to hang off its sides.
+ */
+function fromGrid(p, old) {
+  const level = p.castle.level;
+  const cols = level >= 12 ? 4 : level >= 3 ? 3 : 2;
+  const rows = level >= 16 ? 4 : level >= 5 ? 3 : 2;
+  // Saves from before 1.2 had one level for every wall; give each room its equal.
+  const fort = Array.isArray(old.walls) ? NaN : old.fort;
+  const moved = (col, row) => (cols === 4 && row === 3 && (col === 0 || col === 3) ? { col: col ? 4 : -1, row: 1 } : { col, row });
+  const rooms = [];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const w = Number.isFinite(fort) ? 1 + Math.round((fort - 1) / 2) : old.walls?.[row * 4 + col];
+      const at = moved(col, row);
+      rooms.push({ c: at.col, r: at.row, w });
+    }
+  }
+  p.castle.rooms = rooms;
+  const under = (slot) => (Number.isInteger(slot) ? moved(slot % 4, Math.floor(slot / 4)) : slot);
+  const seat = (m) => (m && Number.isInteger(m.col) && Number.isInteger(m.row) ? { ...m, ...moved(m.col, m.row) } : m);
+  p.castle.beams = p.castle.beams.map(under);
+  p.castle.crew = p.castle.crew.map(seat);
+  p.guest.beams = p.guest.beams.map(under);
+  p.guest.crew = p.guest.crew.map(seat);
+}
+
 export function repairProfile(raw, now = new Date()) {
   const p = overlay(defaultProfile(now), raw);
   p.version = SAVE_VERSION;
@@ -105,11 +136,10 @@ export function repairProfile(raw, now = new Date()) {
   for (const k of CURRENCIES) p.wallet[k] = whole(p.wallet[k], 0, 1e9);
   for (const k of CHEST_ORDER) p.chests[k] = whole(p.chests[k], 0, 1e6);
   p.castle.level = whole(p.castle.level, 1, MAX_CASTLE_LEVEL);
-  // Saves from before 1.2 had one level for every wall; give each room its equal.
-  const fort = raw?.castle?.walls ? NaN : raw?.castle?.fort;
-  p.castle.walls = Array.from({ length: GRID_SLOTS }, (_, i) => clampWall(Number.isFinite(fort) ? 1 + Math.round((fort - 1) / 2) : p.castle.walls[i]));
+  if (isObject(raw?.castle) && raw.castle.rooms === undefined) fromGrid(p, raw.castle);
+  p.castle.rooms = legalise(p.castle.rooms).map((x) => ({ c: x.c, r: x.r, w: clampWall(x.w) }));
   p.castle.foundations = whole(p.castle.foundations, 0, MAX_FOUNDATIONS);
-  p.castle.beams = fitBeams(p.castle.beams, p.castle.level, p.castle.foundations);
+  p.castle.beams = fitBeams(p.castle.beams, p.castle.rooms, p.castle.foundations);
   for (const h of HEROES) {
     const hero = p.heroes[h.id];
     hero.level = whole(hero.level, 1, MAX_HERO_LEVEL);
@@ -133,10 +163,10 @@ export function repairProfile(raw, now = new Date()) {
   p.perks = perks;
   p.equipped = fitPerks(p.equipped, perks, p.castle.level);
   for (const s of STAFF) p.staff[s.id] = whole(p.staff[s.id], 0, MAX_STAFF_LEVEL);
-  p.castle.crew = sanitizeLoadout({ castleLevel: p.castle.level, crew: p.castle.crew })
-    .crew.filter((m) => p.heroes[m.type].unlocked)
+  const recruited = p.castle.crew.filter((m) => p.heroes[m?.type]?.unlocked);
+  p.castle.crew = fitCrew(recruited.length ? recruited : [{ type: 'cannoneer' }], p.castle.rooms)
     .map((m) => ({ type: m.type, col: m.col, row: m.row }));
-  if (!p.castle.crew.length) p.castle.crew = [{ type: 'cannoneer', col: 0, row: 0 }];
+  p.castle.mounts = fitMounts(p.castle.mounts, p.equipped, p.castle.rooms);
   if (!Array.isArray(p.history)) p.history = [];
   p.history = p.history.filter(isObject).slice(0, 30);
   if (p.season && !(Number.isFinite(p.season.wins) && Array.isArray(p.season.claimed))) p.season = null;
@@ -153,8 +183,9 @@ export function loadoutOf(p) {
   return sanitizeLoadout({
     name: p.name,
     castleLevel: p.castle.level,
-    walls: builtSlots(p.castle.level).map((slot) => p.castle.walls[slot]),
-    beams: p.castle.beams.map((slot) => ({ col: slot % GRID_COLS, row: Math.floor(slot / GRID_COLS) })),
+    rooms: p.castle.rooms,
+    beams: p.castle.beams,
+    mounts: p.castle.mounts,
     wheels: { id: p.wheels.equipped, level: p.wheels.owned[p.wheels.equipped] },
     perks,
     crew: p.castle.crew.map((m) => ({ ...m, level: p.heroes[m.type].level })),

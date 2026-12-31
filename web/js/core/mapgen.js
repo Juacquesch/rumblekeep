@@ -34,7 +34,7 @@ const SHAPES = {
   jagged: (t, x, n) => n.a(x) * 100 + n.b(x) * 45 + n.c(x) * 12,
 };
 
-export function generateMap(seed, biomeId) {
+export function generateMap(seed, biomeId, halves = []) {
   const rng = makeRng(seed ^ 0x51ab3c);
   const biome = BIOME_BY_ID[biomeId] || BIOMES[int(rng, 0, BIOMES.length - 1)];
   const shape = weighted(rng, Object.keys(biome.shapes), (k) => biome.shapes[k]);
@@ -55,7 +55,8 @@ export function generateMap(seed, biomeId) {
   const spawns = [Math.round(mid - gap / 2), Math.round(mid + gap / 2)];
 
   // Flatten a building plot under each castle and keep it well above the liquid.
-  for (const sx of spawns) {
+  for (const [side, sx] of spawns.entries()) {
+    const flat = Math.max(170, (halves[side] || 0) + 40);
     let sum = 0;
     let n = 0;
     for (let x = sx - 150; x <= sx + 150; x += 20) {
@@ -65,8 +66,8 @@ export function generateMap(seed, biomeId) {
     const level = clamp(sum / n, CEIL_Y + 200, LIQUID_Y - 110);
     for (let i = 0; i < TERRAIN_COLS; i++) {
       const d = Math.abs(i * COL_W - sx);
-      if (d > 290) continue;
-      const k = d < 170 ? 1 : 1 - (d - 170) / 120;
+      if (d > flat + 120) continue;
+      const k = d < flat ? 1 : 1 - (d - flat) / 120;
       h[i] = lerp(h[i], level, k);
     }
   }

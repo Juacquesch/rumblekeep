@@ -1,10 +1,12 @@
 // Local PvP: both players set up their keeps on the same Mac before the fight.
 import { h, icon } from '../dom.js';
 import { app, show, register, header, rerender, save, toast } from '../app.js';
-import { setCrew, placeFoundation, togglePerk, equipWheels, setCosmetic, layFoundation, fitCrew, toggleEquipped } from '../../core/progression.js';
+import { setCrew, placeFoundation, togglePerk, equipWheels, setCosmetic, setMount, layFoundation, fitCrew, toggleEquipped } from '../../core/progression.js';
 import { ensureGuest, GUEST_NAME } from '../../core/guest.js';
+import { mountable } from '../../core/castle.js';
+import { baseOf } from '../../core/shape.js';
 import { WHEEL_BY_ID } from '../../core/data/wheels.js';
-import { PERKS } from '../../core/data/perks.js';
+import { PERKS, PERK_BY_ID } from '../../core/data/perks.js';
 import { PAINTS, BANNERS } from '../../core/data/cosmetics.js';
 import { play } from '../../audio/sound.js';
 import { keepEditor, worldPicker, chosenWorld, letGo } from '../keep.js';
@@ -20,7 +22,9 @@ function host(p) {
     crew: p.castle.crew,
     setCrew: (crew) => setCrew(p, crew),
     beams: p.castle.beams,
-    layBeam: (slot) => placeFoundation(p, slot),
+    layBeam: (col, row) => placeFoundation(p, col, row),
+    mounts: p.castle.mounts,
+    setMount: (id, c) => setMount(p, id, c),
     wheels: p.wheels.equipped,
     setWheels: (id) => equipWheels(p, id),
     equipped: p.equipped,
@@ -41,7 +45,9 @@ function visitor(p) {
     crew: g.crew,
     setCrew: (crew) => { g.crew = fitCrew(p, crew); },
     beams: g.beams,
-    layBeam: (slot) => layFoundation(g.beams, slot, p.castle.foundations, p.castle.level),
+    layBeam: (col, row) => layFoundation(g.beams, { col, row }, p.castle.foundations, p.castle.rooms),
+    mounts: g.mounts,
+    setMount: (id, c) => { g.mounts = { ...g.mounts, [id]: c }; },
     wheels: g.wheels,
     setWheels: (id) => { g.wheels = id; },
     equipped: g.equipped,
@@ -125,6 +131,20 @@ register('local', (root, params) => {
                 done();
               },
             }, icon(perk.id, 18), `${perk.name} ${p.perks[perk.id]}`))),
+            side.equipped.filter(mountable).map((id) => h('div', { class: 'mounts' },
+              h('span', null, `${PERK_BY_ID[id].name} under ground room`),
+              Array.from({ length: baseOf(p.castle.rooms).width }, (_, i) => {
+                const c = baseOf(p.castle.rooms).from + i;
+                return h('button', {
+                  class: side.mounts[id] === c ? 'on' : '',
+                  'aria-pressed': String(side.mounts[id] === c),
+                  onclick: () => {
+                    side.setMount(id, c);
+                    play('click');
+                    done();
+                  },
+                }, String(i + 1));
+              }))),
           ] : null,
           h('h2', { style: 'margin-top:14px' }, 'World'),
           worldPicker()),

@@ -1,7 +1,7 @@
 // Setting up a keep before a fight: heroes into rooms, foundations under them, and a world.
 import { h, heroPortrait, icon } from './dom.js';
 import { app, rerender, save, toast } from './app.js';
-import { castleSize, GRID_COLS } from '../core/castle.js';
+import { roomAt, crewLimit, towerColumns } from '../core/shape.js';
 import { wallName, wallHealth } from '../core/walls.js';
 import { wallImage } from '../render/castleart.js';
 import { HERO_BY_ID, HEROES, RARITIES } from '../core/data/heroes.js';
@@ -20,7 +20,7 @@ export function letGo() {
 }
 
 /** The crew after putting `type` in a room, swapping with whoever is there. Null if it cannot. */
-function moved(crew, size, type, col, row) {
+function moved(crew, limit, type, col, row) {
   const next = crew.map((m) => ({ ...m }));
   const moving = next.find((m) => m.type === type);
   const there = next.find((m) => m.col === col && m.row === row);
@@ -29,7 +29,7 @@ function moved(crew, size, type, col, row) {
     Object.assign(moving, { col, row });
   } else if (there) {
     there.type = type;
-  } else if (next.length < size.crew) {
+  } else if (next.length < limit) {
     next.push({ type, col, row });
   } else {
     return null;
@@ -39,11 +39,12 @@ function moved(crew, size, type, col, row) {
 
 /**
  * The parts of the screen that arrange one player's keep.
- * side: { crew, setCrew(list), beams, layBeam(slot) }
+ * side: { crew, setCrew(list), beams, layBeam(col, row) }
  */
 export function keepEditor(side) {
   const p = app.profile;
-  const size = castleSize(p.castle.level);
+  const built = p.castle.rooms;
+  const limit = crewLimit(built.length);
   if (!p.castle.foundations) laying = false;
   const done = () => {
     save();
@@ -51,7 +52,7 @@ export function keepEditor(side) {
   };
 
   const drop = (type, col, row) => {
-    const next = moved(side.crew, size, type, col, row);
+    const next = moved(side.crew, limit, type, col, row);
     held = null;
     if (next) {
       side.setCrew(next);
@@ -63,20 +64,31 @@ export function keepEditor(side) {
     done();
   };
 
-  const rooms = h('div', { class: `grid${laying ? ' laying' : ''}`, style: `grid-template-columns:repeat(${size.cols}, auto)` });
-  for (let row = size.rows - 1; row >= 0; row--) {
-    for (let col = 0; col < size.cols; col++) {
-      const slot = row * GRID_COLS + col;
+  const first = Math.min(...built.map((room) => room.c));
+  const cols = 1 + Math.max(...built.map((room) => room.c)) - first;
+  const rows = 1 + Math.max(...built.map((room) => room.r));
+  const towers = towerColumns(built);
+
+  const rooms = h('div', { class: `grid${laying ? ' laying' : ''}`, style: `grid-template-columns:repeat(${cols}, auto)` });
+  for (let row = rows - 1; row >= 0; row--) {
+    for (let col = first; col < first + cols; col++) {
+      const room = roomAt(built, col, row);
+      if (!room) {
+        rooms.append(h('i', { class: 'cell void' }, h('i', { class: 'room' })));
+        continue;
+      }
       const member = side.crew.find((m) => m.col === col && m.row === row);
-      const wall = p.castle.walls[slot];
-      rooms.append(h('button', {
-        class: `room${member ? ' filled' : ''}${held && member?.type === held ? ' held' : ''}${side.beams.includes(slot) ? ' beamed' : ''}`,
+      const wall = room.w;
+      const beamed = side.beams.some((b) => b.col === col && b.row === row);
+      const top = roomAt(built, col, row + 1) ? '' : towers.has(col) ? ' tower' : ' top';
+      rooms.append(h('div', { class: `cell${top}` }, h('button', {
+        class: `room${member ? ' filled' : ''}${held && member?.type === held ? ' held' : ''}${beamed ? ' beamed' : ''}`,
         style: `--wall:url(${wallImage(wall)})`,
-        title: `${wallName(wall)} room · ${wallHealth(wall, p.castle.level)} health`,
+        title: `${member ? `${HERO_BY_ID[member.type].name} · ` : ''}${wallName(wall)} room · ${wallHealth(wall, p.castle.level)} health`,
         draggable: member && !laying ? 'true' : null,
         onclick: () => {
           if (laying) {
-            const result = side.layBeam(slot);
+            const result = side.layBeam(col, row);
             play(result.ok ? 'place' : 'deny');
             if (!result.ok) toast(result.error, 'bad');
             done();
@@ -100,12 +112,12 @@ export function keepEditor(side) {
         },
       }, member
         ? [heroPortrait(member.type, 70), h('span', null, `${HERO_BY_ID[member.type].name} · ${p.heroes[member.type].level}`)]
-        : h('span', { class: 'empty' }, '+')));
+        : h('span', { class: 'empty' }, '+'))));
     }
   }
 
-  const keep = h('div', { class: 'keep', style: `--cols:${size.cols};--rows:${size.rows}` },
-    h('div', { class: 'battlements' }, Array.from({ length: size.cols * 4 }, () => h('i'))),
+  // Past six columns or four floors the rooms are too small to carry names.
+  const keep = h('div', { class: `keep${cols > 6 || rows > 4 ? ' dense' : ''}`, style: `--cols:${cols};--rows:${rows}` },
     rooms,
     h('div', { class: 'axles' }, icon('wheel', 58), icon('wheel', 58)),
     h('div', { class: 'facing' }, h('span', null, 'Back'), h('span', null, 'Faces the enemy ▶')));
@@ -114,7 +126,7 @@ export function keepEditor(side) {
   if (held) tip = `Now click a room for ${HERO_BY_ID[held].name}.`;
   if (laying) tip = 'Click an upper room to lay a foundation under it, or to lift one.';
   const actions = h('div', { class: 'row centred' },
-    p.castle.foundations && size.rows > 1 ? h('button', {
+    p.castle.foundations && rows > 1 ? h('button', {
       class: `btn small${laying ? ' gold' : ' plain'}`,
       onclick: () => {
         laying = !laying;
@@ -149,7 +161,7 @@ export function keepEditor(side) {
     }, heroPortrait(def.id, 54), h('b', null, def.name), h('small', null, `${def.title} · ${def.role}`), inCrew ? h('i', null, icon('check', 22)) : null);
   }));
 
-  return { keep, tip: h('p', { class: 'hint' }, tip), actions, roster, size };
+  return { keep, tip: h('p', { class: 'hint' }, tip), actions, roster, limit };
 }
 
 /** A thumbnail of a world: its sky, hills, ground and whatever fills the low places. */

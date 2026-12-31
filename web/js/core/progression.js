@@ -1,14 +1,17 @@
 // Buying upgrades and booking the results of a battle.
 import {
-  castleCost, wallCost, foundationCost, perkCost, wheelUpgradeCost, staffCost, heroCost, discounted,
+  roomCost, wallCost, foundationCost, perkCost, wheelUpgradeCost, staffCost, heroCost, discounted,
   winReward, RESULT_SHARE, xpToNext, MAX_PLAYER_LEVEL, rankFor, rankReward, CURRENCIES,
 } from './economy.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
 import { WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
 import { PERK_BY_ID, STAFF, STAFF_DISCOUNT, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
 import {
-  MAX_CASTLE_LEVEL, GRID_COLS, castleSize, builtSlots, perkSlots, sanitizeLoadout,
+  MAX_CASTLE_LEVEL, perkSlots, fitBeams, fitPerks, fitMounts, mountable, fitCrew as seatCrew,
 } from './castle.js';
+import {
+  MIN_ROOMS, BEAM_ROOMS, roomAt, baseOf, canBuild, canDemolish, crewLimit, beamLimit,
+} from './shape.js';
 import { MAX_FOUNDATIONS } from './config.js';
 import { MAX_WALL } from './walls.js';
 import { canAfford, spend, grant, mergeBundles } from './wallet.js';
@@ -23,8 +26,8 @@ const ok = (extra = {}) => ({ ok: true, ...extra });
 export const staffDiscount = (p, id) => (p.staff[id] || 0) * STAFF_DISCOUNT[id];
 
 export const priceOf = {
-  castle: (p) => discounted(castleCost(p.castle.level), staffDiscount(p, 'builder')),
-  wall: (p, slot) => discounted(wallCost(p.castle.walls[slot]), staffDiscount(p, 'builder')),
+  room: (p, ground) => discounted(roomCost(p.castle.rooms.length - MIN_ROOMS + 1, ground), staffDiscount(p, 'builder')),
+  wall: (p, c, r) => discounted(wallCost(roomAt(p.castle.rooms, c, r).w), staffDiscount(p, 'builder')),
   foundation: (p) => discounted(foundationCost(p.castle.foundations + 1), staffDiscount(p, 'builder')),
   perk: (p, id) => discounted(perkCost(PERK_BY_ID[id], (p.perks[id] || 0) + 1), staffDiscount(p, 'quartermaster')),
   wheelBuy: (p, id) => discounted(WHEEL_BY_ID[id].cost || {}, staffDiscount(p, 'wheelwright')),
@@ -41,79 +44,133 @@ function bought(p) {
   progressQuests(p, { upgrades: 1 });
 }
 
+/** A crew as the keep can actually carry it: recruited heroes, one to a room. */
+export const fitCrew = (p, crew) => seatCrew(crew.filter((m) => p.heroes[m?.type]?.unlocked), p.castle.rooms)
+  .map((m) => ({ type: m.type, col: m.col, row: m.row }));
+
 /** Puts unlocked heroes into any empty crew places. */
 export function fillCrew(p) {
-  const size = castleSize(p.castle.level);
   const have = new Set(p.castle.crew.map((m) => m.type));
-  for (const [id, hero] of Object.entries(p.heroes)) {
-    if (p.castle.crew.length >= size.crew) break;
-    if (hero.unlocked && !have.has(id)) {
-      // An out-of-range slot makes the sanitiser choose a free one.
-      p.castle.crew.push({ type: id, col: 0, row: 0 });
-    }
-  }
-  p.castle.crew = sanitizeLoadout({ castleLevel: p.castle.level, crew: p.castle.crew })
-    .crew.map((m) => ({ type: m.type, col: m.col, row: m.row }));
+  const waiting = Object.keys(p.heroes).filter((id) => !have.has(id)).map((type) => ({ type }));
+  p.castle.crew = fitCrew(p, [...p.castle.crew, ...waiting]);
 }
 
-export function upgradeCastle(p) {
-  if (p.castle.level >= MAX_CASTLE_LEVEL) return fail('Your castle is already at its grandest.');
-  if (!spend(p, priceOf.castle(p))) return fail('Not enough resources.');
-  const before = castleSize(p.castle.level).crew;
-  const old = builtSlots(p.castle.level);
-  p.castle.level++;
-  // New rooms are built as well as your weakest one, so enlarging never adds a soft spot.
-  const weakest = Math.min(...old.map((slot) => p.castle.walls[slot]));
-  for (const slot of builtSlots(p.castle.level)) {
-    if (!old.includes(slot)) p.castle.walls[slot] = Math.max(p.castle.walls[slot], weakest);
-  }
-  if (castleSize(p.castle.level).crew > before) fillCrew(p);
+/** Puts crew, foundations and perks back where they can be after the keep has changed. */
+function refit(p) {
+  const { castle } = p;
+  castle.crew = fitCrew(p, castle.crew);
+  castle.beams = fitBeams(castle.beams, castle.rooms, castle.foundations);
+  p.equipped = fitPerks(p.equipped, p.perks, castle.level);
+  castle.mounts = fitMounts(castle.mounts, p.equipped, castle.rooms);
+}
+
+/** Adds a room where one may go. It starts as plain timber, and the keep gains a level. */
+export function buildRoom(p, c, r) {
+  if (!canBuild(p.castle.rooms, c, r)) return fail('A room cannot go there.');
+  if (!spend(p, priceOf.room(p, r === 0))) return fail('Not enough resources.');
+  const before = crewLimit(p.castle.rooms.length);
+  p.castle.rooms = [...p.castle.rooms, { c, r, w: 1 }];
+  p.castle.level = Math.min(MAX_CASTLE_LEVEL, p.castle.level + 1);
+  if (crewLimit(p.castle.rooms.length) > before) fillCrew(p);
+  refit(p);
   bought(p);
   return ok();
 }
 
-/** Fortifies one room. `slot` is a place in the war room grid. */
-export function upgradeWall(p, slot) {
-  if (!builtSlots(p.castle.level).includes(slot)) return fail('There is no room there yet.');
-  if (p.castle.walls[slot] >= MAX_WALL) return fail('That wall cannot get any tougher.');
-  if (!spend(p, priceOf.wall(p, slot))) return fail('Not enough resources.');
-  p.castle.walls[slot]++;
+/** Why a room has to stay, or null if it can come down. */
+export function demolishBlock(rooms, c, r) {
+  if (!roomAt(rooms, c, r)) return 'There is no room there.';
+  if (canDemolish(rooms, c, r)) return null;
+  if (rooms.length <= MIN_ROOMS) return `A keep needs at least ${MIN_ROOMS} rooms.`;
+  if (roomAt(rooms, c, r + 1)) return 'Another room stands on it.';
+  const { from, to } = baseOf(rooms);
+  if (r === 0 && c > from && c < to) return 'The ground floor has to stay in one piece.';
+  return 'The rest of the keep needs it where it is.';
+}
+
+/** Tearing a room down gives back half: of the room itself and of the work on its walls. */
+export function refundOf(p, c, r) {
+  const off = staffDiscount(p, 'builder');
+  const back = discounted(roomCost(p.castle.rooms.length - MIN_ROOMS, r === 0), off);
+  for (let level = 1; level < roomAt(p.castle.rooms, c, r).w; level++) {
+    for (const [k, v] of Object.entries(discounted(wallCost(level), off))) back[k] = (back[k] || 0) + v;
+  }
+  for (const k of Object.keys(back)) back[k] = Math.floor(back[k] / 2);
+  return back;
+}
+
+export function demolishRoom(p, c, r) {
+  const block = demolishBlock(p.castle.rooms, c, r);
+  if (block) return fail(block);
+  const refund = refundOf(p, c, r);
+  p.castle.rooms = p.castle.rooms.filter((x) => x.c !== c || x.r !== r);
+  p.castle.level = Math.max(1, p.castle.level - 1);
+  // Money handed back was never spent, and was not won either.
+  for (const [k, v] of Object.entries(refund)) {
+    p.wallet[k] += v;
+    p.stats.spent[k] = Math.max(0, p.stats.spent[k] - v);
+  }
+  refit(p);
+  return ok({ refund });
+}
+
+/** Fortifies one room. */
+export function upgradeWall(p, c, r) {
+  const room = roomAt(p.castle.rooms, c, r);
+  if (!room) return fail('There is no room there yet.');
+  if (room.w >= MAX_WALL) return fail('That wall cannot get any tougher.');
+  if (!spend(p, priceOf.wall(p, c, r))) return fail('Not enough resources.');
+  room.w++;
   bought(p);
   return ok();
 }
 
 /** Places a foundation can go: under any room above the ground floor. */
-export const foundationSpots = (level) => builtSlots(level).filter((slot) => slot >= GRID_COLS);
+export const foundationSpots = (rooms) => rooms.filter((x) => x.r > 0).map((x) => ({ col: x.c, row: x.r }));
 
 export function buyFoundation(p) {
-  if (p.castle.foundations >= MAX_FOUNDATIONS) return fail(`A keep takes ${MAX_FOUNDATIONS} foundations at most.`);
+  const { castle } = p;
+  if (castle.foundations >= MAX_FOUNDATIONS) return fail(`A keep takes ${MAX_FOUNDATIONS} foundations at most.`);
+  if (castle.foundations >= beamLimit(castle.rooms.length)) return fail(`Build up to ${BEAM_ROOMS[castle.foundations]} rooms first.`);
   // Low down and at the front first, where it holds up the most. It can be moved at will.
-  const free = foundationSpots(p.castle.level)
-    .filter((slot) => !p.castle.beams.includes(slot))
-    .sort((a, b) => Math.floor(a / GRID_COLS) - Math.floor(b / GRID_COLS) || b - a);
-  if (!free.length) return fail('Enlarge your castle first: there is nowhere to put another.');
+  const free = foundationSpots(castle.rooms)
+    .filter((s) => !castle.beams.some((b) => b.col === s.col && b.row === s.row))
+    .sort((a, b) => a.row - b.row || b.col - a.col);
+  if (!free.length) return fail('There is no upper room to put one under.');
   if (!spend(p, priceOf.foundation(p))) return fail('Not enough resources.');
-  p.castle.foundations++;
-  p.castle.beams.push(free[0]);
+  castle.foundations++;
+  castle.beams = [...castle.beams, free[0]];
   bought(p);
   return ok();
 }
 
 /** Lays a foundation at a spot, or takes up the one there. With all in use, the oldest moves. */
-export function layFoundation(beams, slot, owned, level) {
-  if (!foundationSpots(level).includes(slot)) return fail('A foundation goes under an upper room.');
-  const at = beams.indexOf(slot);
+export function layFoundation(beams, spot, owned, rooms) {
+  const same = (b) => b.col === spot.col && b.row === spot.row;
+  if (!foundationSpots(rooms).some(same)) return fail('A foundation goes under an upper room.');
+  const at = beams.findIndex(same);
   if (at >= 0) {
     beams.splice(at, 1);
     return ok();
   }
   if (!owned) return fail('Buy a foundation first.');
-  if (beams.length >= owned) beams.shift();
-  beams.push(slot);
+  const usable = Math.min(owned, beamLimit(rooms.length));
+  if (!usable) return fail(`Foundations can be used from ${BEAM_ROOMS[0]} rooms.`);
+  while (beams.length >= usable) beams.shift();
+  beams.push({ col: spot.col, row: spot.row });
   return ok();
 }
 
-export const placeFoundation = (p, slot) => layFoundation(p.castle.beams, slot, p.castle.foundations, p.castle.level);
+export const placeFoundation = (p, col, row) => layFoundation(p.castle.beams, { col, row }, p.castle.foundations, p.castle.rooms);
+
+/** Moves an equipped perk under another ground-floor room. */
+export function setMount(p, id, c) {
+  if (!p.equipped.includes(id) || !mountable(id)) return fail('Equip it first.');
+  const { from, to } = baseOf(p.castle.rooms);
+  if (c < from || c > to) return fail('Perks hang under ground-floor rooms.');
+  p.castle.mounts = { ...p.castle.mounts, [id]: c };
+  return ok();
+}
 
 export function upgradePerk(p, id) {
   const perk = PERK_BY_ID[id];
@@ -126,6 +183,7 @@ export function upgradePerk(p, id) {
     const used = p.equipped.filter((x) => PERK_BY_ID[x].side === perk.side).length;
     if (used < perkSlots(p.castle.level)[perk.side]) p.equipped.push(id);
   }
+  refit(p);
   bought(p);
   return ok();
 }
@@ -147,7 +205,11 @@ export function toggleEquipped(equipped, id, owned, level) {
   return ok();
 }
 
-export const togglePerk = (p, id) => toggleEquipped(p.equipped, id, p.perks, p.castle.level);
+export function togglePerk(p, id) {
+  const result = toggleEquipped(p.equipped, id, p.perks, p.castle.level);
+  refit(p);
+  return result;
+}
 
 export function buyWheels(p, id) {
   if (!WHEEL_BY_ID[id] || p.wheels.owned[id]) return fail('You already own those.');
@@ -198,12 +260,6 @@ export function trainHero(p, id) {
 }
 
 /** Stores a crew arrangement made in the war room. */
-/** A crew as the castle can actually carry it: recruited heroes, one to a room. */
-export const fitCrew = (p, crew) => sanitizeLoadout({
-  castleLevel: p.castle.level,
-  crew: crew.filter((m) => p.heroes[m?.type]?.unlocked),
-}).crew.map((m) => ({ type: m.type, col: m.col, row: m.row }));
-
 export function setCrew(p, crew) {
   p.castle.crew = fitCrew(p, crew);
   return ok();

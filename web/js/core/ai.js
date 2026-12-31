@@ -3,7 +3,8 @@
 import { DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, FURY_MAX, clamp } from './config.js';
 import { makeRng, next, range, int, chance, pick, gauss } from './rng.js';
 import { heightAt } from './terrain.js';
-import { toLocal, heroPos, castleWidth, castleHeight, castleSize, perkSlots, MAX_CASTLE_LEVEL } from './castle.js';
+import { toLocal, heroPos, castleWidth, gridWidth, halfSpan, castleHeight, perkSlots, MAX_CASTLE_LEVEL } from './castle.js';
+import { buildSpots, block, crewLimit, beamLimit, MIN_ROOMS, MAX_ROOMS } from './shape.js';
 import { FIELDS } from './data/fields.js';
 import { distanceToCell } from './damage.js';
 import { solidAt, rollStep, startRoll } from './projectiles.js';
@@ -44,12 +45,12 @@ function traceShot(state, side, spec, origin, angle, speed) {
     if (x < -200 || x > WORLD_W + 200 || y > WORLD_H) return null;
     for (let s = 0; s < 2; s++) {
       const { castle, crew } = state.sides[s];
-      if (Math.abs(x - castle.x) > 300) {
+      if (Math.abs(x - castle.x) > 380) {
         if (s === side) leftOwn = true;
         continue;
       }
       const local = toLocal(castle, x, y);
-      const half = castleWidth(castle) / 2;
+      const half = gridWidth(castle) / 2;
       const inside = Math.abs(local.x) <= half + 5 && local.y >= -castleHeight(castle) - 5 && local.y <= 2;
       if (s === side && (!leftOwn || spec.kind === 'phantom')) {
         if (!inside) leftOwn = true;
@@ -65,7 +66,7 @@ function traceShot(state, side, spec, origin, angle, speed) {
         return Math.hypot(p.x - x, p.y - y) <= CHAR_R + 5;
       });
       if (spec.kind === 'phantom') {
-        haunt += Math.hypot(ball.vx, ball.vy) * DT;
+        if (!castle.cells[index].void) haunt += Math.hypot(ball.vx, ball.vy) * DT;
         if (touching) return end('hero');
         if (haunt >= 150) return end('room');
         continue;
@@ -139,6 +140,8 @@ function blastWorth(state, side, spec, hit, skill) {
     score += dealt;
     // Softening the ground floor is worth extra to anyone who knows what stands on it.
     if (cell.r === 0) score += dealt * 0.4 * skill;
+    // ...and to the perks that hang under this one.
+    if (cell.r === 0) score += dealt * 0.35 * skill * foe.castle.mounts.filter((m) => m.col === cell.c && m.hp > 0).length;
     if (dealt >= cell.hp) doomed.add(cell);
   }
   if (doomed.size) {
@@ -168,10 +171,10 @@ function estimate(state, side, spec, hit, skill) {
   const worth = blastWorth(state, side, spec, hit, skill);
   let { score } = worth;
   for (const hop of hit.hops || []) score += Math.max(0, blastWorth(state, side, spec, hop, skill).score);
-  const span = castleWidth(foe.castle) / 2;
+  const span = halfSpan(foe.castle);
   const off = Math.abs(hit.x - foe.castle.x);
 
-  const nearOwn = Math.abs(hit.x - me.x) < castleWidth(me) / 2 + 80 && hit.y > me.y - castleHeight(me) - 80;
+  const nearOwn = Math.abs(hit.x - me.x) < halfSpan(me) + 80 && hit.y > me.y - castleHeight(me) - 80;
   if (spec.kind === 'bubble') {
     if (nearOwn) {
       const bare = me.cells.filter((c) => c.hp > 0 && !(c.shield > 0) && distanceToCell(me, c, hit.x, hit.y) < 115).length;
@@ -213,6 +216,7 @@ function snapshot(state) {
     cells: s.castle.cells.map((c) => ({ hp: c.hp, burn: c.burn, acid: c.acid, shield: c.shield || 0 })),
     heroes: s.crew.map((h) => ({ hp: h.hp, alive: h.alive, stun: h.stun })),
     x: s.castle.x,
+    mounts: s.castle.mounts.map((m) => m.hp),
     frozen: s.castle.frozen,
     rooted: s.castle.rooted,
   }));
@@ -231,6 +235,10 @@ function evaluate(before, after, side, state, skill) {
       if (b.castle.cells[i].burn > cell.burn) score += sign * 7;
       if (b.castle.cells[i].acid > cell.acid) score += sign * 6;
       if (s === side) score += Math.max(0, (b.castle.cells[i].shield || 0) - cell.shield) * 0.3;
+    });
+    a.mounts.forEach((hp, i) => {
+      const now = b.castle.mounts[i].hp;
+      score += sign * ((hp - now) * 0.5 + (hp > 0 && now <= 0 ? 30 : 0));
     });
     a.heroes.forEach((hero, i) => {
       if (!hero.alive) return;
@@ -375,7 +383,7 @@ export function planDrive(state, { skill, rng }) {
   const inHole = here - Math.min(left, right) > 45;
   const hurt = castle.cells.some((c) => c.hp < c.max);
   // A spore cloud over the keep is worth driving out of.
-  const cloud = state.hazards.find((z) => z.type === 'spore' && Math.abs(z.x - castle.x) < z.radius + castleWidth(castle) / 2);
+  const cloud = state.hazards.find((z) => z.type === 'spore' && Math.abs(z.x - castle.x) < z.radius + halfSpan(castle));
   if (!inHole && !cloud && !(hurt && chance(rng, 0.2 + 0.4 * skill))) return 0;
   let dir = chance(rng, 0.5) ? 1 : -1;
   if (inHole) dir = left < right ? -1 : 1;
@@ -416,32 +424,44 @@ function matchCrew(mates, skill, rng) {
 
 const STARTERS = ['cannoneer', 'bowyer', 'fox'].map((type) => ({ type, level: 1 }));
 
+/** A keep of this many rooms, grown at random: a room at a time, wherever one may go. */
+export function randomShape(count, rng) {
+  const rooms = block(2, 2);
+  while (rooms.length < clamp(count, MIN_ROOMS, MAX_ROOMS)) {
+    const spots = buildSpots(rooms);
+    if (!spots.length) break;
+    // Mostly upwards, often wider, now and then something hanging off the side.
+    const { from, to } = spots.reduce((a, s) => (s.r === 0 ? { from: Math.min(a.from, s.c), to: Math.max(a.to, s.c) } : a), { from: Infinity, to: -Infinity });
+    const weight = (s) => (s.r === 0 ? 0.8 : s.c <= from || s.c >= to ? 0.35 : 1);
+    let roll = next(rng) * spots.reduce((n, s) => n + weight(s), 0);
+    const spot = spots.find((s) => (roll -= weight(s)) <= 0) || spots[0];
+    rooms.push({ ...spot, w: 1 });
+  }
+  return rooms;
+}
+
 /** Builds an opponent that keeps pace with the player. */
 export function aiLoadout(player, rng) {
   const level = player.level || 1;
   const skill = aiSkill(level, player.rankPoints);
   const mates = player.crew?.length ? player.crew : STARTERS;
-  let castleLevel = clamp(player.castleLevel || 1, 1, MAX_CASTLE_LEVEL);
-  // Sometimes a keep a size behind, but never one too small for a full team.
-  if (castleLevel > 1 && castleSize(castleLevel - 1).crew >= mates.length && !chance(rng, 0.3 + skill * 0.6)) castleLevel--;
-  const size = castleSize(castleLevel);
+  const want = clamp(player.rooms || MIN_ROOMS, MIN_ROOMS, MAX_ROOMS);
+  // Sometimes a keep a room or two behind, but never one too small for a full team.
+  let count = want;
+  if (!chance(rng, 0.3 + skill * 0.6)) count = Math.max(MIN_ROOMS, want - int(rng, 1, 2));
+  while (count < want && crewLimit(count) < mates.length) count++;
   // Built from the same stock as the player's keep, a shade weaker here and there.
   const stock = player.walls?.length ? player.walls : [1];
-  const walls = Array.from({ length: size.cols * size.rows }, () => clampWall(pick(rng, stock) - (chance(rng, 0.35) ? 1 : 0)));
+  const rooms = randomShape(count, rng).map((room) => ({ ...room, w: clampWall(pick(rng, stock) - (chance(rng, 0.35) ? 1 : 0)) }));
+  const castleLevel = clamp((player.castleLevel || 1) - (want - rooms.length), 1, MAX_CASTLE_LEVEL);
 
-  const slots = [];
-  for (let row = 0; row < size.rows; row++) {
-    for (let col = 0; col < size.cols; col++) slots.push({ col, row });
-  }
-  const crew = matchCrew(mates.slice(0, size.crew), skill, rng)
+  const slots = rooms.map((room) => ({ col: room.c, row: room.r }));
+  const crew = matchCrew(mates.slice(0, crewLimit(rooms.length)), skill, rng)
     .map((member) => ({ ...member, ...slots.splice(int(rng, 0, slots.length - 1), 1)[0] }));
 
   // Foundations keep pace with the player's, and are never more.
-  const laid = (player.foundations || 0) - (player.foundations && chance(rng, 0.25) ? 1 : 0);
-  const spots = [];
-  for (let row = 1; row < size.rows; row++) {
-    for (let col = 0; col < size.cols; col++) spots.push({ col, row });
-  }
+  const laid = Math.min(beamLimit(rooms.length), (player.foundations || 0) - (player.foundations && chance(rng, 0.25) ? 1 : 0));
+  const spots = rooms.filter((room) => room.r > 0).map((room) => ({ col: room.c, row: room.r }));
   const beams = [];
   while (beams.length < laid && spots.length) {
     // Mostly low down, where one holds up the most.
@@ -470,11 +490,15 @@ export function aiLoadout(player, rng) {
   if (level >= 10) wheels.push('treads', 'springs');
   if (level >= 14) wheels.push('mammoth', 'balloons');
 
+  const ground = rooms.filter((room) => room.r === 0);
+  const mounts = Object.fromEntries(Object.keys(perks).map((id) => [id, pick(rng, ground).c]));
+
   return {
     name: AI_NAMES[int(rng, 0, AI_NAMES.length - 1)],
     castleLevel,
-    walls,
+    rooms,
     beams,
+    mounts,
     wheels: { id: pick(rng, wheels), level: clamp(Math.min(player.wheelLevel || 1, 1 + Math.floor((level - 1) / 4)), 1, 10) },
     perks,
     crew,

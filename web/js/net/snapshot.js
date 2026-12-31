@@ -4,6 +4,8 @@ import { HERO_BY_ID } from '../core/data/heroes.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { FIELDS } from '../core/data/fields.js';
 import { MAX_WALL } from '../core/walls.js';
+import { PERK_BY_ID } from '../core/data/perks.js';
+import { MIN_BASE, MAX_BASE, MAX_FLOORS, MAX_CREW } from '../core/shape.js';
 
 export function packState(state) {
   const { openingEvents, ...rest } = state;
@@ -28,9 +30,13 @@ export function validState(s) {
       && Array.isArray(s.h) && s.h.length === TERRAIN_COLS
       && Array.isArray(s.sides) && s.sides.length === 2
       && s.sides.every((side) => side.castle.cells.length === side.castle.cols * side.castle.rows
-        && side.castle.cells.length <= 16
+        && side.castle.cols === side.castle.base + 2
+        && side.castle.base >= MIN_BASE && side.castle.base <= MAX_BASE
+        && side.castle.rows >= 1 && side.castle.rows <= MAX_FLOORS
         && side.castle.cells.every((c) => c.wall >= 1 && c.wall <= MAX_WALL && c.broken >= 0 && c.broken <= 0xffff)
-        && side.crew.length <= 6
+        && side.castle.mounts.length <= 8
+        && side.castle.mounts.every((m) => !!PERK_BY_ID[m.id] && m.col >= 1 && m.col <= side.castle.base && m.hp >= 0 && m.max >= m.hp)
+        && side.crew.length <= MAX_CREW
         && side.crew.every((h) => !!HERO_BY_ID[h.type] && h.cell >= 0 && h.cell < side.castle.cells.length))
       && s.fields.every((f) => !!FIELDS[f.type] && f.beat > 0 && (f.side === undefined || f.side === 0 || f.side === 1))
       && s.pickups.length <= 8 && s.pickups.every((p) => !!FIELDS[p.type] && (p.side === 0 || p.side === 1))

@@ -15,7 +15,11 @@ export const winReward = (level) => ({
 
 export const RESULT_SHARE = { win: 1, draw: 0.7, loss: 0.5 };
 
-export const castleCost = (level) => ({ wood: round5(130 * level ** 1.55), coins: round5(100 * level ** 1.5) });
+/** The `nth` room beyond the four a keep starts with. One on the ground floor, which widens the base, costs double. */
+export const roomCost = (nth, ground) => ({
+  wood: round5((ground ? 2 : 1) * 110 * nth ** 1.15),
+  coins: round5((ground ? 2 : 1) * 85 * nth ** 1.15),
+});
 /** Raising one room's wall from `level` to the next. */
 export const wallCost = (level) => ({ stone: round5(55 * level ** 1.5), coins: round5(40 * level ** 1.45) });
 

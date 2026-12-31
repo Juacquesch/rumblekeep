@@ -1,7 +1,6 @@
 // Before battle: place heroes in the keep, pick a world, see what is at stake.
 import { h, icon, rewardChips } from '../dom.js';
 import { app, show, register, header } from '../app.js';
-import { builtSlots } from '../../core/castle.js';
 import { wallName } from '../../core/walls.js';
 import { WHEEL_BY_ID } from '../../core/data/wheels.js';
 import { PERK_BY_ID } from '../../core/data/perks.js';
@@ -13,7 +12,7 @@ import { keepEditor, worldPicker, chosenWorld, letGo } from '../keep.js';
 
 /** "Stone to Iron walls", or one name when every room matches. */
 function wallSummary(p) {
-  const walls = builtSlots(p.castle.level).map((slot) => p.castle.walls[slot]);
+  const walls = p.castle.rooms.map((room) => room.w);
   const low = Math.min(...walls);
   const high = Math.max(...walls);
   return low === high ? `${wallName(low)} walls` : `${wallName(low)} to ${wallName(high)}`;
@@ -24,7 +23,7 @@ register('warroom', (root) => {
     crew: p.castle.crew,
     setCrew: (crew) => setCrew(p, crew),
     beams: p.castle.beams,
-    layBeam: (slot) => placeFoundation(p, slot),
+    layBeam: (col, row) => placeFoundation(p, col, row),
   });
   const wheels = WHEEL_BY_ID[p.wheels.equipped];
   const skill = aiSkill(p.level, p.rankPoints);
@@ -34,7 +33,7 @@ register('warroom', (root) => {
     header('War room'),
     h('div', { class: 'columns' },
       h('section', { class: 'panel grow keep-panel' },
-        h('h2', null, `Your keep · ${p.castle.crew.length}/${editor.size.crew} heroes`),
+        h('h2', null, `Your keep · ${p.castle.crew.length}/${editor.limit} heroes`),
         editor.keep,
         editor.tip,
         editor.actions),

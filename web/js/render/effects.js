@@ -1,4 +1,5 @@
 // Particles and one-off visuals spawned from battle events.
+import { PERK_BY_ID } from '../core/data/perks.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { CELL_W, CELL_H } from '../core/config.js';
 import { cellRect, toWorld } from '../core/castle.js';
@@ -275,6 +276,12 @@ export function handleEvent(fx, ev, state) {
       burst(fx, 24, ev.x, ev.y, () => ({ type: 'coin', vx: rand(-170, 170), vy: rand(-300, -60), g: 620, life: rand(0.7, 1.3), size: rand(5, 8) }));
       break;
     }
+    case 'perkdown':
+      floatText(fx, ev.x, ev.y - 26, `${PERK_BY_ID[ev.id].name} destroyed!`, '#ff8a7a', 24);
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.3, size: 40, color: '#ffb13d' });
+      burst(fx, 16, ev.x, ev.y, () => ({ type: 'debris', vx: rand(-140, 140), vy: rand(-240, -40), g: 800, life: rand(0.5, 1.1), color: '#8a5a34', size: rand(4, 9) }));
+      fx.shake = Math.max(fx.shake, 10);
+      break;
     case 'ballista':
       add(fx, { type: 'bolt', x: 0, y: 0, points: [[ev.from.x, ev.from.y], [ev.to.x, ev.to.y]], life: 0.3, color: '#ffe9b0' });
       break;

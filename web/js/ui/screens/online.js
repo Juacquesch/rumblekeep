@@ -4,7 +4,8 @@ import { app, register, header, rerender, show, toast } from '../app.js';
 import { wallName } from '../../core/walls.js';
 import { openRoom, cleanCode, validCode, PROTOCOL } from '../../net/session.js';
 import { loadoutOf } from '../../core/profile.js';
-import { sanitizeLoadout, castleSize } from '../../core/castle.js';
+import { sanitizeLoadout } from '../../core/castle.js';
+import { block } from '../../core/shape.js';
 import { BIOMES, BIOME_BY_ID } from '../../core/data/biomes.js';
 import { HERO_BY_ID } from '../../core/data/heroes.js';
 import { play } from '../../audio/sound.js';
@@ -26,7 +27,7 @@ function fairLoadout(l) {
   return sanitizeLoadout({
     ...l,
     castleLevel: 8,
-    walls: Array(9).fill(3), // plain stone all round
+    rooms: block(3, 3, 3), // the same plain stone square for both
     wheels: { id: l.wheels.id, level: 3 },
     perks: Object.fromEntries(Object.keys(l.perks).map((k) => [k, 2])),
     crew: l.crew.map((m) => ({ ...m, level: 4 })),
@@ -133,11 +134,11 @@ async function enter(role, code) {
 }
 
 function crewLine(title, loadout) {
-  const size = castleSize(loadout.castleLevel);
+  const walls = Math.round(loadout.rooms.reduce((a, x) => a + x.w, 0) / loadout.rooms.length);
   return h('div', { class: 'item' },
     h('div', { class: 'grow' },
       h('b', null, title),
-      h('small', null, `Castle ${loadout.castleLevel} (${size.cols}×${size.rows}) · ${wallName(Math.round(loadout.walls.reduce((a, b) => a + b, 0) / loadout.walls.length))} walls`),
+      h('small', null, `Castle ${loadout.castleLevel} · ${loadout.rooms.length} rooms · ${wallName(walls)} walls`),
       h('div', { class: 'row wrap' }, loadout.crew.map((m) => h('span', { class: 'chip', title: HERO_BY_ID[m.type].name }, heroPortrait(m.type, 34), `${m.level}`)))));
 }
 

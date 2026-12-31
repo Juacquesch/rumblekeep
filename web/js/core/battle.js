@@ -1,17 +1,17 @@
 // The turn-based match. All state is plain data so it can be cloned, saved and sent
 // to a friend. Screens call drive(), fire(), skip() and step(), and react to events.
 import {
-  DT, MAX_ROUNDS, SUDDEN_DEATH_ROUND, OMEN_ROUNDS, FURY_MAX, WORLD_W, clamp,
+  DT, MAX_ROUNDS, SUDDEN_DEATH_ROUND, OMEN_ROUNDS, FURY_MAX, WORLD_W, CELL_W, clamp,
 } from './config.js';
-import { makeRng, next, range, int, chance, pick, weighted } from './rng.js';
+import { makeRng, next, range, int, chance, pick } from './rng.js';
 import { generateMap } from './mapgen.js';
+import { baseOf } from './shape.js';
 import { BIOME_BY_ID } from './data/biomes.js';
 import { HERO_BY_ID, heroPower } from './data/heroes.js';
-import { FIELDS } from './data/fields.js';
 import { heightAt, carve, mound } from './terrain.js';
 import {
   sanitizeLoadout, buildCastle, buildCrew, settle, driveCastle, heroPos, cellCentre,
-  castleHealth, inLiquid,
+  castleHealth, inLiquid, mountPos,
 } from './castle.js';
 import { newTally, damageCell, damageHero, settleCastle, mendCell } from './damage.js';
 import { makeProjectile, stepProjectile, stepDelayed, tickHazards } from './projectiles.js';
@@ -61,7 +61,9 @@ function makeBalloon(state, kind) {
 }
 
 export function createBattle({ seed, biomeId, sides, first }) {
-  const map = generateMap(seed >>> 0, biomeId);
+  const loadouts = sides.map((s) => sanitizeLoadout(s.loadout));
+  // Wide keeps get wide building plots.
+  const map = generateMap(seed >>> 0, biomeId, loadouts.map((l) => (baseOf(l.rooms).width * CELL_W) / 2));
   const biome = BIOME_BY_ID[map.biomeId];
   const rng = makeRng((seed ^ 0x2545f491) >>> 0);
   const state = {
@@ -95,7 +97,7 @@ export function createBattle({ seed, biomeId, sides, first }) {
     sides: [],
   };
   for (let i = 0; i < 2; i++) {
-    const loadout = sanitizeLoadout(sides[i].loadout);
+    const loadout = loadouts[i];
     const castle = buildCastle(loadout, i, map.spawns[i]);
     settle(castle, state.h);
     state.sides.push({
@@ -169,7 +171,8 @@ function fireBallista(state, side, events) {
   const level = s.castle.perks.ballista || 0;
   if (!level || s.turns % 3 !== 0) return;
   const enemy = state.sides[1 - side];
-  const from = { x: s.castle.x, y: s.castle.y - s.castle.rows * 54 - 50 };
+  const own = s.castle.mounts.find((m) => m.id === 'ballista');
+  const from = own ? mountPos(s.castle, own.col) : { x: s.castle.x, y: s.castle.y };
   const dmg = 12 + 6 * level;
   const exposed = enemy.crew
     .map((h, i) => ({ h, i }))

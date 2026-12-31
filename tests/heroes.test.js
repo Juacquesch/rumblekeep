@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { createBattle, fire, step, resolveAll, practiceAgain } from '../web/js/core/battle.js';
 import { aiLoadout } from '../web/js/core/ai.js';
 import { HEROES, HERO_BY_ID, RARITIES } from '../web/js/core/data/heroes.js';
-import { castleSize } from '../web/js/core/castle.js';
+import { block, crewLimit } from '../web/js/core/shape.js';
 import { makeRng } from '../web/js/core/rng.js';
 import { packState, validState } from '../web/js/net/snapshot.js';
 
 /** Two keeps on a level field, with `type` shooting from the first. */
 function range(type) {
-  const keep = (crew) => ({ castleLevel: 8, walls: Array(9).fill(2), crew });
+  const keep = (crew) => ({ castleLevel: 8, rooms: block(3, 3, 2), crew });
   const st = createBattle({ seed: 5, biomeId: 'vale', first: 0, sides: [
     { loadout: keep([{ type, level: 1, col: 2, row: 1 }]) },
     { loadout: keep([{ type: 'cannoneer', level: 1, col: 1, row: 2 }]) },
@@ -100,9 +100,9 @@ test('the computer brings a team as rare as yours and never better trained', () 
     for (let n = 0; n < 40; n++) {
       const level = 1 + (n % 20);
       const crew = team.map(([type, lv]) => ({ type, level: lv }));
-      const castleLevel = team.length > 5 ? 17 : team.length > 3 ? 9 : 3;
-      const foe = aiLoadout({ level, castleLevel, walls: [2], crew, perkLevels: 0, wheelLevel: 1 }, rng);
-      assert.equal(foe.crew.length, Math.min(team.length, castleSize(foe.castleLevel).crew));
+      const [castleLevel, rooms] = team.length > 5 ? [17, 16] : team.length > 3 ? [9, 12] : [3, 6];
+      const foe = aiLoadout({ level, castleLevel, rooms, walls: [2], crew, perkLevels: 0, wheelLevel: 1 }, rng);
+      assert.equal(foe.crew.length, Math.min(team.length, crewLimit(foe.rooms.length)));
       assert.equal(foe.crew.length, team.length);
       foe.crew.forEach((member, i) => {
         assert.equal(HERO_BY_ID[member.type].rarity, HERO_BY_ID[team[i][0]].rarity);

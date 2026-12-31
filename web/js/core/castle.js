@@ -7,26 +7,13 @@ import { HERO_BY_ID, MAX_HERO_LEVEL, heroToughness } from './data/heroes.js';
 import { wheelStats } from './data/wheels.js';
 import { PERKS, MAX_PERK_LEVEL } from './data/perks.js';
 import { clampWall, wallHealth } from './walls.js';
+import { baseOf, roomAt, legalise, crewLimit, beamLimit } from './shape.js';
 
-export const MAX_CASTLE_LEVEL = 20;
+const MOUNT_HEALTH = 0.6; // of the room a perk hangs under
+export const MOUNT_DROP = 14; // how far under the ground floor a perk hangs
+const CLEAR_GROUND = 300; // the least open ground between two keeps
 
-export function castleSize(level) {
-  if (level >= 16) return { cols: 4, rows: 4, crew: 6 };
-  if (level >= 12) return { cols: 4, rows: 3, crew: 5 };
-  if (level >= 8) return { cols: 3, rows: 3, crew: 5 };
-  if (level >= 5) return { cols: 3, rows: 3, crew: 4 };
-  if (level >= 3) return { cols: 3, rows: 2, crew: 3 };
-  return { cols: 2, rows: 2, crew: 3 };
-}
-
-export const GRID_COLS = 4; // the war room grid at its largest
-export const GRID_SLOTS = GRID_COLS * GRID_COLS;
-
-/** The places in the war room grid that a castle of this level has rooms in. */
-export function builtSlots(level) {
-  const { cols, rows } = castleSize(level);
-  return Array.from({ length: cols * rows }, (_, i) => Math.floor(i / cols) * GRID_COLS + (i % cols));
-}
+export const MAX_CASTLE_LEVEL = 45;
 
 export function perkSlots(level) {
   return {
@@ -35,10 +22,19 @@ export function perkSlots(level) {
   };
 }
 
-/** Keeps the foundations that sit under a room of this castle, no more than are owned. */
-export const fitBeams = (slots, level, owned) => [...new Set(slots)]
-  .filter((slot) => slot >= GRID_COLS && builtSlots(level).includes(slot))
-  .slice(0, owned);
+const int = (v, lo, hi, dflt) => (Number.isFinite(v) ? clamp(Math.round(v), lo, hi) : dflt);
+
+/** Keeps the foundations that sit under an upper room, no more than are owned and unlocked. */
+export function fitBeams(beams, rooms, owned) {
+  const out = [];
+  const most = Math.min(owned, beamLimit(rooms.length));
+  for (const b of Array.isArray(beams) ? beams : []) {
+    if (out.length >= most) break;
+    if (!b || b.row < 1 || !roomAt(rooms, b.col, b.row)) continue;
+    if (!out.some((x) => x.col === b.col && x.row === b.row)) out.push({ col: b.col, row: b.row });
+  }
+  return out;
+}
 
 /** Keeps the perks that are owned and have a slot to go in. */
 export function fitPerks(ids, owned, level) {
@@ -52,41 +48,72 @@ export function fitPerks(ids, owned, level) {
   });
 }
 
-const int = (v, lo, hi, dflt) => (Number.isFinite(v) ? clamp(Math.round(v), lo, hi) : dflt);
+/** Every perk hangs under a ground-floor room, except the one that is the floor's own strength. */
+export const mountable = (id) => id !== 'bulwark';
+
+/**
+ * Which ground-floor column each of these perks hangs under. A choice already made is
+ * kept while that column is still part of the base; the rest are spread out from the middle.
+ */
+export function fitMounts(mounts, ids, rooms) {
+  const { from, to } = baseOf(rooms);
+  const middle = (from + to) / 2;
+  const load = new Map();
+  for (let c = from; c <= to; c++) load.set(c, 0);
+  const out = {};
+  const put = (id, c) => {
+    out[id] = c;
+    load.set(c, load.get(c) + 1);
+  };
+  const unplaced = [];
+  for (const id of ids.filter(mountable)) {
+    if (load.has(mounts?.[id])) put(id, mounts[id]);
+    else unplaced.push(id);
+  }
+  for (const id of unplaced) {
+    put(id, [...load.keys()].sort((a, b) => load.get(a) - load.get(b) || Math.abs(a - middle) - Math.abs(b - middle) || b - a)[0]);
+  }
+  return out;
+}
+
+/**
+ * Puts a crew into the rooms of a keep: known heroes, one to a room, no more than a
+ * keep of that size holds. Whoever has no room of their own takes a free one, the
+ * ground floor first and from the front back.
+ */
+export function fitCrew(crew, rooms) {
+  const order = [...rooms].sort((a, b) => a.r - b.r || b.c - a.c);
+  const used = new Set();
+  const out = [];
+  for (const m of Array.isArray(crew) ? crew : []) {
+    if (out.length >= crewLimit(rooms.length)) break;
+    if (!m || !HERO_BY_ID[m.type]) continue;
+    let room = roomAt(rooms, m.col, m.row);
+    if (!room || used.has(room)) room = order.find((x) => !used.has(x));
+    if (!room) break;
+    used.add(room);
+    out.push({ type: m.type, level: int(m.level, 1, MAX_HERO_LEVEL, 1), col: room.c, row: room.r });
+  }
+  return out;
+}
 
 /**
  * Turns anything that claims to be a loadout (including one received from a friend)
- * into a valid one: levels in range, known heroes, unique slots inside the castle.
+ * into a valid one: levels in range, a legal shape, known heroes in rooms that exist.
+ * Columns come out counted from the back of the base, which is column 0.
  */
 export function sanitizeLoadout(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const castleLevel = int(src.castleLevel, 1, MAX_CASTLE_LEVEL, 1);
-  const size = castleSize(castleLevel);
   const slots = perkSlots(castleLevel);
-  const used = new Set();
-  const crew = [];
-  const freeSlot = () => {
-    for (let row = 0; row < size.rows; row++) {
-      for (let col = size.cols - 1; col >= 0; col--) {
-        if (!used.has(`${col},${row}`)) return { col, row };
-      }
-    }
-    return null;
-  };
-  for (const m of Array.isArray(src.crew) ? src.crew : []) {
-    if (crew.length >= size.crew) break;
-    if (!m || !HERO_BY_ID[m.type]) continue;
-    let col = int(m.col, 0, size.cols - 1, 0);
-    let row = int(m.row, 0, size.rows - 1, 0);
-    if (used.has(`${col},${row}`)) {
-      const free = freeSlot();
-      if (!free) break;
-      ({ col, row } = free);
-    }
-    used.add(`${col},${row}`);
-    crew.push({ type: m.type, level: int(m.level, 1, MAX_HERO_LEVEL, 1), col, row });
-  }
-  if (!crew.length) crew.push({ type: 'cannoneer', level: 1, col: 0, row: 0 });
+
+  const legal = legalise(src.rooms);
+  const { from } = baseOf(legal);
+  const rooms = legal.map((x) => ({ c: x.c - from, r: x.r, w: clampWall(x.w) })).sort((a, b) => a.r - b.r || a.c - b.c);
+  const shifted = (list) => (Array.isArray(list) ? list : []).map((x) => (Number.isInteger(x?.col) ? { ...x, col: x.col - from } : x));
+
+  let crew = fitCrew(shifted(src.crew), rooms);
+  if (!crew.length) crew = fitCrew([{ type: 'cannoneer' }], rooms);
 
   const perks = {};
   const count = { offense: 0, defense: 0 };
@@ -97,54 +124,59 @@ export function sanitizeLoadout(raw) {
       count[p.side]++;
     }
   }
-  // Foundations go under upper rooms, one to a spot.
-  const beams = [];
-  for (const b of Array.isArray(src.beams) ? src.beams : []) {
-    if (beams.length >= MAX_FOUNDATIONS) break;
-    if (!Number.isInteger(b?.col) || !Number.isInteger(b?.row)) continue;
-    if (b.col < 0 || b.col >= size.cols || b.row < 1 || b.row >= size.rows) continue;
-    if (!beams.some((x) => x.col === b.col && x.row === b.row)) beams.push({ col: b.col, row: b.row });
-  }
+  const mounts = Object.fromEntries(Object.entries(src.mounts || {}).map(([id, c]) => [id, c - from]));
 
   const wheels = wheelStats(src.wheels && src.wheels.id, src.wheels && src.wheels.level);
   return {
     name: String(src.name || 'Castellan').replace(/[<>\u0000-\u001f]/g, '').slice(0, 20) || 'Castellan',
     castleLevel,
-    // One wall level per room, row by row, columns counted from the back.
-    walls: Array.from({ length: size.cols * size.rows }, (_, i) => clampWall(Array.isArray(src.walls) ? src.walls[i] : 1)),
-    beams,
+    rooms,
+    beams: fitBeams(shifted(src.beams), rooms, MAX_FOUNDATIONS),
     wheels: { id: wheels.id, level: wheels.level },
     perks,
+    mounts: fitMounts(mounts, Object.keys(perks), rooms),
     crew,
     paint: String(src.paint || 'classic').slice(0, 20),
     banner: String(src.banner || 'lion').slice(0, 20),
   };
 }
 
+// In battle the rooms are a full grid, with a column to spare at each end of the base
+// for overhangs. Spots with no room in them are "void": nothing stands there.
+const gridCol = (castle, col) => (castle.facing > 0 ? col + 1 : castle.cols - 2 - col);
+
 export function buildCastle(loadout, side, x) {
-  const size = castleSize(loadout.castleLevel);
   const facing = side === 0 ? 1 : -1;
+  const base = baseOf(loadout.rooms).width;
+  const cols = base + 2;
+  const rows = 1 + Math.max(...loadout.rooms.map((room) => room.r));
   const bulwark = loadout.perks.bulwark || 0;
   const cells = [];
-  for (let r = 0; r < size.rows; r++) {
-    for (let c = 0; c < size.cols; c++) {
-      const col = facing > 0 ? c : size.cols - 1 - c; // loadouts count from the back
-      const wall = loadout.walls[r * size.cols + col];
-      const hp = wallHealth(wall, loadout.castleLevel);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const col = facing > 0 ? c - 1 : cols - 2 - c; // loadouts count from the back
+      const room = roomAt(loadout.rooms, col, r);
+      if (!room) {
+        cells.push({ c, r, hp: 0, max: 0, burn: 0, acid: 0, wall: 1, broken: 0, beam: false, void: true });
+        continue;
+      }
+      const hp = wallHealth(room.w, loadout.castleLevel);
       const max = r === 0 ? Math.round(hp * (1 + 0.1 * bulwark)) : hp;
       const beam = (loadout.beams || []).some((b) => b.col === col && b.row === r);
-      cells.push({ c, r, hp: max, max, burn: 0, acid: 0, wall, broken: 0, beam });
+      cells.push({ c, r, hp: max, max, burn: 0, acid: 0, wall: room.w, broken: 0, beam });
     }
   }
   const ward = loadout.perks.ward || 0;
-  return {
+  const castle = {
     side,
     facing,
     x,
     y: 0,
     tilt: 0,
-    cols: size.cols,
-    rows: size.rows,
+    cols,
+    rows,
+    base,
+    overhang: loadout.rooms.some((room) => room.c < 0 || room.c >= base),
     level: loadout.castleLevel,
     cells,
     wheels: wheelStats(loadout.wheels.id, loadout.wheels.level),
@@ -157,23 +189,35 @@ export function buildCastle(loadout, side, x) {
     frozen: 0,
     travel: 0,
   };
+  // A perk wears down along with the room it hangs under.
+  castle.mounts = Object.entries(loadout.mounts || {}).map(([id, col]) => {
+    const c = gridCol(castle, col);
+    const max = Math.round(cells[c].max * MOUNT_HEALTH);
+    return { id, col: c, hp: max, max };
+  });
+  return castle;
 }
 
 export function buildCrew(loadout, castle, side) {
   return loadout.crew.map((m, i) => {
     const def = HERO_BY_ID[m.type];
-    // Loadout columns count from the back of the castle, so both sides can share them.
-    const c = castle.facing > 0 ? m.col : castle.cols - 1 - m.col;
     const max = Math.round(CHAR_HP * heroToughness(m.level));
     return {
       id: `${side}-${i}`, type: def.id, level: m.level, hp: max, max,
-      cell: m.row * castle.cols + c, nudge: 0, alive: true, stun: 0, burn: 0, revealed: false,
+      cell: m.row * castle.cols + gridCol(castle, m.col), nudge: 0, alive: true, stun: 0, burn: 0, revealed: false,
     };
   });
 }
 
-export const castleWidth = (castle) => castle.cols * CELL_W;
+/** The width the keep stands on: its wheels, its footing and how it drives. */
+export const castleWidth = (castle) => castle.base * CELL_W;
+/** The width of the grid of rooms, spare columns and all: for finding the room at a point. */
+export const gridWidth = (castle) => castle.cols * CELL_W;
 export const castleHeight = (castle) => BASE_H + castle.rows * CELL_H;
+/** How far the keep reaches out to either side of its middle. */
+export const halfSpan = (castle) => castleWidth(castle) / 2 + (castle.overhang ? CELL_W : 0);
+/** As near as two keeps may come, middle to middle. */
+export const minGap = (a, b) => Math.max(MIN_GAP, halfSpan(a) + halfSpan(b) + CLEAR_GROUND);
 
 export function toWorld(castle, lx, ly) {
   const cos = Math.cos(castle.tilt);
@@ -190,10 +234,13 @@ export function toLocal(castle, x, y) {
 }
 
 export function cellRect(castle, cell) {
-  const x0 = -castleWidth(castle) / 2 + cell.c * CELL_W;
+  const x0 = -gridWidth(castle) / 2 + cell.c * CELL_W;
   const y1 = -(BASE_H + cell.r * CELL_H);
   return { x0, x1: x0 + CELL_W, y0: y1 - CELL_H, y1 };
 }
+
+/** Where the perk under a ground-floor column hangs. */
+export const mountPos = (castle, col) => toWorld(castle, -gridWidth(castle) / 2 + (col + 0.5) * CELL_W, -MOUNT_DROP);
 
 export function cellCentre(castle, index) {
   const cell = castle.cells[index];
@@ -271,13 +318,13 @@ export function driveCastle(castle, other, heights, distance, biome) {
   while (remaining > 0.01) {
     const step = Math.min(DRIVE_STEP, remaining);
     const nx = castle.x + dir * step;
-    if (nx - half < 24 || nx + half > WORLD_W - 24) {
+    if (nx - halfSpan(castle) < 24 || nx + halfSpan(castle) > WORLD_W - 24) {
       blocked = 'edge';
       break;
     }
     const gapNow = Math.abs(other.x - castle.x);
     const gapNext = Math.abs(other.x - nx);
-    if (gapNext < MIN_GAP && gapNext < gapNow) {
+    if (gapNext < minGap(castle, other) && gapNext < gapNow) {
       blocked = 'too close';
       break;
     }

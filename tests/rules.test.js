@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MAX_ROUNDS, MIN_GAP, MAX_GAP, BEDROCK_Y, FURY_MAX } from '../web/js/core/config.js';
 import { carve, mound, pit, heightAt, TERRAIN_COLS } from '../web/js/core/terrain.js';
 import {
-  sanitizeLoadout, buildCastle, castleSize, toWorld, toLocal, castleHealth, heroPos, driveCastle, cellCentre,
+  sanitizeLoadout, buildCastle, toWorld, toLocal, castleHealth, heroPos, driveCastle, cellCentre,
 } from '../web/js/core/castle.js';
 import { createBattle, fire, skip, resolveAll, step, drive, forfeit, previewPath, practiceAgain } from '../web/js/core/battle.js';
 import { damageCell, damageHero, explode, mendCell } from '../web/js/core/damage.js';
@@ -14,6 +14,7 @@ import { ringAt, syncSigils, standsOn } from '../web/js/core/rings.js';
 import { brokenCount, missingPieces, isBroken, isCut, reshape } from '../web/js/core/walls.js';
 import { makeRng, range } from '../web/js/core/rng.js';
 import { FIELDS } from '../web/js/core/data/fields.js';
+import { block, isLegal } from '../web/js/core/shape.js';
 
 const loadout = (extra = {}) => ({
   name: 'Tester',
@@ -53,14 +54,15 @@ test('mounds rise and pits sink', () => {
 
 test('loadouts from anywhere are forced into shape', () => {
   const l = sanitizeLoadout({
-    name: '<img onerror=x>', castleLevel: 999, walls: [-3, 99, 'x'],
-    crew: [{ type: 'nobody' }, { type: 'cannoneer', level: 99, col: 0, row: 0 }, { type: 'bowyer', col: 0, row: 0 }],
+    name: '<img onerror=x>', castleLevel: 999,
+    rooms: [{ c: 5, r: 0, w: -3 }, { c: 6, r: 0, w: 99 }, { c: 5, r: 1, w: 'x' }, { c: 6, r: 1, w: 2 }, { c: 40, r: 3, w: 1 }],
+    crew: [{ type: 'nobody' }, { type: 'cannoneer', level: 99, col: 5, row: 0 }, { type: 'bowyer', col: 5, row: 0 }],
     perks: { powder: 40, watchtower: 3, drums: 3, ballista: 3 },
     wheels: { id: 'rocket', level: 50 },
   });
-  assert.equal(l.castleLevel, 20);
-  assert.equal(l.walls.length, 16);
-  assert.deepEqual(l.walls.slice(0, 3), [1, 11, 1]);
+  assert.equal(l.castleLevel, 45);
+  assert.ok(isLegal(l.rooms), 'the stray room is gone');
+  assert.deepEqual(l.rooms.map((x) => [x.c, x.r, x.w]), [[0, 0, 1], [1, 0, 11], [0, 1, 1], [1, 1, 2]], 'counted from the back of the base');
   assert.ok(!l.name.includes('<'));
   assert.equal(l.crew.length, 2);
   assert.equal(l.crew[0].level, 15);
@@ -145,7 +147,7 @@ test('nonsense aim is refused', () => {
 
 test('after 28 rounds the healthier castle wins', () => {
   const st = battle();
-  st.sides[0].castle.cells[0].hp -= 10;
+  st.sides[0].castle.cells[1].hp -= 10;
   let guard = 0;
   while (st.phase !== 'over' && guard++ < 200) {
     if (st.phase === 'resolve') resolveAll(st);
@@ -357,10 +359,10 @@ test('whenever one side is offered a sigil, the other gets one on the next turn'
 test('a wall loses pieces in step with its health and gets them back when mended', () => {
   const st = battle();
   const castle = st.sides[1].castle;
-  const cell = castle.cells[0];
+  const cell = castle.cells[1];
   let last = 0;
   for (let i = 0; i < 4; i++) {
-    damageCell(st, 1, 0, cell.max * 0.2, 0, []);
+    damageCell(st, 1, 1, cell.max * 0.2, 0, []);
     assert.equal(brokenCount(cell), missingPieces(cell));
     assert.ok(brokenCount(cell) > last);
     last = brokenCount(cell);
@@ -369,7 +371,7 @@ test('a wall loses pieces in step with its health and gets them back when mended
   mendCell(cell, cell.max * 0.5);
   assert.equal(brokenCount(cell), missingPieces(cell));
   assert.ok(brokenCount(cell) < last);
-  damageCell(st, 1, 0, 9999, 0, []);
+  damageCell(st, 1, 1, 9999, 0, []);
   assert.equal(brokenCount(cell), 16);
 });
 
@@ -382,13 +384,13 @@ test('shots fly through a gap and reach whoever is behind it', () => {
   st.fields = [];
   st.pickups = [];
   const castle = st.sides[1].castle;
-  const hero = st.sides[1].crew.find((h) => h.cell === 0) || st.sides[1].crew[0];
-  hero.cell = 0;
-  const cell = castle.cells[0];
+  const hero = st.sides[1].crew.find((h) => h.cell === 1) || st.sides[1].crew[0];
+  hero.cell = 1;
+  const cell = castle.cells[1];
   const events = [];
   // Blow out the side facing the enemy.
   const face = { x: castle.x + castle.facing * 80, y: castle.y - 50 };
-  damageCell(st, 1, 0, cell.max * 0.7, 0, events, face);
+  damageCell(st, 1, 1, cell.max * 0.7, 0, events, face);
   const facing = castle.facing > 0 ? 3 : 0;
   assert.ok(isBroken(cell, facing, 1) && isBroken(cell, facing, 2), 'the gap opens on the side that was hit');
   assert.ok(cell.hp > 0, 'the room still stands');
@@ -436,23 +438,23 @@ test('a blast hits the room it lands on harder than the rooms around it', () => 
   st.obstacles = [];
   st.balloons = [];
   const { castle } = st.sides[0];
-  const at = cellCentre(castle, 0);
+  const at = cellCentre(castle, 1);
   const before = castle.cells.map((c) => c.hp);
   explode(st, at.x, at.y, { radius: 60, dmg: 60, charDmg: 0 }, []);
   const lost = castle.cells.map((c, i) => before[i] - c.hp);
-  assert.equal(lost[0], Math.max(...lost));
-  const around = lost.filter((n, i) => i && n > 0);
+  assert.equal(lost[1], Math.max(...lost));
+  const around = lost.filter((n, i) => i !== 1 && n > 0);
   assert.ok(around.length, 'neighbours feel it');
-  assert.ok(around.every((n) => n < lost[0] * 0.7), 'but much less');
+  assert.ok(around.every((n) => n < lost[1] * 0.7), 'but much less');
 });
 
 /** A three-wide, two-high keep to knock about, with a hero upstairs at the back. */
 function tallBattle(extra = {}) {
-  const keep = loadout({ castleLevel: 3, crew: [{ type: 'cannoneer', level: 1, col: 0, row: 1 }, { type: 'bowyer', level: 1, col: 1, row: 0 }], ...extra });
+  const keep = loadout({ rooms: block(3, 2), crew: [{ type: 'cannoneer', level: 1, col: 0, row: 1 }, { type: 'bowyer', level: 1, col: 1, row: 0 }], ...extra });
   const st = createBattle({ seed: 9, biomeId: 'vale', first: 0, sides: [{ loadout: loadout() }, { loadout: keep }] });
   resolveAll(st);
   const { castle, crew } = st.sides[1];
-  const at = (c, r) => castle.cells.findIndex((cell) => cell.c === c && cell.r === r);
+  const at = (c, r) => castle.cells.findIndex((cell) => cell.c === c + 1 && cell.r === r); // past the spare column
   const smash = (c, r, events = []) => damageCell(st, 1, at(c, r), 9999, 0, events);
   return { st, castle, crew, at, smash, standing: (c, r) => castle.cells[at(c, r)].hp > 0 };
 }
@@ -482,7 +484,7 @@ test('taking out the whole bottom row brings the keep down', () => {
 test('whoever is upstairs rides a cave-in down and is hurt by it', () => {
   const { castle, crew, at, smash } = tallBattle();
   const upstairs = crew.find((h) => castle.cells[h.cell].r === 1);
-  const column = castle.cells[upstairs.cell].c;
+  const column = castle.cells[upstairs.cell].c - 1;
   const ground = at(column, 0);
   const before = upstairs.hp;
   // Both rooms of the hero's column and of the one beside it, from the ground.
@@ -581,7 +583,7 @@ test('mortar rebuilds a fallen column only from the ground up', () => {
 
 /** One full-draw beam, dead level, into the middle floor of a four-wide keep. */
 function beamShot({ shooter = 1, wall = 1, guard = null } = {}) {
-  const keep = (crew) => ({ castleLevel: 12, walls: Array(16).fill(wall), crew });
+  const keep = (crew) => ({ castleLevel: 12, rooms: block(4, 3, wall), crew });
   const st = createBattle({ seed: 3, biomeId: 'vale', first: 0, sides: [
     { loadout: keep([{ type: 'sharpshooter', level: shooter, col: 3, row: 1 }]) },
     { loadout: keep([{ type: 'cannoneer', level: 1, col: 0, row: 2 }]) },
@@ -591,10 +593,10 @@ function beamShot({ shooter = 1, wall = 1, guard = null } = {}) {
   st.sides.forEach((side, i) => Object.assign(side.castle, { x: 1800 + i * 760, y: 1000 }));
   const { castle, crew } = st.sides[1];
   // Columns are counted across the screen, so 0 is the one facing the shooter.
-  if (guard !== null) Object.assign(crew[0], { cell: castle.cols + guard });
+  if (guard !== null) Object.assign(crew[0], { cell: castle.cols + 1 + guard });
   assert.ok(fire(st, { crew: 0, angle: 0, power: 1, t: 0 }).ok);
   resolveAll(st);
-  const row = castle.cells.filter((c) => c.r === 1);
+  const row = castle.cells.filter((c) => c.r === 1 && !c.void);
   return { touched: row.filter((c) => c.broken).length, broken: row.map((c) => brokenCount(c)), hurt: crew[0].max - crew[0].hp };
 }
 
@@ -621,7 +623,7 @@ test('a hero in the way stops the beam and is hurt more by a higher level shoote
 
 /** One hero shooting from a level field, with everything that happened. */
 function shot(type, elevation, power = 1) {
-  const keep = (crew) => ({ castleLevel: 8, walls: Array(9).fill(1), crew });
+  const keep = (crew) => ({ castleLevel: 8, rooms: block(3, 3), crew });
   const st = createBattle({ seed: 5, biomeId: 'vale', first: 0, sides: [
     { loadout: keep([{ type, level: 1, col: 2, row: 1 }]) },
     { loadout: keep([{ type: 'cannoneer', level: 1, col: 1, row: 2 }]) },
