@@ -344,6 +344,7 @@ export function playEvent(ev) {
     case 'damage': if (ev.target === 'room') play('crumble'); break;
     case 'collapse': play('collapse'); break;
     case 'perkdown': play('crack'); break;
+    case 'gearshot': play(ev.id === 'mortar' ? 'cannon' : 'twang'); break;
     case 'death': play('death'); break;
     case 'lightning': play('thunder'); break;
     case 'splash': play('splash'); break;

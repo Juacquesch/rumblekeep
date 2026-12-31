@@ -3,6 +3,9 @@
 const bridge = globalThis.webkit?.messageHandlers?.bridge;
 export const isNative = !!bridge;
 const KEY = 'rumblekeep-save';
+// In a browser (development only) creator mode is switched on and saved here.
+const BENCH_KEY = 'rumblekeep-creator';
+const CREATOR_KEY = 'rumblekeep-creator-mode';
 
 const call = (cmd, args = {}) => bridge.postMessage({ cmd, ...args });
 
@@ -25,9 +28,34 @@ export async function writeSave(json) {
   return true;
 }
 
+export async function loadBench() {
+  if (isNative) return (await call('loadBench')) || null;
+  try {
+    return localStorage.getItem(BENCH_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export async function writeBench(json) {
+  if (isNative) return call('saveBench', { data: json });
+  try {
+    localStorage.setItem(BENCH_KEY, json);
+  } catch {
+    // As above.
+  }
+  return true;
+}
+
 export async function appInfo() {
   if (isNative) return call('info');
-  return { version: 'dev', native: false };
+  let creator = false;
+  try {
+    creator = localStorage.getItem(CREATOR_KEY) === '1';
+  } catch {
+    // No storage, no switch.
+  }
+  return { version: 'dev', native: false, creator };
 }
 
 export async function checkUpdate() {

@@ -504,6 +504,39 @@ export function drawProjectile(ctx, p, t) {
     ctx.fill();
   }
   switch (p.kind) {
+    case 'siegebolt':
+      // A heavy iron-headed bolt, bigger than any archer's arrow.
+      ctx.rotate(a);
+      for (const [width, color] of [[7.5, INK], [4, '#c99a62']]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-17, 0);
+        ctx.lineTo(8, 0);
+        ctx.stroke();
+      }
+      poly(ctx, [[7, -8], [21, 0], [7, 8]]);
+      inked(ctx, '#cfd7e6', 2.2);
+      for (const flip of [-1, 1]) {
+        poly(ctx, [[-13, 0], [-20, flip * 8], [-25, flip * 7], [-19, 0]]);
+        inked(ctx, '#e2574c', 1.8);
+      }
+      break;
+    case 'bombard':
+      circle(ctx, 0, 0, 11);
+      inked(ctx, '#3b3f4c', 2.8);
+      circle(ctx, -4, -4, 3);
+      inked(ctx, 'rgba(255,255,255,0.5)', 0);
+      ctx.strokeStyle = '#e9dcc0';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(4, -9);
+      ctx.quadraticCurveTo(9, -17, 13, -13);
+      ctx.stroke();
+      star(ctx, 14, -13, 4.5 + Math.sin(t * 25) * 1.2, 5);
+      inked(ctx, '#ffd23f', 1);
+      break;
     case 'pixie': {
       const hue = ['#ff9bd2', '#ffe066', '#9fe8ff'][p.id % 3];
       const g = ctx.createRadialGradient(0, 0, 1, 0, 0, 13);
@@ -900,6 +933,7 @@ export const TRAIL_COLORS = {
   phantom: 'rgba(160,255,220,0.55)', chain: 'rgba(255,246,168,0.8)', bubble: 'rgba(200,240,255,0.6)',
   saw: 'rgba(220,230,240,0.5)', spore: 'rgba(180,230,110,0.65)', comet: 'rgba(255,220,150,0.85)',
   vortex: 'rgba(170,110,255,0.8)',
+  siegebolt: 'rgba(255,233,176,0.8)', bombard: 'rgba(90,85,100,0.6)',
 };
 
 export { shade };

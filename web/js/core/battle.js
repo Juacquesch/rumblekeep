@@ -4,6 +4,7 @@ import {
   DT, MAX_ROUNDS, SUDDEN_DEATH_ROUND, OMEN_ROUNDS, FURY_MAX, WORLD_W, CELL_W, clamp,
 } from './config.js';
 import { makeRng, next, range, int, chance, pick } from './rng.js';
+import { fireGear } from './gear.js';
 import { generateMap } from './mapgen.js';
 import { baseOf } from './shape.js';
 import { BIOME_BY_ID } from './data/biomes.js';
@@ -28,6 +29,10 @@ export const OMENS = {
   drake: { name: 'Treasure Drake', desc: 'A hoard-laden drake crosses the sky. Hit it!' },
 };
 const OMEN_LENGTH = 4;
+
+/** Sudden death, omens and drifting balloons: the things a test may want out of the way. */
+export const worldEvents = (state) => !state.rules || state.rules.events;
+export const suddenDeath = (state) => worldEvents(state) && state.round >= SUDDEN_DEATH_ROUND;
 
 export const omenActive = (state, id) => !!state.omen && state.omen.id === id && state.round < state.omen.until;
 
@@ -60,7 +65,11 @@ function makeBalloon(state, kind) {
   };
 }
 
-export function createBattle({ seed, biomeId, sides, first }) {
+/**
+ * `rules` is for the test bench only: no round limit, and buff rings, world events and
+ * the wind set as asked. A real match passes none and plays by the full rules.
+ */
+export function createBattle({ seed, biomeId, sides, first, rules }) {
   const loadouts = sides.map((s) => sanitizeLoadout(s.loadout));
   // Wide keeps get wide building plots.
   const map = generateMap(seed >>> 0, biomeId, loadouts.map((l) => (baseOf(l.rooms).width * CELL_W) / 2));
@@ -96,6 +105,14 @@ export function createBattle({ seed, biomeId, sides, first }) {
     simulate: false,
     sides: [],
   };
+  if (rules) {
+    state.rules = {
+      endless: !!rules.endless,
+      rings: rules.rings !== false,
+      events: rules.events !== false,
+      wind: Number.isFinite(rules.wind) ? Math.round(rules.wind) : null,
+    };
+  }
   for (let i = 0; i < 2; i++) {
     const loadout = loadouts[i];
     const castle = buildCastle(loadout, i, map.spawns[i]);
@@ -123,6 +140,9 @@ function burnAndRecover(state, side, events) {
   const s = state.sides[side];
   const { castle, crew } = s;
   const soften = 1 - 0.18 * (castle.perks.buckets || 0);
+  if (castle.perks.buckets && (castle.cells.some((c) => c.burn > 0 || c.acid > 0) || crew.some((h) => h.alive && h.burn > 0))) {
+    events.push({ type: 'gear', side, id: 'buckets' });
+  }
   castle.cells.forEach((cell, i) => {
     if (cell.burn > 0) {
       cell.burn--;
@@ -156,6 +176,7 @@ function burnAndRecover(state, side, events) {
       const amount = mendCell(worst, 7 * repair);
       const p = cellCentre(castle, index);
       events.push({ type: 'repair', x: p.x, y: p.y, side, amount });
+      events.push({ type: 'gear', side, id: 'crew' });
     }
   }
 
@@ -166,29 +187,21 @@ function burnAndRecover(state, side, events) {
   }
 }
 
-function fireBallista(state, side, events) {
-  const s = state.sides[side];
-  const level = s.castle.perks.ballista || 0;
-  if (!level || s.turns % 3 !== 0) return;
-  const enemy = state.sides[1 - side];
-  const own = s.castle.mounts.find((m) => m.id === 'ballista');
-  const from = own ? mountPos(s.castle, own.col) : { x: s.castle.x, y: s.castle.y };
-  const dmg = 12 + 6 * level;
-  const exposed = enemy.crew
-    .map((h, i) => ({ h, i }))
-    .filter(({ h }) => h.alive && enemy.castle.cells[h.cell].hp <= 0);
-  if (exposed.length) {
-    const target = pick(state.rng, exposed);
-    const p = heroPos(enemy.castle, target.h);
-    events.push({ type: 'ballista', from, to: p, side });
-    damageHero(state, 1 - side, target.i, dmg, side, events);
-    return;
-  }
-  const rooms = enemy.castle.cells.map((c, i) => ({ c, i })).filter(({ c }) => c.hp > 0);
-  if (!rooms.length) return;
-  const target = pick(state.rng, rooms);
-  events.push({ type: 'ballista', from, to: cellCentre(enemy.castle, target.i), side });
-  damageCell(state, 1 - side, target.i, dmg, side, events);
+/** Pitch Cauldron: after a shot, the room it hurt most may go up in flames. */
+function ignite(state, events) {
+  const { side, rooms } = state.shot;
+  const level = state.sides[side].castle.perks.pitch || 0;
+  if (!level) return;
+  const enemy = state.sides[1 - side].castle;
+  const worst = Object.keys(rooms)
+    .map(Number)
+    .filter((i) => enemy.cells[i].hp > 0)
+    .sort((a, b) => rooms[b] - rooms[a] || a - b)[0];
+  if (worst === undefined || !chance(state.rng, 0.15 * level)) return;
+  enemy.cells[worst].burn = Math.max(enemy.cells[worst].burn, 2);
+  const p = cellCentre(enemy, worst);
+  events.push({ type: 'gear', side, id: 'pitch' });
+  events.push({ type: 'text', x: p.x, y: p.y - 30, text: 'Alight!', color: '#ff9a3d' });
 }
 
 function startOmen(state, events) {
@@ -240,14 +253,16 @@ function startTurn(state, events) {
   const biome = BIOME_BY_ID[state.biomeId];
   me.turns++;
 
-  refreshRings(state);
-  offerSigils(state, side, events);
-  syncSigils(state, events);
+  if (!state.rules || state.rules.rings) {
+    refreshRings(state);
+    offerSigils(state, side, events);
+    syncSigils(state, events);
+  }
   if (state.round > 1) {
     for (const b of state.balloons) b.x += b.dx;
     state.balloons = state.balloons.filter((b) => b.x > 100 && b.x < WORLD_W - 100);
   }
-  if (state.round > 2 && state.balloons.length === 0 && chance(state.rng, 0.22)) {
+  if (worldEvents(state) && state.round > 2 && state.balloons.length === 0 && chance(state.rng, 0.22)) {
     state.balloons.push(makeBalloon(state, 'balloon'));
   }
 
@@ -258,14 +273,19 @@ function startTurn(state, events) {
     settleCastle(state, 0, side, events);
     settleCastle(state, 1, side, events);
   }
-  fireBallista(state, side, events);
-  if (state.round === SUDDEN_DEATH_ROUND) events.push({ type: 'sudden' });
+  if (worldEvents(state) && state.round === SUDDEN_DEATH_ROUND) events.push({ type: 'sudden' });
   if (checkOver(state, events)) return;
-  if (OMEN_ROUNDS.includes(state.round)) startOmen(state, events);
+  if (worldEvents(state) && OMEN_ROUNDS.includes(state.round)) startOmen(state, events);
 
   state.gravityMult = biome.gravity * (omenActive(state, 'lowmoon') ? 0.66 : 1);
   const wind = biome.windMax * (omenActive(state, 'gale') ? 1.9 : 1);
-  state.wind = Math.round(range(state.rng, -wind, wind));
+  state.wind = state.rules?.wind ?? Math.round(range(state.rng, -wind, wind));
+  // Gear shoots into the weather of this turn, alongside anything an omen has sent down.
+  if (fireGear(state, side, events) && state.phase !== 'resolve') {
+    state.phase = 'resolve';
+    state.resolveKind = 'gear';
+    state.resolveTime = 0;
+  }
   if (state.phase !== 'resolve') checkOver(state, events);
 }
 
@@ -311,7 +331,7 @@ export function shotSpec(state, side, member, fury) {
   const def = HERO_BY_ID[member.type];
   const castle = state.sides[side].castle;
   const power = heroPower(member.level);
-  const boost = power * (1 + 0.05 * (castle.perks.powder || 0)) * (state.round >= SUDDEN_DEATH_ROUND ? 1.3 : 1);
+  const boost = power * (1 + 0.05 * (castle.perks.powder || 0)) * (suddenDeath(state) ? 1.3 : 1);
   const spec = { ...def.shot };
   spec.dmg *= boost;
   spec.charDmg *= boost;
@@ -419,7 +439,7 @@ export function fire(state, action, events = []) {
   }
   me.tally.shots++;
   me.tally.heroShots[member.type] = (me.tally.heroShots[member.type] || 0) + 1;
-  state.shot = { side, crew: action.crew, damage: 0, kills: 0 };
+  state.shot = { side, crew: action.crew, damage: 0, kills: 0, rooms: {} };
   state.phase = 'resolve';
   state.resolveKind = 'shot';
   state.resolveTime = 0;
@@ -439,7 +459,7 @@ function finishTurn(state, events) {
   if (me.castle.frozen > 0) me.castle.frozen--;
   state.shot = null;
   if (checkOver(state, events)) return;
-  if (state.round >= MAX_ROUNDS) {
+  if (state.round >= MAX_ROUNDS && !state.rules?.endless) {
     decideOnHealth(state, events);
     return;
   }
@@ -453,6 +473,7 @@ function finishResolution(state, events) {
   const source = state.shot ? state.shot.side : -1;
   settleCastle(state, 0, source, events);
   settleCastle(state, 1, source, events);
+  if (state.resolveKind === 'shot' && state.shot) ignite(state, events);
   if (state.simulate) {
     state.phase = 'done';
     return;
@@ -460,7 +481,7 @@ function finishResolution(state, events) {
   state.ringT += state.resolveTime;
   clearSpent(state);
   syncSigils(state, events);
-  if (state.resolveKind === 'omen') {
+  if (state.resolveKind === 'omen' || state.resolveKind === 'gear') {
     state.phase = 'aim';
     state.resolveKind = null;
     checkOver(state, events);

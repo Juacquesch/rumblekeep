@@ -1,5 +1,17 @@
 # Release notes
 
+## 1.8.0
+
+Real gear under your keep
+- Every speciality is now a thing you can see standing under the ground floor, and it moves when it does its work. It takes damage with the room above it and lies in pieces once broken. The shop, war room and Local PvP show the same drawings.
+- The Siege Ballista is a real crossbow again. Every third turn it shoots a bolt that flies across the field, so walls, hills, a ward or a gargoyle can stop it. Before, it struck at once.
+- New: **Siege Mortar** (every fourth turn a bursting shell comes down from high up), **Pitch Cauldron** (your shot may set the room it hurt most alight), **Wool Bales** (heroes take less harm) and **Shield Wall** (rooms take less damage).
+
+Also
+- The four workers stand in one even row in the middle of the screen.
+- Creator mode, a test bench for trying out keeps and heroes, on Macs where it has been switched on. Nothing done there touches your profile.
+- Online play needs this version on both Macs.
+
 ## 1.7.0
 
 Build your keep your way

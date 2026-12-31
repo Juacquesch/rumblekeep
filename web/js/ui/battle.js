@@ -5,9 +5,9 @@ import { howToPlay } from './screens/help.js';
 import { showResults, showLocalResults } from './results.js';
 import { guestLoadout } from '../core/guest.js';
 import { leaveRoom } from './screens/online.js';
-import { DT, MAX_ROUNDS, FURY_MAX, SUDDEN_DEATH_ROUND, clamp } from '../core/config.js';
+import { DT, MAX_ROUNDS, FURY_MAX, clamp } from '../core/config.js';
 import {
-  createBattle, step, fire, skip, drive, forfeit, OMENS,
+  createBattle, step, fire, skip, drive, forfeit, suddenDeath, OMENS,
 } from '../core/battle.js';
 import { syncSigils } from '../core/rings.js';
 import { planShot, planDrive, aiLoadout, aiSkill, aiNextSeed } from '../core/ai.js';
@@ -18,11 +18,13 @@ import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { BANNER_BY_ID } from '../core/data/cosmetics.js';
 import { loadoutOf } from '../core/profile.js';
 import { recordMatch } from '../core/progression.js';
-import { createScene, drawScene, overview, focus, screenToWorld, zoomLimits } from '../render/scene.js';
+import { createScene, drawScene, overview, focus, screenToWorld, worldToScreen, zoomLimits } from '../render/scene.js';
 import { drawEmblem } from '../render/castleart.js';
 import { handleEvent, trail, floatText } from '../render/effects.js';
 import { play, playEvent, startMusic } from '../audio/sound.js';
 import { packState, applyState } from '../net/snapshot.js';
+import { toLoadout } from '../core/bench.js';
+import { benchTools, keepNumbers } from './creator/match.js';
 
 const DRIVE_SPEED = 130;
 const ONLINE_TURN_SECONDS = 25;
@@ -48,6 +50,16 @@ function newMatch(params) {
   const p = app.profile;
   if (params.mode === 'online') {
     return createBattle(params.setup);
+  }
+  if (params.mode === 'creator') {
+    const { mine, foe, setup } = app.bench;
+    return createBattle({
+      seed: params.seed, // kept, so that a rebuild finds the same ground
+      biomeId: setup.world === 'random' ? undefined : setup.world,
+      first: 0,
+      rules: { endless: true, rings: setup.rings, events: setup.events, wind: setup.wind },
+      sides: [{ name: 'You', loadout: toLoadout(mine) }, { name: 'Opponent', loadout: toLoadout(foe) }],
+    });
   }
   const mine = loadoutOf(p);
   const foe = params.mode === 'ai' ? aiLoadout(playerSummary(p), app.rng) : guestLoadout(p);
@@ -142,7 +154,9 @@ register('battle', (root, params) => {
   const state = newMatch(params);
   const scene = createScene(state);
   const settings = app.profile.settings;
-  const skill = aiSkill(app.profile.level, app.profile.rankPoints);
+  // Set for a test battle only. Who plays the other keep can be changed as it goes.
+  const setup = mode === 'creator' ? app.bench.setup : null;
+  const skill = setup ? 0.85 : aiSkill(app.profile.level, app.profile.rankPoints);
   startMusic(state.biomeId);
   app.inBattle = true;
 
@@ -174,10 +188,11 @@ register('battle', (root, params) => {
     last: performance.now(),
     hudKey: '',
     creakAt: 0,
-    hintStep: settings.tutorialDone || mode === 'local' ? 99 : 0,
+    hintStep: settings.tutorialDone || mode === 'local' || setup ? 99 : 0,
+    stillFor: 0, // how long a still opponent has been standing
   };
 
-  const controlsSide = (side) => mode === 'local' || side === mySide;
+  const controlsSide = (side) => mode === 'local' || side === mySide || setup?.foe === 'you';
   const myTurn = () => state.phase === 'aim' && controlsSide(state.active)
     && c.turnDelay <= 0 && !c.finished && !c.paused;
   const cutawaySide = () => (controlsSide(state.active) && state.phase !== 'over' && c.turnDelay <= 0
@@ -248,6 +263,31 @@ register('battle', (root, params) => {
     h('div', { class: 'hud-bottom' }, drivePad, hand, actions));
   root.append(hud);
 
+  const tools = setup ? benchTools({
+    state,
+    params,
+    controller: c,
+    onFoe() {
+      c.ai = null;
+      c.aim = null;
+      c.pointer = null;
+      c.driving = 0;
+      c.stillFor = 0;
+      c.hudKey = '';
+    },
+    onFury() {
+      if (setup.fury) readyFury();
+      else c.fury = false;
+      c.hudKey = '';
+    },
+  }) : null;
+  if (tools) hud.append(tools.bar, tools.report);
+
+  /** In a test, Royal Fury can be had on every turn. */
+  function readyFury() {
+    if (setup?.fury) state.sides[state.active].fury = FURY_MAX;
+  }
+
   function selectUsable(side) {
     const crew = state.sides[side].crew;
     const now = crew[c.selected[side]];
@@ -281,13 +321,15 @@ register('battle', (root, params) => {
     c.ai = null;
     c.turnEnds = performance.now() + ONLINE_TURN_SECONDS * 1000;
     c.shownSecond = -1;
+    c.stillFor = 0;
+    readyFury();
     selectUsable(side);
     showAll();
     const name = state.sides[side].name;
-    const sub = `Round ${state.round} of ${MAX_ROUNDS}`;
-    if (mode === 'local') {
+    const sub = setup ? `Round ${state.round}` : `Round ${state.round} of ${MAX_ROUNDS}`;
+    if (mode === 'local' || setup) {
       play('turn');
-      showBanner(`${name}'s turn`, sub, side ? 'theirs' : 'mine', 1100);
+      showBanner(setup && !side ? 'Your turn' : `${name}'s turn`, sub, side ? 'theirs' : 'mine', 1100);
     } else if (side === mySide) {
       play('turn');
       showBanner('Your turn', sub, 'mine', 1300);
@@ -304,6 +346,7 @@ register('battle', (root, params) => {
       }
       handleEvent(scene.fx, ev, state);
       playEvent(ev);
+      if (ev.type === 'turn' || ev.type === 'over') tools?.landed();
       if (ev.type === 'turn') {
         // Let the last blast be seen before the view moves on.
         c.turnDelay = state.round > 1 ? 1.25 : 0.4;
@@ -337,14 +380,22 @@ register('battle', (root, params) => {
     c.ai = null;
     const won = ev.winner === mySide;
     const draw = ev.winner === null;
-    showBanner(draw ? 'A draw!' : mode === 'local' ? `${state.sides[ev.winner].name} wins!` : won ? 'Victory!' : 'Defeat', '', won || mode === 'local' ? 'mine' : 'theirs', 2400);
-    play(draw ? 'turn' : won || mode === 'local' ? 'victory' : 'defeat');
+    const shared = mode === 'local' || !!setup; // nobody at this screen is "the loser"
+    const title = draw ? 'A draw!' : shared ? `${state.sides[ev.winner].name} ${ev.winner === 0 && setup ? 'win' : 'wins'}!` : won ? 'Victory!' : 'Defeat';
+    showBanner(title, '', won || shared ? 'mine' : 'theirs', 2400);
+    play(draw ? 'turn' : won || shared ? 'victory' : 'defeat');
     if (!draw) {
       // Close in on the keep that fell.
       const { W } = viewport();
       const lost = state.sides[1 - ev.winner].castle;
       focus(scene, lost.x, lost.y - 110, clamp(W / 1200, zoomLimits(W).min, 1.25));
       c.userCamera = true;
+    }
+
+    // A test is only shown: nothing is booked, paid or remembered.
+    if (setup) {
+      c.resultTimer = setTimeout(() => tools.over(title), 1800);
+      return;
     }
 
     let outcome = null;
@@ -381,6 +432,7 @@ register('battle', (root, params) => {
     const move = { crew: c.selected[side], angle, power, fury: c.fury, t: state.ringT };
     const pre = net ? packState(state) : null;
     const events = [];
+    tools?.noteShot(move);
     const res = fire(state, move, events);
     if (!res.ok) {
       toast(res.error, 'bad');
@@ -468,6 +520,20 @@ register('battle', (root, params) => {
   }
 
   function pause() {
+    if (setup) {
+      c.paused = true;
+      modal({
+        title: 'Test battle',
+        body: h('p', null, 'Nothing here counts for your profile.'),
+        locked: true,
+        actions: [
+          { label: 'Back to my game', kind: 'plain', run: () => { app.inCreator = false; show('menu'); } },
+          { label: 'Change keeps', kind: 'plain', run: () => show('creator') },
+          { label: 'Resume', kind: 'green', run: () => { c.paused = false; } },
+        ],
+      });
+      return;
+    }
     if (c.finished) return;
     c.paused = mode !== 'online';
     const early = state.round < 6;
@@ -575,7 +641,8 @@ register('battle', (root, params) => {
   // ---- Computer turns ----
 
   function runAI(dt) {
-    if (mode !== 'ai' || state.active === mySide || state.phase !== 'aim' || c.turnDelay > 0 || c.finished) return;
+    const computers = mode === 'ai' || setup?.foe === 'computer';
+    if (!computers || state.active === mySide || state.phase !== 'aim' || c.turnDelay > 0 || c.finished) return;
     if (!c.ai) c.ai = { stage: 'think', t: 0.7 };
     const ai = c.ai;
     ai.t -= dt;
@@ -608,7 +675,9 @@ register('battle', (root, params) => {
       }
     } else if (ai.stage === 'aim' && ai.t <= 0 && !(state.ringT < ai.fireAt)) {
       const events = [];
-      if (ai.action && fire(state, { ...ai.action, t: state.ringT }, events).ok) c.selected[state.active] = ai.action.crew;
+      const move = ai.action && { ...ai.action, t: state.ringT };
+      if (move) tools?.noteShot(move);
+      if (move && fire(state, move, events).ok) c.selected[state.active] = move.crew;
       else skip(state, events);
       c.ai = null;
       process(events);
@@ -876,7 +945,7 @@ register('battle', (root, params) => {
   }
 
   function updateMedallion() {
-    roundNumber.replaceChildren(String(state.round), h('i', null, ` / ${MAX_ROUNDS}`));
+    roundNumber.replaceChildren(String(state.round), h('i', null, setup ? '' : ` / ${MAX_ROUNDS}`));
     const biome = BIOME_BY_ID[state.biomeId];
     const strength = Math.abs(state.wind);
     const share = clamp(strength / Math.max(1, biome.windMax), 0, 1) * 50;
@@ -886,7 +955,7 @@ register('battle', (root, params) => {
     clear(chips);
     const omen = state.omen && state.round < state.omen.until ? OMENS[state.omen.id] : null;
     if (omen) chips.append(h('div', { class: 'omen-chip', title: omen.desc }, omen.name));
-    if (state.round >= SUDDEN_DEATH_ROUND) chips.append(h('div', { class: 'omen-chip hot' }, 'Sudden death'));
+    if (suddenDeath(state)) chips.append(h('div', { class: 'omen-chip hot' }, 'Sudden death'));
   }
 
   const TIPS = [
@@ -1002,6 +1071,16 @@ register('battle', (root, params) => {
       }
       if (c.driving && myTurn()) driveStep(c.driving * DRIVE_SPEED * dt);
       runAI(dt);
+      // A still opponent lets its turn go by: its fires burn and its gear still shoots.
+      if (setup?.foe === 'still' && state.active !== mySide && state.phase === 'aim' && c.turnDelay <= 0 && !c.finished) {
+        c.stillFor += dt;
+        if (c.stillFor > 0.6) {
+          c.stillFor = 0;
+          const events = [];
+          skip(state, events);
+          process(events);
+        }
+      }
     }
 
     if (net) {
@@ -1042,7 +1121,8 @@ register('battle', (root, params) => {
     }
 
     const view = {
-      cutaway: cutawaySide(),
+      // In a test both keeps stand open, so that every hit can be seen.
+      cutaway: setup ? 'both' : cutawaySide(),
       selected: cutawaySide() !== null && state.phase === 'aim' ? { side: state.active, crew: c.selected[state.active] } : null,
       shake: settings.shake,
       charge: c.aim?.power || 0,
@@ -1051,6 +1131,10 @@ register('battle', (root, params) => {
     aimView(view);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawScene(ctx, scene, state, view, W, H, c.paused ? 0 : c.slow > 0 ? dt * 0.55 : dt);
+    if (setup?.numbers) {
+      const project = (x, y) => worldToScreen(scene.camera, W, H, x, y);
+      for (const s of state.sides) keepNumbers(ctx, s, project, scene.camera.zoom);
+    }
     updateClock();
     if (++c.frame % 4 === 1 || c.hudKey === '') updateHud();
   }

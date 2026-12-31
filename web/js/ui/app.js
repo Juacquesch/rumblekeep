@@ -17,6 +17,9 @@ export const app = {
   current: null,
   cleanup: null,
   update: null, // result of the last update check
+  creator: false, // whether this Mac has creator mode switched on
+  inCreator: false,
+  bench: null, // creator mode's keeps, once opened
   rng: makeRng((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0),
   saveTimer: null,
 };

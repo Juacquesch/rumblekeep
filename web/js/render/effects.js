@@ -10,6 +10,7 @@ import { circle, inked, rgba, star, flame, INK, poly } from './draw.js';
 import { TRAIL_COLORS } from './worldart.js';
 import { wallColor } from './castleart.js';
 import { speechBubble } from './life.js';
+import { gearActs } from './gearart.js';
 import { quip } from './quips.js';
 
 const MAX_PARTICLES = 700;
@@ -97,8 +98,17 @@ export function trail(fx, p) {
   }
 }
 
+/** The gear under a keep that stirs at what just happened, besides what says so itself. */
+function stirGear(ev, state) {
+  if (ev.type === 'fire') gearActs(state.sides[ev.side]?.castle, 'powder');
+  else if (ev.type === 'turn') gearActs(state.sides[ev.side]?.castle, 'watchtower');
+  else if (ev.type === 'damage') gearActs(state.sides[1 - ev.side]?.castle, 'drums'); // fury grows with harm done
+  else if (ev.type === 'ward' || ev.type === 'gargoyle') gearActs(state.sides[ev.side]?.castle, ev.type);
+}
+
 export function handleEvent(fx, ev, state) {
   const biome = BIOME_BY_ID[state.biomeId];
+  stirGear(ev, state);
   switch (ev.type) {
     case 'collapse': {
       let top = Infinity;
@@ -282,8 +292,13 @@ export function handleEvent(fx, ev, state) {
       burst(fx, 16, ev.x, ev.y, () => ({ type: 'debris', vx: rand(-140, 140), vy: rand(-240, -40), g: 800, life: rand(0.5, 1.1), color: '#8a5a34', size: rand(4, 9) }));
       fx.shake = Math.max(fx.shake, 10);
       break;
-    case 'ballista':
-      add(fx, { type: 'bolt', x: 0, y: 0, points: [[ev.from.x, ev.from.y], [ev.to.x, ev.to.y]], life: 0.3, color: '#ffe9b0' });
+    case 'gear':
+      gearActs(state.sides[ev.side].castle, ev.id);
+      break;
+    case 'gearshot':
+      gearActs(state.sides[ev.side].castle, ev.id);
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.22, size: ev.id === 'mortar' ? 46 : 28, color: '#ffe9b0' });
+      burst(fx, ev.id === 'mortar' ? 12 : 4, ev.x, ev.y, () => ({ type: 'smoke', vx: rand(-40, 40), vy: rand(-60, -5), life: rand(0.4, 0.8), size: rand(5, 11), color: 'rgba(225,220,230,0.55)' }));
       break;
     case 'burn':
       burst(fx, 5, ev.x, ev.y, () => ({ type: 'spark', vx: rand(-40, 40), vy: rand(-90, -20), life: rand(0.4, 0.8), color: '#ff8a2a', size: rand(2, 5) }));

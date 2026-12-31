@@ -5,6 +5,8 @@ import WebKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     private let options: Options
     private let store: Store
+    /// Creator mode's castles, apart from the game's own save.
+    private let bench: Store
     private let updater: Updater
     private var window: NSWindow!
     private var web: WKWebView!
@@ -14,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     init(options: Options) {
         self.options = options
         store = Store(folder: options.dataDir)
+        bench = Store(folder: options.dataDir, name: "creator")
         updater = Updater(feed: options.updateFeed)
     }
 
@@ -179,8 +182,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         case "save":
             guard let data = body["data"] as? String, data.utf8.count < 2_000_000 else { return (false, nil) }
             return (store.save(data), nil)
+        case "loadBench":
+            return (bench.load() ?? "", nil)
+        case "saveBench":
+            guard let data = body["data"] as? String, data.utf8.count < 2_000_000 else { return (false, nil) }
+            return (bench.save(data), nil)
         case "info":
-            return (["version": updater.current, "native": true], nil)
+            // Creator mode is offered only where this file has been put.
+            let creator = FileManager.default.fileExists(atPath: options.dataDir.appendingPathComponent("creator-mode").path)
+            return (["version": updater.current, "native": true, "creator": creator], nil)
         case "checkUpdate":
             do {
                 return (try await updater.check(), nil)
@@ -371,6 +381,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                     await picture("range", after: 2)
                 }
             }
+            // Creator mode is pictured too, where this data folder has it switched on.
+            _ = try await run("const app = globalThis.__app; if (app.creator) { const m = await import('/js/ui/creator/builder.js'); await m.enterCreator(); }")
+            await picture("creator")
+            _ = try await run("if (globalThis.__app.creator) globalThis.__show('battle', { mode: 'creator', seed: 7 });")
+            await picture("creator-battle", after: 3)
+            _ = try await run("globalThis.__show('menu');")
+
             _ = try await run("globalThis.__show('battle', { mode: 'ai' });")
             _ = try await run(myTurn)
             await picture("battle", after: 0.4)

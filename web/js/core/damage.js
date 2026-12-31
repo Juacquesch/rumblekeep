@@ -64,7 +64,10 @@ export function damageCell(state, side, index, amount, source, events, at, blade
   const castle = state.sides[side].castle;
   const cell = castle.cells[index];
   if (!cell || cell.hp <= 0 || !(amount > 0)) return 0;
-  let total = amount;
+  // A wall of shields takes the edge off whatever the enemy sends.
+  const shields = source === 1 - side ? castle.perks.shields || 0 : 0;
+  let total = amount * (1 - 0.05 * shields);
+  if (shields) events.push({ type: 'gear', side, id: 'shields' });
   if (cell.acid > 0) total *= 1 + 0.6 * (1 - 0.18 * (castle.perks.buckets || 0));
   // A bubble shield soaks up what it can first.
   if (cell.shield > 0) {
@@ -84,6 +87,10 @@ export function damageCell(state, side, index, amount, source, events, at, blade
   const p = cellCentre(castle, index);
   events.push({ type: 'damage', x: p.x, y: p.y, amount: lost, side, target: 'room' });
   credit(state, source, side, lost);
+  // Remembered for whatever follows a shot up, room by room.
+  if (state.resolveKind === 'shot' && state.shot?.side === source && side !== source) {
+    state.shot.rooms[index] = (state.shot.rooms[index] || 0) + lost;
+  }
   if (cell.r === 0) wearMounts(castle, side, cell.c, lost, events);
   if (cut) {
     events.push({ type: 'sever', x: p.x, y: p.y, side });
@@ -152,7 +159,9 @@ export function damageHero(state, side, index, amount, source, events) {
   const hero = s.crew[index];
   if (!hero || !hero.alive || !(amount > 0)) return 0;
   const sheltered = s.castle.cells[hero.cell]?.shield > 0;
-  const dealt = Math.min(hero.hp, Math.max(1, Math.round(sheltered ? amount / 2 : amount)));
+  const wool = s.castle.perks.wool || 0;
+  if (wool) events.push({ type: 'gear', side, id: 'wool' });
+  const dealt = Math.min(hero.hp, Math.max(1, Math.round((sheltered ? amount / 2 : amount) * (1 - 0.07 * wool))));
   hero.hp -= dealt;
   const p = heroPos(s.castle, hero);
   events.push({ type: 'damage', x: p.x, y: p.y - 14, amount: dealt, side, target: 'hero', hero: hero.type });

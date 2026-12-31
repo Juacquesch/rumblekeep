@@ -80,6 +80,8 @@ In the workshop, click a **+** to add a room and click a room to work on it.
 - Every room is a castle level and costs more than the last; ground floor rooms cost double. Tearing one down gives back half.
 - Three heroes to start, a fourth at 9 rooms, then one more for every three, up to 10.
 - Perks hang under ground floor rooms of your choosing. Hits there wear them down, and a broken perk stays off for the rest of the battle.
+- **Offense:** Powder Cellar (more damage), Watchtower (longer aim line), War Drums (Royal Fury fills faster), Pitch Cauldron (may set a room alight), Siege Ballista (shoots a bolt every third turn) and Siege Mortar (lobs a shell every fourth).
+- **Defense:** Bulwark Base (stronger ground floor), Bucket Brigade (weaker burn and acid), Repair Crew, Anchor Chains (less shoving), Wool Bales (less harm to heroes), Shield Wall (less damage to rooms), Ward Stone and Gargoyle Sentry (stop shots).
 
 ### The twists
 
@@ -151,6 +153,7 @@ Where to look:
 | Prices, rewards, ranks | `web/js/core/economy.js` |
 | Quests, chests, season | `web/js/core/quests.js`, `chests.js`, `season.js` |
 | Computer opponent | `web/js/core/ai.js` |
+| Creator mode (the test bench) | `web/js/core/bench.js`, `web/js/ui/creator/` |
 | Looks | `web/js/render/`, `web/css/style.css` |
 | Sound and music | `web/js/audio/sound.js` |
 | Mac window, menus, updater | `mac/Sources/` |

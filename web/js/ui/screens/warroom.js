@@ -6,6 +6,7 @@ import { WHEEL_BY_ID } from '../../core/data/wheels.js';
 import { PERK_BY_ID } from '../../core/data/perks.js';
 import { setCrew, placeFoundation } from '../../core/progression.js';
 import { winReward } from '../../core/economy.js';
+import { gearIcon } from '../gearicon.js';
 import { aiSkill } from '../../core/ai.js';
 import { play } from '../../audio/sound.js';
 import { keepEditor, worldPicker, chosenWorld, letGo } from '../keep.js';
@@ -51,7 +52,7 @@ register('warroom', (root) => {
           h('div', { class: 'summary' },
             h('span', { class: 'chip' }, icon('shield', 18), wallSummary(p)),
             h('span', { class: 'chip' }, icon('wheel', 18), `${wheels.name} ${p.wheels.owned[wheels.id]}`),
-            p.equipped.map((id) => h('span', { class: 'chip' }, icon(id, 18), `${PERK_BY_ID[id].name} ${p.perks[id]}`))),
+            p.equipped.map((id) => h('span', { class: 'chip' }, gearIcon(id, 24), `${PERK_BY_ID[id].name} ${p.perks[id]}`))),
           h('button', { class: 'btn small plain', style: 'margin-top:10px', onclick: () => show('workshop') }, 'Change keep')),
         h('button', {
           class: `btn huge gold fight${p.stats.matches ? '' : ' glow'}`,

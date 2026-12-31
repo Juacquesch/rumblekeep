@@ -7,6 +7,7 @@ import {
 import {
   roomAt, baseOf, buildSpots, canBuild, crewLimit, nextCrewAt, beamLimit, BEAM_ROOMS, MAX_ROOMS, MAX_FLOORS,
 } from '../../core/shape.js';
+import { gearIcon } from '../gearicon.js';
 import { PERKS, PERK_BY_ID, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from '../../core/data/perks.js';
 import { WHEELS, wheelStats, MAX_WHEEL_LEVEL } from '../../core/data/wheels.js';
 import {
@@ -71,7 +72,7 @@ const delta = (rows) => h('div', { class: 'delta' }, rows.map(([name, now, next]
   'span', null, `${name} ${now}`, next !== undefined && next !== now ? h('em', null, ` → ${next}`) : null,
 )));
 
-const stageSize = () => ({
+export const stageSize = () => ({
   width: Math.round(Math.max(440, Math.min(760, innerWidth - 540))),
   height: Math.round(Math.max(330, Math.min(580, innerHeight * 0.6))),
 });
@@ -80,9 +81,7 @@ const stageSize = () => ({
  * The keep with a layer of buttons over it. `buttons` get `place(c, r)`, the
  * style that lays them over a room, in the same terms the preview draws it.
  */
-function keepStage(p, buttons, spare = 0) {
-  const { width, height } = stageSize();
-  const rooms = p.castle.rooms;
+export function keepStage(rooms, loadout, buttons, spare = 0, { width, height } = stageSize()) {
   const { from, width: base } = baseOf(rooms);
   const cols = base + 2;
   const floors = Math.min(MAX_FLOORS, 1 + Math.max(...rooms.map((room) => room.r)) + spare);
@@ -92,10 +91,10 @@ function keepStage(p, buttons, spare = 0) {
     return `left:${(left / width) * 100}%;top:${((height - 30 - k * top) / height) * 100}%;width:${((k * CELL_W) / width) * 100}%;height:${((k * tall) / height) * 100}%`;
   };
   return h('div', { class: 'build-stage', style: `width:${width}px;aspect-ratio:${width}/${height}` },
-    castlePreview(loadoutOf(p), width, height, floors), buttons(place));
+    castlePreview(loadout, width, height, floors), buttons(place));
 }
 
-function roomName(rooms, c, r) {
+export function roomName(rooms, c, r) {
   const { from, to } = baseOf(rooms);
   const where = c < from ? 'beside the back' : c > to ? 'beside the front' : `column ${c - from + 1}`;
   return `${where}, floor ${r + 1}`;
@@ -152,7 +151,7 @@ function roomCard(p, { c, r }) {
           onclick: () => {
             if (!here) buy((q) => setMount(q, id, c), `${PERK_BY_ID[id].name} moved.`);
           },
-        }, icon(id, 18), PERK_BY_ID[id].name);
+        }, gearIcon(id, 24), PERK_BY_ID[id].name);
       }))) : null,
     h('div', { class: 'tear' },
       block
@@ -215,7 +214,7 @@ function keepTab(p) {
   const hero = nextCrewAt(n);
   return h('div', { class: 'columns' },
     h('section', { class: 'panel grow stage' },
-      keepStage(p, (place) => [
+      keepStage(p.castle.rooms, loadoutOf(p), (place) => [
         ...rooms.map((room) => h('button', {
           class: `build-room${on(room.c, room.r)}`,
           style: place(room.c, room.r),
@@ -245,7 +244,7 @@ function keepTab(p) {
 
 /** The keep with a button in every gap a foundation can go. */
 function foundationStage(p) {
-  return keepStage(p, (place) => foundationSpots(p.castle.rooms).map(({ col, row }) => {
+  return keepStage(p.castle.rooms, loadoutOf(p), (place) => foundationSpots(p.castle.rooms).map(({ col, row }) => {
     const laid = p.castle.beams.some((b) => b.col === col && b.row === row);
     const name = `${roomName(p.castle.rooms, col, row)}, underneath`;
     return h('button', {
@@ -309,7 +308,7 @@ function perkTab(p) {
         const level = p.perks[perk.id] || 0;
         const on = p.equipped.includes(perk.id);
         return h('div', { class: `item${on ? ' on' : ''}` },
-          emblem(perk.id),
+          h('div', { class: 'emblem' }, gearIcon(perk.id, 56)),
           h('div', { class: 'grow' },
             h('b', null, perk.name, perk.gear ? h('em', { class: 'tag' }, 'GEAR') : null),
             h('small', null, perk.desc),
@@ -364,7 +363,7 @@ function wheelTab(p) {
 const STAFF_ICONS = { builder: 'hammer', sergeant: 'swords', wheelwright: 'wheel', quartermaster: 'scroll' };
 
 function staffTab(p) {
-  return h('div', { class: 'cards center scroll' }, STAFF.map((s) => {
+  return h('div', { class: 'staff scroll' }, STAFF.map((s) => {
     const level = p.staff[s.id];
     return h('div', { class: 'panel card center' },
       emblem(STAFF_ICONS[s.id], `Level ${level}`),

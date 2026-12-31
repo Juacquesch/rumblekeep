@@ -44,16 +44,6 @@ const ICONS = {
   mouse: `<rect x="6" y="2.500" width="12" height="19" rx="6" fill="#fff4da" ${S}/><path d="M12 2.500V10M6 10h12" stroke="${O}" stroke-width="1.6"/><path d="M12 3.300c-3 0-5.2 2.4-5.2 5.700v.2H12z" fill="#43a0ff"/>`,
 
   // Perks and gear.
-  powder: `<path d="M7 4h10c2 5 2 11 0 16H7C5 15 5 9 7 4z" fill="#b5753c" ${S}/><path d="M6 8h12M6 16h12" stroke="#5a6390" stroke-width="2.2"/><path d="m12 10 1.2 2 2 .3-1.5 1.5.4 2-2.1-1-2.1 1 .4-2-1.5-1.5 2-.3z" fill="#ff7a2c"/>`,
-  watchtower: `<path d="M7 21 9 10h6l2 11z" fill="#c9d3ee" ${S}/><path d="M6 10V5h2v2h3V5h2v2h3V5h2v5z" fill="#a4b0c4" ${S}/><path d="M11 13h2v3h-2z" fill="${O}"/>`,
-  drums: `<path d="M4 9v8c0 1.800 3.600 3.200 8 3.2s8-1.4 8-3.2V9" fill="#ff6152" ${S}/><ellipse cx="12" cy="9" rx="8" ry="3.4" fill="#fff1cc" ${S}/><path d="m4 11 4 8 4-6.500 4 6.500 4-8" fill="none" stroke="#ffd23f" stroke-width="1.4"/><path d="m3 2.500 6 5M21 2.500l-6 5" stroke="${O}" stroke-width="2.4" stroke-linecap="round"/>`,
-  ballista: `<path d="M3 9c4-6 14-6 18 0" fill="none" stroke="${O}" stroke-width="4.4" stroke-linecap="round"/><path d="M3 9c4-6 14-6 18 0" fill="none" stroke="#b5753c" stroke-width="2.2" stroke-linecap="round"/><path d="M3 9l9 5 9-5" fill="none" stroke="#e9eefa" stroke-width="1.3"/><path d="M12 3v15" stroke="${O}" stroke-width="3.6"/><path d="M12 4v14" stroke="#ffd23f" stroke-width="1.6"/><path d="m12 1 2.500 4h-5zM7 21l5-4 5 4z" fill="#c9d3ee" ${S}/>`,
-  bulwark: `<path d="M3 20v-9h4v2h3v-2h4v2h3v-2h4v9z" fill="#a4b0c4" ${S}/><path d="M3 16h18M9 16v4M15 16v4" stroke="${O}" stroke-width="1.3"/><path d="M12 2.500 16 4v2.500c0 2.500-1.800 3.8-4 4.500-2.200-.7-4-2-4-4.500V4z" fill="#43a0ff" ${S}/>`,
-  buckets: `<path d="m5 9 2 12h10l2-12z" fill="#b5753c" ${S}/><path d="M6 13h12M6.700 17h10.6" stroke="#5a6390" stroke-width="1.6"/><ellipse cx="12" cy="9" rx="7" ry="2.6" fill="#4fdcff" ${S}/><path d="M7 7c0-7 10-7 10 0" fill="none" ${S}/>`,
-  crew: `<path d="m4 20 9-9" stroke="${O}" stroke-width="4.6" stroke-linecap="round"/><path d="m4 20 9-9" stroke="#b5753c" stroke-width="2.4" stroke-linecap="round"/><path d="m10 7 4-4 3 1 4 4-4 4-7-4z" fill="#c9d3ee" ${S}/><path d="M17 15v7m-3.500-3.500h7" stroke="#52c752" stroke-width="3" stroke-linecap="round"/>`,
-  anchor: `<circle cx="12" cy="5" r="2.6" fill="none" stroke="#c9d3ee" stroke-width="2"/><path d="M12 8v13M8 11h8M4 14c.5 4.500 4 7 8 7s7.500-2.5 8-7" fill="none" stroke="${O}" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v13M8 11h8M4 14c.5 4.500 4 7 8 7s7.500-2.5 8-7" fill="none" stroke="#c9d3ee" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-  ward: `<path d="M3 19a9 10 0 0 1 18 0z" fill="#8fe8ff" fill-opacity=".55" ${S}/><path d="M2.500 19h19" stroke="${O}" stroke-width="2.4" stroke-linecap="round"/><path d="m12 9 3 5-3 4-3-4z" fill="#b266ff" ${S}/><path d="M6.500 14a6 7 0 0 1 3-4" ${L}/>`,
-  gargoyle: `<path d="M3 4c3 1 4.500 2.500 5 4h8c.5-1.500 2-3 5-4-.5 4-1 6-2.500 7 .3 5-2.700 9.500-6.500 9.500S5.200 16 5.500 11C4 10 3.500 8 3 4z" fill="#8f9ab8" ${S}/><path d="m8 12 3 1.5M16 12l-3 1.5" stroke="#ffd23f" stroke-width="2" stroke-linecap="round"/><path d="M9.500 17h5" stroke="${O}" stroke-width="1.6" stroke-linecap="round"/>`,
 };
 
 export function icon(name, size = 20) {

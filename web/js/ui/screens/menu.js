@@ -6,6 +6,7 @@ import { play } from '../../audio/sound.js';
 import { howToPlay } from './help.js';
 import { leaveRoom } from './online.js';
 import { showChestOpening } from './rewards.js';
+import { enterCreator } from '../creator/builder.js';
 import { CHEST_TYPES, CHEST_ORDER } from '../../core/chests.js';
 import { seasonInfo, SEASON_TIERS, claimableTiers } from '../../core/season.js';
 
@@ -17,8 +18,9 @@ const go = (name, params) => () => {
 const dot = (count) => (count ? h('i', { class: 'dot' }, String(count)) : null);
 
 register('menu', (root) => {
-  // However we got here, no room stays open behind the menu.
+  // However we got here, no room stays open behind the menu, and the test bench is left.
   leaveRoom();
+  app.inCreator = false;
   const p = app.profile;
   const counts = badges();
   const season = seasonInfo(p.season.index);
@@ -41,7 +43,8 @@ register('menu', (root) => {
       rail('castle', 'Castle', 'workshop'),
       rail('helm', 'Heroes', 'barracks', counts.heroes),
       rail('scroll', 'Quests', 'quests', counts.quests),
-      rail('banner', 'Season', 'season', counts.season)),
+      rail('banner', 'Season', 'season', counts.season),
+      app.creator ? h('button', { class: 'rail-btn', onclick: () => { play('click'); enterCreator(); } }, icon('hammer', 40), h('span', null, 'Creator')) : null),
     h('div', { class: 'lobby-bottom' },
       h('div', { class: 'shelf' }, CHEST_ORDER.map((type) => {
         const n = p.chests[type];

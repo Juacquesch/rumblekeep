@@ -165,7 +165,7 @@ export function keepEditor(side) {
 }
 
 /** A thumbnail of a world: its sky, hills, ground and whatever fills the low places. */
-function worldArt(biome) {
+export function worldArt(biome) {
   const c = h('canvas', { width: 180, height: 88 });
   const ctx = c.getContext('2d');
   if (!biome) {

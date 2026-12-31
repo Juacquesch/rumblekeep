@@ -9,6 +9,7 @@ import './ui/screens/rewards.js';
 import './ui/screens/profile.js';
 import './ui/screens/online.js';
 import './ui/battle.js';
+import './ui/creator/builder.js';
 import { lookForUpdate } from './ui/screens/settings.js';
 import { createBattle, resolveAll } from './core/battle.js';
 import { loadoutOf } from './core/profile.js';
@@ -17,7 +18,7 @@ import { aiLoadout } from './core/ai.js';
 import { playerSummary } from './ui/battle.js';
 import { createScene, drawScene, focus } from './render/scene.js';
 import { unlockAudio, startMusic, play } from './audio/sound.js';
-import { isNative, report } from './platform.js';
+import { isNative, report, appInfo } from './platform.js';
 
 window.addEventListener('error', (e) => report(`${e.message} @ ${e.filename}:${e.lineno}`));
 window.addEventListener('unhandledrejection', (e) => report(`Unhandled: ${e.reason?.stack || e.reason}`));
@@ -84,6 +85,7 @@ function trackPlayTime() {
   let unsaved = 0;
   setInterval(() => {
     if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
+    if (app.inCreator) return; // testing is not playing
     if (Date.now() - lastInput > 90000) return;
     app.profile.stats.playSeconds += 1;
     if (++unsaved >= 20) {
@@ -96,6 +98,7 @@ function trackPlayTime() {
 async function main() {
   app.root = document.getElementById('ui');
   await loadProfile();
+  app.creator = !!(await appInfo()).creator;
   trackPlayTime();
 
   const unlock = () => {

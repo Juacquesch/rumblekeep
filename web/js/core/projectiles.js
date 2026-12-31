@@ -237,6 +237,7 @@ function shoveCastle(state, side, push, source, events) {
   }
   if (moved) {
     events.push({ type: 'shove', side, x: castle.x, y: castle.y, dir });
+    if (castle.perks.anchor) events.push({ type: 'gear', side, id: 'anchor' });
     settleCastle(state, side, source, events);
   }
 }
@@ -392,6 +393,12 @@ function impact(state, p, hit, events) {
     case 'puffer': {
       explode(state, x, y, blastOf(p), events);
       flingSpikes(state, p, hit, events);
+      return;
+    }
+    case 'siegebolt': {
+      if (hit.type === 'hero') damageHero(state, hit.side, hit.index, p.charDmg, p.side, events);
+      else if (hit.type === 'room') damageCell(state, hit.side, hit.index, p.dmg, p.side, events, p);
+      events.push({ type: 'poke', x, y });
       return;
     }
     case 'spike': {
@@ -1174,7 +1181,7 @@ export function stepProjectile(state, p, events) {
   }
 
   // Only players' shots use rings, and a ring raised by a sigil only serves its own side.
-  for (const ring of p.side === 0 || p.side === 1 ? state.fields : []) {
+  for (const ring of (p.side === 0 || p.side === 1) && !p.gear ? state.fields : []) {
     if (p.rings.includes(ring.id) || (ring.side !== undefined && ring.side !== p.side) || secondHelping(state, ring)) continue;
     const at = ringAt(state, ring, state.ringT + state.resolveTime);
     if (Math.hypot(p.x - at.x, p.y - at.y) <= fieldRadius(ring.type) + 3 * p.size) {

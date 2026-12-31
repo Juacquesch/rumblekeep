@@ -1,10 +1,11 @@
 import Foundation
 
-/// The save file, written atomically with the previous version kept beside it.
+/// A save file, written atomically with the previous version kept beside it.
 struct Store {
     let folder: URL
-    private var file: URL { folder.appendingPathComponent("save.json") }
-    private var backup: URL { folder.appendingPathComponent("save.backup.json") }
+    var name = "save"
+    private var file: URL { folder.appendingPathComponent("\(name).json") }
+    private var backup: URL { folder.appendingPathComponent("\(name).backup.json") }
 
     private func readable(_ url: URL) -> String? {
         guard let data = try? Data(contentsOf: url),
@@ -16,7 +17,7 @@ struct Store {
         if let current = readable(file) { return current }
         // A damaged save is set aside rather than overwritten by a fresh one.
         if FileManager.default.fileExists(atPath: file.path) {
-            let aside = folder.appendingPathComponent("save.damaged-\(Int(Date().timeIntervalSince1970)).json")
+            let aside = folder.appendingPathComponent("\(name).damaged-\(Int(Date().timeIntervalSince1970)).json")
             try? FileManager.default.moveItem(at: file, to: aside)
         }
         return readable(backup)

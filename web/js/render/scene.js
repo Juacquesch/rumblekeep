@@ -304,7 +304,7 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
     ctx.translate(-kick * side.castle.facing, 0);
     drawCastle(ctx, side, {
       t,
-      cutaway: view.cutaway === i,
+      cutaway: view.cutaway === i || view.cutaway === 'both',
       selected: view.selected && view.selected.side === i ? view.selected.crew : -1,
       charge: view.charge || 0,
       firing,
@@ -317,7 +317,7 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
   drawHazards(ctx, state, t);
   if (view.bars !== false) state.sides.forEach((side, i) => {
     drawHeroBars(ctx, side, {
-      cutaway: view.cutaway === i,
+      cutaway: view.cutaway === i || view.cutaway === 'both',
       selected: view.selected && view.selected.side === i ? view.selected.crew : -1,
     });
   });

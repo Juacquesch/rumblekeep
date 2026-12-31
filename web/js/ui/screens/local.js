@@ -9,6 +9,7 @@ import { WHEEL_BY_ID } from '../../core/data/wheels.js';
 import { PERKS, PERK_BY_ID } from '../../core/data/perks.js';
 import { PAINTS, BANNERS } from '../../core/data/cosmetics.js';
 import { play } from '../../audio/sound.js';
+import { gearIcon } from '../gearicon.js';
 import { keepEditor, worldPicker, chosenWorld, letGo } from '../keep.js';
 
 const tidy = (name) => name.replace(/[<>\u0000-\u001f]/g, '').slice(0, 20);
@@ -130,7 +131,7 @@ register('local', (root, params) => {
                 if (!result.ok) toast(result.error, 'bad');
                 done();
               },
-            }, icon(perk.id, 18), `${perk.name} ${p.perks[perk.id]}`))),
+            }, gearIcon(perk.id, 24), `${perk.name} ${p.perks[perk.id]}`))),
             side.equipped.filter(mountable).map((id) => h('div', { class: 'mounts' },
               h('span', null, `${PERK_BY_ID[id].name} under ground room`),
               Array.from({ length: baseOf(p.castle.rooms).width }, (_, i) => {
