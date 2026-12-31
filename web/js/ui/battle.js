@@ -13,7 +13,7 @@ import { syncSigils } from '../core/rings.js';
 import { planShot, planDrive, aiLoadout, aiSkill, aiNextSeed } from '../core/ai.js';
 import { castleHealth } from '../core/castle.js';
 import { MIN_POWER, aimPixels, heroScreen as heroOnScreen, pull, handleAt, aimOverlay } from './slingshot.js';
-import { HERO_BY_ID, RARITIES } from '../core/data/heroes.js';
+import { HERO_BY_ID, RARITIES, KINDS } from '../core/data/heroes.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { BANNER_BY_ID } from '../core/data/cosmetics.js';
 import { loadoutOf } from '../core/profile.js';
@@ -940,7 +940,7 @@ register('battle', (root, params) => {
       h('b', null, def.name),
       bar(m.hp / m.max, m.alive ? `${m.hp}` : 'down', m.hp / m.max > 0.55 ? 'good' : m.hp / m.max > 0.25 ? 'mid' : 'low'),
       m.burn > 0 ? h('i', { class: 'status' }, 'burning') : m.stun > 0 ? h('i', { class: 'status ice' }, 'frozen') : null,
-      h('span', { class: 'tip' }, h('b', null, `${def.name} · ${def.role}`), def.desc));
+      h('span', { class: 'tip' }, h('b', null, [def.name, KINDS[def.kind].tag, ...def.tags].join(' · ')), def.desc));
     }));
   }
 

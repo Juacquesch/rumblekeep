@@ -156,6 +156,52 @@ HEROES.push(
     { kind: 'vortex', speed: 1350, gravity: 0.7, wind: 0.4, preview: 0.34, dmg: 5, charDmg: 4, radius: 70, crater: 0, bursts: 4, lands: 6 }),
 );
 
+// What a hero is for. The hero list can be sorted by it, and it leads their tags.
+export const KINDS = {
+  walls: { name: 'Wall breakers', tag: 'Walls', color: '#ff9d3c' },
+  hunter: { name: 'Hero hunters', tag: 'Heroes', color: '#ff6b7d' },
+  healer: { name: 'Heal & protect', tag: 'Heal', color: '#5fd455' },
+  control: { name: 'Control', tag: 'Control', color: '#b58cff' },
+};
+
+// Each hero's kind, then what sets their shot apart.
+const TAGS = {
+  cannoneer: ['walls', 'Iron ball'],
+  joey: ['walls', 'Returns'],
+  bunny: ['walls', 'Hops'],
+  raccoon: ['walls', 'Rocket'],
+  bombardier: ['walls', 'Bounces', 'Big crater'],
+  tinker: ['walls', 'Digs'],
+  penguin: ['walls', 'Rolls'],
+  squirrel: ['walls', 'Delayed'],
+  worm: ['walls', 'Burrows'],
+  pyromancer: ['walls', 'Burns', '3 shots'],
+  starcaller: ['walls', 'From above'],
+  beaver: ['walls', 'Climbs'],
+  drakekeeper: ['walls', 'Burns', 'Splits'],
+  stormcaller: ['walls', 'Lightning'],
+  phoenix: ['walls', 'Burns', 'Pierces'],
+  stargazer: ['walls', 'From above', 'Burns'],
+  voidjelly: ['walls', 'Pulls keeps'],
+  bowyer: ['hunter', '5 shots', 'Wind rider'],
+  fox: ['hunter', 'Flat shot'],
+  sharpshooter: ['hunter', 'Beam'],
+  beekeeper: ['hunter', 'Swarm'],
+  puffer: ['hunter', 'Splits'],
+  bat: ['hunter', 'Heals self'],
+  ghost: ['hunter', 'Through walls'],
+  eel: ['hunter', 'Chains'],
+  mason: ['healer', 'Repairs', 'Ramparts'],
+  druid: ['healer', 'Heals', 'Roots'],
+  turtle: ['healer', 'Shields'],
+  alchemist: ['control', 'Acid', '2 shots'],
+  frostweaver: ['control', 'Freezes', 'Stuns'],
+  gale: ['control', 'Pushes keeps'],
+  crab: ['control', 'Pulls keeps'],
+  myconid: ['control', 'Spore cloud'],
+};
+for (const def of HEROES) [def.kind, ...def.tags] = TAGS[def.id];
+
 // Shown from common to legendary, whatever order they were added in.
 const ORDER = Object.keys(RARITIES);
 HEROES.sort((a, b) => ORDER.indexOf(a.rarity) - ORDER.indexOf(b.rarity));

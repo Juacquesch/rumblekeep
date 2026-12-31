@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.10.0
+
+Choosing your heroes
+- Your heroes are now a list beside the keep. Show them all at once, by rarity, or by type: wall breakers, hero hunters, heal and protect, and control.
+- Every hero has tags that say what their shot does.
+- Click a hero, in the list or in their room, to see everything about them on the right.
+- Press + to bring a hero along without aiming for a room, and the tick to send them home. When the keep is full, you pick who makes way. You can still drag a hero onto a room, or click an empty room.
+- The opened keep is much larger, so the rooms of a big castle are easier to hit.
+- The war room, Local PvP and creator mode use the same list.
+
 ## 1.9.0
 
 Closed and open

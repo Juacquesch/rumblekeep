@@ -1,32 +1,41 @@
-// Setting up a keep before a fight: heroes into rooms, foundations under them, and a world.
-import { h, heroPortrait, icon } from './dom.js';
+// Arranging a keep: heroes into rooms, foundations under them, and a world to fight in.
+import { h, icon } from './dom.js';
 import { app, rerender, save, toast } from './app.js';
 import { crewLimit } from '../core/shape.js';
 import { wallName, wallHealth } from '../core/walls.js';
 import { keepStage, roomName } from './keepstage.js';
-import { HERO_BY_ID, HEROES, RARITIES } from '../core/data/heroes.js';
+import { HERO_BY_ID } from '../core/data/heroes.js';
+import { heroList } from './herolist.js';
+import { trainable } from './herodetail.js';
 import { BIOMES } from '../core/data/biomes.js';
 import { play } from '../audio/sound.js';
 
-let held = null; // hero type waiting to be placed
 let laying = false; // whether a click on a room lays a foundation
 let world = 'random';
 
 export const chosenWorld = () => (world === 'random' ? undefined : world);
 
 export function letGo() {
-  held = null;
   laying = false;
 }
 
-/** How large the opened keep is drawn between the other panels. */
-const editorSize = () => ({
-  width: Math.round(Math.max(360, Math.min(720, innerWidth - 2 * 300 - 160))),
-  height: Math.round(Math.max(260, Math.min(560, innerHeight - 320))),
-});
+/**
+ * How large the opened keep is drawn: whatever the list and the panel on the right
+ * leave over. chrome: the height of everything above and below it.
+ */
+export function editorSize({ right = 340, chrome = 300 } = {}) {
+  const tight = innerWidth <= 1150;
+  const wide = innerWidth >= 1400;
+  const list = tight ? 280 : wide ? 356 : 320; // as the style sheet has it
+  const taken = 110 + list + (wide ? right : Math.min(right, tight ? 290 : 308));
+  return {
+    width: Math.round(Math.max(340, Math.min(1000, innerWidth - taken))),
+    height: Math.round(Math.max(250, Math.min(660, innerHeight - chrome))),
+  };
+}
 
-/** What a room does with a hero card dragged onto it. */
-export const dropTarget = (p, drop) => ({
+/** What a room does with a hero dragged onto it. */
+const dropTarget = (p, drop) => ({
   ondragover: (e) => {
     e.preventDefault();
     e.currentTarget.classList.add('over');
@@ -40,7 +49,7 @@ export const dropTarget = (p, drop) => ({
 });
 
 /** The crew after putting `type` in a room, swapping with whoever is there. Null if it cannot. */
-export function moved(crew, limit, type, col, row) {
+function moved(crew, limit, type, col, row) {
   const next = crew.map((m) => ({ ...m }));
   const moving = next.find((m) => m.type === type);
   const there = next.find((m) => m.col === col && m.row === row);
@@ -58,106 +67,141 @@ export function moved(crew, limit, type, col, row) {
 }
 
 /**
- * The parts of the screen that arrange one player's keep.
- * side: { crew, setCrew(list), beams, layBeam(col, row), loadout() }
+ * The parts of a screen that arrange one player's keep: the opened keep itself, the
+ * list of heroes, and what the detail panel needs to bring one along or leave them.
+ * side: { crew, setCrew(list), beams, layBeam(col, row), loadout(), chosen, choose(id),
+ *         recruitedOnly }
  */
 export function keepEditor(side, size = editorSize()) {
   const p = app.profile;
   const built = p.castle.rooms;
   const limit = crewLimit(built.length);
+  const { chosen, crew } = side;
   if (!p.castle.foundations) laying = false;
   const done = () => {
     save();
     rerender();
   };
-
-  const drop = (type, col, row) => {
-    const next = moved(side.crew, limit, type, col, row);
-    held = null;
-    if (next) {
-      side.setCrew(next);
-      play('place');
-    } else {
-      play('deny');
-      toast('Your crew is full. Drop the hero onto someone to swap them out.', 'bad');
-    }
-    done();
+  const choose = (id) => {
+    laying = false;
+    side.choose(id);
+    rerender();
+  };
+  const deny = (text) => {
+    play('deny');
+    toast(text, 'bad');
   };
 
-  const rows = 1 + Math.max(...built.map((room) => room.r));
+  /** Puts a hero in a room, and keeps them in view. */
+  const place = (type, col, row) => {
+    const next = moved(crew, limit, type, col, row);
+    if (!next) {
+      deny('Your keep is full. Take someone out, or drag onto the hero to swap them.');
+      return;
+    }
+    side.setCrew(next);
+    side.choose(type);
+    play('place');
+    done();
+  };
+  // Whoever is added without a room in mind takes a free one, the ground floor first.
+  const freeRoom = () => [...built].sort((a, b) => a.r - b.r || b.c - a.c)
+    .find((room) => !crew.some((m) => m.col === room.c && m.row === room.r));
+  const tools = {
+    crew,
+    limit,
+    add(id) {
+      const room = freeRoom();
+      if (crew.length >= limit || !room) deny('Your keep is full.');
+      else place(id, room.c, room.r);
+    },
+    remove(id) {
+      if (crew.length < 2) {
+        deny('A keep needs at least one hero.');
+        return;
+      }
+      side.setCrew(crew.filter((m) => m.type !== id));
+      side.choose(id);
+      play('click');
+      done();
+    },
+    swap(id, out) {
+      const there = crew.find((m) => m.type === out);
+      place(id, there.col, there.row);
+    },
+  };
+  const toggle = (id) => {
+    if (crew.some((m) => m.type === id)) tools.remove(id);
+    else if (crew.length < limit) tools.add(id);
+    else {
+      // Shows who could make way.
+      choose(id);
+      toast('Your keep is full. Pick who makes way.');
+    }
+  };
+
   const click = (col, row, member) => {
     if (laying) {
       const result = side.layBeam(col, row);
       play(result.ok ? 'place' : 'deny');
       if (!result.ok) toast(result.error, 'bad');
       done();
-    } else if (held) drop(held, col, row);
-    else if (member) {
-      held = member.type;
+    } else if (member) {
       play('click');
-      rerender();
-    }
+      choose(member.type);
+    } else if (chosen && p.heroes[chosen].unlocked) place(chosen, col, row);
+    else deny('Pick a hero from the list first.');
   };
+  const rows = 1 + Math.max(...built.map((room) => room.r));
   const keep = h('div', { class: `keep-open${laying ? ' laying' : ''}` },
-    keepStage(built, side.loadout(), (place) => built.map((room) => {
+    keepStage(built, side.loadout(), (at) => built.map((room) => {
       const { c: col, r: row } = room;
-      const member = side.crew.find((m) => m.col === col && m.row === row);
+      const member = crew.find((m) => m.col === col && m.row === row);
       const who = member ? `${HERO_BY_ID[member.type].name} · ` : '';
       return h('button', {
-        class: `seat${member ? ' filled' : ''}${held && member?.type === held ? ' held' : ''}`,
-        style: place(col, row),
+        class: `seat${member ? ' filled' : ''}${member && member.type === chosen ? ' held' : ''}`,
+        style: at(col, row),
         title: `${who}${wallName(room.w)} room · ${wallHealth(room.w, p.castle.level)} health`,
         'aria-label': `${who}${wallName(room.w)} room, ${roomName(built, col, row)}`,
         draggable: member && !laying ? 'true' : null,
         onclick: () => click(col, row, member),
         ondragstart: (e) => e.dataTransfer.setData('text/plain', member.type),
-        ...dropTarget(p, (type) => drop(type, col, row)),
+        ...dropTarget(p, (type) => place(type, col, row)),
       }, member
         ? [h('span', null, HERO_BY_ID[member.type].name), h('i', null, String(p.heroes[member.type].level))]
         : h('b', null, '+'));
-    }), { size, cutaway: true }),
+    }), { size, cutaway: true, fill: true }),
     h('div', { class: 'facing' }, h('span', null, 'Back'), h('span', null, 'Faces the enemy ▶')));
 
-  let tip = 'Drag a hero onto a room, or click a hero and then a room.';
-  if (held) tip = `Now click a room for ${HERO_BY_ID[held].name}.`;
+  let tip = 'Drag heroes onto rooms. Click one to see them.';
+  if (chosen && p.heroes[chosen].unlocked) {
+    const { name } = HERO_BY_ID[chosen];
+    if (crew.some((m) => m.type === chosen)) tip = `Click an empty room to move ${name}, or drag heroes onto rooms.`;
+    else if (crew.length < limit) tip = `Click an empty room to put ${name} there, or drag heroes onto rooms.`;
+    else tip = `Your keep is full. Drag ${name} onto a hero to swap them.`;
+  }
   if (laying) tip = 'Click an upper room to lay a foundation under it, or to lift one.';
-  const actions = h('div', { class: 'row centred' },
-    p.castle.foundations && rows > 1 ? h('button', {
-      class: `btn small${laying ? ' gold' : ' plain'}`,
-      onclick: () => {
-        laying = !laying;
-        held = null;
-        play('click');
-        rerender();
-      },
-    }, icon('shield', 18), laying ? 'Done with foundations' : `Foundations ${side.beams.length}/${p.castle.foundations}`) : null,
-    held && side.crew.some((m) => m.type === held) ? h('button', {
-      class: 'btn small red',
-      onclick: () => {
-        if (side.crew.length > 1) side.setCrew(side.crew.filter((m) => m.type !== held));
-        held = null;
-        done();
-      },
-    }, `Leave ${HERO_BY_ID[held].name} at home`) : null);
+  const actions = p.castle.foundations && rows > 1 ? h('div', { class: 'row centred' }, h('button', {
+    class: `btn small${laying ? ' gold' : ' plain'}`,
+    onclick: () => {
+      laying = !laying;
+      play('click');
+      rerender();
+    },
+  }, icon('shield', 18), laying ? 'Done with foundations' : `Foundations ${side.beams.length}/${p.castle.foundations}`)) : null;
 
-  const roster = h('div', { class: 'roster scroll' }, HEROES.filter((d) => p.heroes[d.id].unlocked).map((def) => {
-    const inCrew = side.crew.some((m) => m.type === def.id);
-    return h('button', {
-      class: `mini${held === def.id ? ' held' : ''}`,
-      style: `border-color:${RARITIES[def.rarity].color}`,
-      draggable: 'true',
-      title: def.desc,
-      onclick: () => {
-        held = held === def.id ? null : def.id;
-        laying = false;
-        play('click');
-        rerender();
-      },
-      ondragstart: (e) => e.dataTransfer.setData('text/plain', def.id),
-    }, heroPortrait(def.id, 54), h('b', null, def.name), h('small', null, `${def.title} · ${def.role}`), inCrew ? h('i', null, icon('check', 22)) : null);
-  }));
+  const list = heroList({
+    heroes: p.heroes,
+    cards: p.cards,
+    crew,
+    chosen,
+    choose,
+    toggle,
+    recruitedOnly: side.recruitedOnly,
+    ready: side.recruitedOnly ? null : (def) => trainable(p, def),
+  });
 
-  return { keep, tip: h('p', { class: 'hint' }, tip), actions, roster, limit };
+  return { keep, tip: h('p', { class: 'hint' }, tip), actions, list, tools, limit };
 }
 
 /** A thumbnail of a world: its sky, hills, ground and whatever fills the low places. */

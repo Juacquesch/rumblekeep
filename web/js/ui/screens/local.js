@@ -10,7 +10,8 @@ import { PAINTS, BANNERS } from '../../core/data/cosmetics.js';
 import { play } from '../../audio/sound.js';
 import { gearIcon } from '../gearicon.js';
 import { tileRow, SPOTS } from '../gearpick.js';
-import { keepEditor, worldPicker, chosenWorld, letGo } from '../keep.js';
+import { keepEditor, editorSize, worldPicker, chosenWorld, letGo } from '../keep.js';
+import { heroDetail } from '../herodetail.js';
 
 const tidy = (name) => name.replace(/[<>\u0000-\u001f]/g, '').slice(0, 20);
 
@@ -62,7 +63,14 @@ register('local', (root, params) => {
   const who = params.who === 1 ? 1 : 0;
   const sides = [host(p), visitor(p)];
   const side = sides[who];
-  const editor = keepEditor(side);
+  // A hero being looked at takes the right-hand panel; FIGHT stays where it is.
+  const chosen = params.chosen || null;
+  const editor = keepEditor({
+    ...side,
+    chosen,
+    choose: (id) => { app.params = { who, chosen: id }; },
+    recruitedOnly: true,
+  }, editorSize({ right: 308, chrome: 360 }));
   const done = () => {
     save();
     rerender();
@@ -105,14 +113,18 @@ register('local', (root, params) => {
     header('Local PvP'),
     h('div', { class: 'columns' },
       h('section', { class: 'panel grow keep-panel tabbed' },
-        h('div', { class: 'seg' }, tabs),
-        h('label', { class: 'pick name' }, h('span', null, `Player ${who + 1}`), name),
+        h('div', { class: 'who-row' },
+          h('div', { class: 'seg' }, tabs),
+          h('label', { class: 'pick name' }, h('span', null, `Player ${who + 1}`), name)),
         editor.keep,
         editor.tip,
         editor.actions),
-      h('section', { class: 'panel narrow', style: 'display:flex;flex-direction:column;overflow:hidden' }, h('h2', null, 'Heroes'), editor.roster),
+      h('section', { class: 'panel hero-list-panel' }, editor.list),
       h('section', { class: 'panel narrow plan' },
-        h('div', { class: 'scroll' },
+        chosen ? h('div', { class: 'scroll detail' },
+          h('button', { class: 'btn small plain', onclick: () => { app.params = { who }; play('click'); rerender(); } }, icon('back', 18), 'Wheels, gear and world'),
+          // Upgrades are bought on the Heroes screen; both players share them.
+          heroDetail(p, chosen, { keep: editor.tools, train: false })) : h('div', { class: 'scroll' },
           h('p', { class: 'hint', style: 'margin-top:0' }, 'Both keeps have your upgrades. Each player picks their own crew and gear. No rewards or records.'),
           choose('Wheels', side.wheels, Object.keys(p.wheels.owned).map((id) => ({ id, name: `${WHEEL_BY_ID[id].name} ${p.wheels.owned[id]}` })), side.setWheels),
           choose('Castle paint', side.paint, owned('paint', PAINTS), (id) => side.setLook('paint', id)),

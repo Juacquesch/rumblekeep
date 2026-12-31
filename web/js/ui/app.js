@@ -99,6 +99,8 @@ export function toast(text, kind = '') {
     box = h('div', { id: 'toasts' });
     document.body.append(box);
   }
+  // Said twice in a row, a message is shown once.
+  for (const old of [...box.children]) if (old.textContent === text) old.remove();
   const el = h('div', { class: `toast ${kind}` }, kind === 'good' ? icon('check', 18) : null, text);
   box.append(el);
   setTimeout(() => el.classList.add('gone'), 2600);

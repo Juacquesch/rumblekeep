@@ -14,6 +14,7 @@ import { ringAt, syncSigils, standsOn } from '../web/js/core/rings.js';
 import { brokenCount, missingPieces, isBroken, isCut, reshape } from '../web/js/core/walls.js';
 import { makeRng, range } from '../web/js/core/rng.js';
 import { FIELDS } from '../web/js/core/data/fields.js';
+import { HEROES, KINDS } from '../web/js/core/data/heroes.js';
 import { block, isLegal } from '../web/js/core/shape.js';
 
 const loadout = (extra = {}) => ({
@@ -665,4 +666,16 @@ test('a hive bursts into bees and a wish brings down stars', () => {
   const wish = aim('starcaller');
   assert.ok(wish.events.some((e) => e.type === 'wish'));
   assert.ok(wish.events.filter((e) => e.type === 'explosion').length >= 3, 'the stars land after the first burst');
+});
+
+test('every hero has a kind and tags that match what their shot does', () => {
+  const says = { repair: 'Repairs', heal: 'Heals', shield: 'Shields', burn: 'Burns', corrode: 'Acid', freeze: 'Freezes', root: 'Roots', drain: 'Heals self' };
+  for (const def of HEROES) {
+    assert.ok(KINDS[def.kind], def.id);
+    assert.ok(def.tags.length >= 1 && def.tags.length <= 2, `${def.id} has one or two tags besides the kind`);
+    for (const [effect, tag] of Object.entries(says)) {
+      if (def.tags.includes(tag)) assert.ok(def.shot[effect], `${def.id} is tagged ${tag}`);
+    }
+    if (def.shot.repair || def.shot.heal || def.shot.shield) assert.equal(def.kind, 'healer', def.id);
+  }
 });

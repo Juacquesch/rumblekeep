@@ -63,7 +63,9 @@ You win by knocking out every enemy hero or bringing their castle to 0%. After 2
 | Oona | Comet Owl | legendary | A small flare, then meteors all along either side of it. |
 | Nox | Void Jelly | legendary | A hole in the sky that grinds, then drags the keep in. |
 
-**Heroes > Test character** puts any of them on a practice range, against a copy of your own keep, even before you have recruited them.
+**Choosing your crew.** The **Heroes** screen shows your keep, opened, beside a list of every hero and the details of whoever you click, in the list or in their room. Show the list all at once, by rarity, or by type: wall breakers, hero hunters, heal and protect, and control. Tags on each row say what a hero's shot does. Press **+** to bring a hero along and the tick to send them home; when the keep is full you pick who makes way. To choose where they stand, drag them onto a room or click an empty one. The war room and Local PvP work the same way.
+
+**Test character**, in a hero's details, puts them on a practice range against a copy of your own keep, even before you have recruited them.
 
 Heroes are balanced so that no rarity runs away with a match: rarer ones play differently and hit only a shade harder. Levels are what make a hero strong. The computer brings as many heroes as you do, each as rare as one of yours and never higher in level.
 

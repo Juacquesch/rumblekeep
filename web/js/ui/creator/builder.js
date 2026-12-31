@@ -7,12 +7,13 @@ import { tileRow, PERK_FACTS, SPOTS } from '../gearpick.js';
 import { foundationSpots } from '../../core/progression.js';
 import { BASE_H, CELL_H } from '../../core/config.js';
 import { worldArt } from '../keep.js';
+import { heroList } from '../herolist.js';
 import { gearIcon } from '../gearicon.js';
 import * as bench from '../../core/bench.js';
 import {
   roomAt, buildSpots, canDemolish, crewLimit, beamLimit, BEAM_ROOMS, MAX_ROOMS,
 } from '../../core/shape.js';
-import { HEROES, HERO_BY_ID, RARITIES, MAX_HERO_LEVEL } from '../../core/data/heroes.js';
+import { HEROES, HERO_BY_ID, KINDS, MAX_HERO_LEVEL } from '../../core/data/heroes.js';
 import { PERKS, PERK_BY_ID, MAX_PERK_LEVEL } from '../../core/data/perks.js';
 import { WHEELS, MAX_WHEEL_LEVEL } from '../../core/data/wheels.js';
 import { BIOMES, BIOME_BY_ID } from '../../core/data/biomes.js';
@@ -134,26 +135,27 @@ function stage() {
 // ---- The panel beside it ----
 
 function heroPicker(c, r) {
-  const aboard = new Set(spec().crew.map((m) => m.type));
+  const { crew } = spec();
   let box = null;
-  const cards = HEROES.map((def) => h('button', {
-    class: `mini${aboard.has(def.id) ? ' aboard' : ''}`,
-    style: `border-color:${RARITIES[def.rarity].color}`,
-    title: def.desc,
-    onclick: () => {
+  const list = heroList({
+    // Everyone is to hand on the test bench, at whatever level they were last given.
+    heroes: Object.fromEntries(HEROES.map((def) => [def.id, { unlocked: true, level: crew.find((m) => m.type === def.id)?.level }])),
+    crew,
+    recruitedOnly: true,
+    choose: (id) => {
       box.close();
-      if (bench.placeHero(spec(), def.id, c, r)) changed('place');
+      if (bench.placeHero(spec(), id, c, r)) changed('place');
       else deny(`A keep of this size holds ${crewLimit(spec().rooms.length)} heroes. Take one out first, or click the room of the one to replace.`);
     },
-  }, heroPortrait(def.id, 54), h('b', null, def.name), h('small', null, `${def.title} · ${def.role}`), aboard.has(def.id) ? h('i', null, icon('check', 22)) : null));
-  box = modal({ title: 'Who stands here?', wide: true, body: h('div', { class: 'pick-heroes' }, cards), actions: [{ label: 'Cancel', kind: 'plain' }] });
+  });
+  box = modal({ title: 'Who stands here?', body: h('div', { class: 'pick-list' }, list), actions: [{ label: 'Cancel', kind: 'plain' }] });
 }
 
 function heroBox(member) {
   const def = HERO_BY_ID[member.type];
   return h('div', { class: 'bench-hero' },
     heroPortrait(member.type, 54),
-    h('div', { class: 'grow' }, h('b', null, def.name), h('small', null, `${def.title} · ${def.role}`)),
+    h('div', { class: 'grow' }, h('b', null, def.name), h('small', null, `${def.title} · ${KINDS[def.kind].tag}`)),
     stepper(`${def.name}'s level`, member.level, 1, MAX_HERO_LEVEL, (v) => {
       bench.setHeroLevel(spec(), member.type, v);
       changed();
