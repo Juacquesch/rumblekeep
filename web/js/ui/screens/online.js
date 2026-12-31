@@ -1,6 +1,6 @@
 // Playing a friend: host a room, share the code, start when both are ready.
 import { h, heroPortrait, icon } from '../dom.js';
-import { app, register, header, rerender, show, toast } from '../app.js';
+import { app, register, header, rerender, show, toast, save } from '../app.js';
 import { wallName } from '../../core/walls.js';
 import { openRoom, cleanCode, validCode, PROTOCOL } from '../../net/session.js';
 import { loadoutOf } from '../../core/profile.js';
@@ -10,13 +10,16 @@ import { BIOMES, BIOME_BY_ID } from '../../core/data/biomes.js';
 import { HERO_BY_ID } from '../../core/data/heroes.js';
 import { play } from '../../audio/sound.js';
 import { aiNextSeed } from '../../core/ai.js';
+import { modePicker } from '../modepicker.js';
+import { MODE_BY_ID, cleanMode } from '../../core/data/modes.js';
 
-const room = { net: null, friend: null, fair: true, world: 'random', busy: false, watch: null, pulse: null };
+const room = { net: null, friend: null, fair: true, mode: null, world: 'random', busy: false, watch: null, pulse: null };
 
 export function leaveRoom() {
   room.net?.close();
   room.net = null;
   room.friend = null;
+  room.mode = null;
   room.busy = false;
   clearInterval(room.watch);
   clearInterval(room.pulse);
@@ -34,7 +37,10 @@ function fairLoadout(l) {
   });
 }
 
-const hello = () => ({ t: 'hello', protocol: PROTOCOL, loadout: loadoutOf(app.profile), fair: room.fair });
+/** The host's choice of mode; until the lobby is touched, the one last played. */
+const siegeMode = () => cleanMode(room.mode || app.profile.siegeMode);
+
+const hello = () => ({ t: 'hello', protocol: PROTOCOL, loadout: loadoutOf(app.profile), fair: room.fair, mode: siegeMode() });
 
 function begin(setup, side) {
   show('battle', { mode: 'online', net: room.net, setup, side, keepNet: false });
@@ -52,6 +58,7 @@ function startAsHost() {
     seed: aiNextSeed(app.rng),
     biomeId: room.world === 'random' ? BIOMES[Math.floor(Math.random() * BIOMES.length)].id : room.world,
     first: Math.random() < 0.5 ? 0 : 1,
+    mode: siegeMode(),
     sides: [{ name: mine.name, loadout: mine }, { name: theirs.name, loadout: theirs }],
   };
   room.net.send({ t: 'start', setup });
@@ -66,7 +73,10 @@ function lobbyMessage(msg) {
     }
     const fresh = !room.friend;
     room.friend = { loadout: sanitizeLoadout(msg.loadout) };
-    if (room.net.role === 'guest') room.fair = !!msg.fair;
+    if (room.net.role === 'guest') {
+      room.fair = !!msg.fair;
+      room.mode = cleanMode(msg.mode);
+    }
     if (fresh) {
       play('turn');
       // Answer so the other side learns about us too.
@@ -75,6 +85,7 @@ function lobbyMessage(msg) {
     if (app.current === 'online') rerender();
   } else if (msg.t === 'options' && room.net.role === 'guest') {
     room.fair = !!msg.fair;
+    room.mode = cleanMode(msg.mode);
     if (app.current === 'online') rerender();
   } else if (msg.t === 'start' && room.net.role === 'guest') {
     const s = msg.setup;
@@ -83,6 +94,7 @@ function lobbyMessage(msg) {
       seed: Number(s.seed) >>> 0,
       biomeId: s.biomeId,
       first: s.first === 1 ? 1 : 0,
+      mode: cleanMode(s.mode),
       sides: s.sides.map((x) => ({ name: String(x.name), loadout: sanitizeLoadout(x.loadout) })),
     }, 1);
   } else if (msg.t === 'bye') {
@@ -214,9 +226,15 @@ register('online', (root, params) => {
       type: 'checkbox', class: 'switch', checked: room.fair, disabled: !host,
       onchange: (e) => {
         room.fair = e.target.checked;
-        room.net.send({ t: 'options', fair: room.fair });
+        room.net.send({ t: 'options', fair: room.fair, mode: siegeMode() });
       },
     })),
+    host ? h('div', { class: 'lobby-mode' }, modePicker(siegeMode(), (id) => {
+      room.mode = id;
+      app.profile.siegeMode = id;
+      save();
+      room.net.send({ t: 'options', fair: room.fair, mode: id });
+    })) : room.friend ? h('p', { class: 'mode-line' }, h('b', null, `${MODE_BY_ID[siegeMode()].name}. `), MODE_BY_ID[siegeMode()].short) : null,
     host ? h('label', null, 'World', world) : null,
     h('div', { class: 'row' },
       h('button', { class: 'btn plain', onclick: () => { leaveRoom(); rerender(); } }, 'Leave room'),

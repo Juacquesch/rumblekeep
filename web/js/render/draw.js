@@ -93,3 +93,17 @@ export function trailing(key, value, span) {
   shown.set(key, { trail, value, at: now, hit });
   return trail;
 }
+
+/** A short label on a dark capsule, centred on a point. */
+export function pill(ctx, text, x, y, color = '#ffffff', size = 15) {
+  ctx.font = `900 ${size}px ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + size * 1.2;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - size * 0.85, w, size * 1.7, size);
+  ctx.fillStyle = 'rgba(18,13,46,0.86)';
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y + 1);
+}

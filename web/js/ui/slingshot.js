@@ -1,6 +1,7 @@
 // Drag-back aiming, shared by real battles and the practice range.
 import { clamp } from '../core/config.js';
 import { heroPos } from '../core/castle.js';
+import { HERO_BY_ID } from '../core/data/heroes.js';
 import { previewPath } from '../core/battle.js';
 import { worldToScreen } from '../render/scene.js';
 
@@ -30,10 +31,18 @@ export const handleAt = (hero, { angle, power }, W) => ({
   y: hero.y - Math.sin(angle) * power * aimPixels(W),
 });
 
-/** What the scene needs to draw the sling and the short aim line. */
-export function aimOverlay(scene, state, side, crew, aim, W, H) {
+/** Close enough to the last shot to call it the same one. */
+const sameShot = (a, b) => !!b && Math.abs(a.power - b.power) < 0.015
+  && Math.abs(Math.atan2(Math.sin(a.angle - b.angle), Math.cos(a.angle - b.angle))) < 0.022;
+
+/** What the catapult holds for a hero. */
+const loaded = (state, side, crew, fury) => ({ kind: HERO_BY_ID[state.sides[side].crew[crew].type].shot.kind, fury });
+
+/** What the scene needs to draw the catapult and the short aim line. */
+export function aimOverlay(scene, state, side, crew, aim, W, H, { last = null, fury = false } = {}) {
   const hero = heroScreen(scene, state, side, crew, W, H);
   return {
+    ...loaded(state, side, crew, fury),
     hero,
     handle: handleAt(hero, aim, W),
     facing: state.sides[side].castle.facing,
@@ -41,5 +50,24 @@ export function aimOverlay(scene, state, side, crew, aim, W, H) {
     power: aim.power,
     weak: aim.power < MIN_POWER,
     path: previewPath(state, crew, aim.angle, aim.power, side),
+    last,
+    matched: sameShot(aim, last),
+    floor: H - 190,
   };
+}
+
+/** The catapult waiting to be drawn: loaded, slack, and set as the last shot was. */
+export function idleOverlay(scene, state, side, crew, W, H, { last = null, fury = false } = {}) {
+  const hero = heroScreen(scene, state, side, crew, W, H);
+  const facing = state.sides[side].castle.facing;
+  const angle = last ? last.angle : (facing > 0 ? -Math.PI / 5 : (-Math.PI * 4) / 5);
+  const power = 46 / aimPixels(W);
+  return {
+    ...loaded(state, side, crew, fury), hero, handle: handleAt(hero, { angle, power }, W), facing, angle, power, idle: true,
+  };
+}
+
+/** The last shot's shadow, as it would be drawn around this hero now. */
+export function shadowOverlay(hero, last, facing, W, label) {
+  return { hero, at: handleAt(hero, last, W), angle: last.angle, power: last.power, facing, label };
 }

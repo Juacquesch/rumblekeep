@@ -67,6 +67,22 @@ export function pit(h, cx, width, depth) {
   });
 }
 
+/** Shovels earth back into any hole between two points, by up to `amount`. */
+export function fill(h, cx, halfWidth, amount) {
+  const x0 = cx - halfWidth;
+  const x1 = cx + halfWidth;
+  const a = heightAt(h, x0);
+  const b = heightAt(h, x1);
+  let filled = false;
+  eachColumn(x0, x1, (i, x) => {
+    const level = a + (b - a) * clamp((x - x0) / (x1 - x0), 0, 1);
+    if (h[i] <= level + 1) return; // nothing to fill here
+    h[i] = Math.max(level, h[i] - amount);
+    filled = true;
+  });
+  return filled;
+}
+
 /** Smooths bumps under heavy rollers. */
 export function pave(h, cx, halfWidth, strength = 0.5) {
   const src = [];

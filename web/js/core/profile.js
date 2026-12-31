@@ -5,6 +5,7 @@ import { PERKS, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
 import { CHEST_ORDER } from './chests.js';
 import { CURRENCIES, MAX_PLAYER_LEVEL } from './economy.js';
 import { MAX_CASTLE_LEVEL, sanitizeLoadout, fitBeams, fitPerks, fitCrew } from './castle.js';
+import { DEFAULT_MODE, cleanMode } from './data/modes.js';
 import { block, legalise } from './shape.js';
 import { MAX_FOUNDATIONS } from './config.js';
 import { clampWall } from './walls.js';
@@ -67,6 +68,7 @@ export function defaultProfile(now = new Date()) {
     stats: defaultStats(),
     history: [],
     settings: { sfx: 0.7, music: 0.35, shake: true, hints: true, tutorialDone: false },
+    siegeMode: DEFAULT_MODE, // how a battle that runs out of rounds is judged
     welcomed: false,
   };
 }
@@ -168,6 +170,7 @@ export function repairProfile(raw, now = new Date()) {
   // Gear stands in two fixed spots now, so there is no column to remember for it.
   delete p.castle.mounts;
   delete p.guest?.mounts;
+  p.siegeMode = cleanMode(p.siegeMode);
   if (!Array.isArray(p.history)) p.history = [];
   p.history = p.history.filter(isObject).slice(0, 30);
   if (p.season && !(Number.isFinite(p.season.wins) && Array.isArray(p.season.claimed))) p.season = null;

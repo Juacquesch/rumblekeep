@@ -9,15 +9,17 @@ import { generateMap } from './mapgen.js';
 import { baseOf } from './shape.js';
 import { BIOME_BY_ID } from './data/biomes.js';
 import { HERO_BY_ID, heroPower } from './data/heroes.js';
-import { heightAt, carve, mound } from './terrain.js';
+import { heightAt, carve, mound, fill } from './terrain.js';
 import {
   sanitizeLoadout, buildCastle, buildCrew, settle, driveCastle, heroPos, cellCentre,
-  castleHealth, inLiquid, mountPos,
+  castleHealth, inLiquid, mountPos, castleWidth,
 } from './castle.js';
 import { newTally, damageCell, damageHero, settleCastle, mendCell } from './damage.js';
 import { makeProjectile, stepProjectile, stepDelayed, tickHazards } from './projectiles.js';
 import { flightOf, fly } from './flight.js';
 import { refreshRings, offerSigils, syncSigils, clearSpent } from './rings.js';
+import { cleanMode } from './data/modes.js';
+import { standing, noHealing, poolOf } from './verdict.js';
 
 export const OMENS = {
   meteors: { name: 'Meteor Shower', desc: 'Burning rocks fall across the field.' },
@@ -69,7 +71,7 @@ function makeBalloon(state, kind) {
  * `rules` is for the test bench only: no round limit, and buff rings, world events and
  * the wind set as asked. A real match passes none and plays by the full rules.
  */
-export function createBattle({ seed, biomeId, sides, first, rules }) {
+export function createBattle({ seed, biomeId, sides, first, rules, mode }) {
   const loadouts = sides.map((s) => sanitizeLoadout(s.loadout));
   // Wide keeps get wide building plots.
   const map = generateMap(seed >>> 0, biomeId, loadouts.map((l) => (baseOf(l.rooms).width * CELL_W) / 2));
@@ -80,6 +82,7 @@ export function createBattle({ seed, biomeId, sides, first, rules }) {
     seed: seed >>> 0,
     rng,
     biomeId: map.biomeId,
+    mode: cleanMode(mode),
     h: map.heights,
     liquidY: map.liquidY,
     obstacles: map.obstacles,
@@ -126,6 +129,7 @@ export function createBattle({ seed, biomeId, sides, first, rules }) {
       turns: 0,
       tally: newTally(),
     });
+    state.sides[i].pool = poolOf(state.sides[i]);
   }
   state.active = first === 0 || first === 1 ? first : int(rng, 0, 1);
   // Going second is a disadvantage, so that side starts with some Royal Fury banked.
@@ -162,7 +166,12 @@ function burnAndRecover(state, side, events) {
     if (cell.shieldFor > 0 && --cell.shieldFor === 0) cell.shield = 0;
   }
 
-  const repair = castle.perks.crew || 0;
+  const earth = castle.perks.groundworks || 0;
+  if (earth && !castle.wheels.hover && fill(state.h, castle.x, castleWidth(castle) / 2 + 60, 8 + 5 * earth)) {
+    settleCastle(state, side, side, events);
+    events.push({ type: 'gear', side, id: 'groundworks' });
+  }
+  const repair = noHealing(state) ? 0 : castle.perks.crew || 0;
   if (repair) {
     let worst = null;
     let index = -1;
@@ -297,7 +306,7 @@ const defeated = (s) => {
 
 function end(state, winner, reason, events) {
   state.phase = 'over';
-  state.result = { winner, reason, rounds: state.round };
+  state.result = { winner, reason, rounds: state.round, standing: standing(state) };
   state.projectiles = [];
   state.delayed = [];
   state.hazards = [];
@@ -314,17 +323,15 @@ function checkOver(state, events) {
   return true;
 }
 
-function decideOnHealth(state, events) {
-  const [a, b] = state.sides.map((s) => castleHealth(s.castle));
-  if (Math.abs(a - b) > 0.0005) return end(state, a > b ? 0 : 1, 'rounds', events);
-  const [ha, hb] = state.sides.map((s) => s.crew.reduce((n, h) => n + h.hp, 0));
-  if (ha !== hb) return end(state, ha > hb ? 0 : 1, 'rounds', events);
-  return end(state, null, 'rounds', events);
-}
+/** The rounds are spent: the mode's rule says who has it. */
+const judge = (state, events) => end(state, standing(state).leader, 'rounds', events);
 
 export const usableHeroes = (state, side) => state.sides[side].crew
   .map((h, i) => (h.alive && h.stun <= 0 ? i : -1))
   .filter((i) => i >= 0);
+
+/** A weathercock takes some of the wind out of its keep's shots. */
+const windShare = (castle) => 1 - 0.15 * (castle.perks.vane || 0);
 
 /** The exact numbers a hero will fire with right now, perks and boosts included. */
 export function shotSpec(state, side, member, fury) {
@@ -333,6 +340,7 @@ export function shotSpec(state, side, member, fury) {
   const power = heroPower(member.level);
   const boost = power * (1 + 0.05 * (castle.perks.powder || 0)) * (suddenDeath(state) ? 1.3 : 1);
   const spec = { ...def.shot };
+  spec.wind *= windShare(castle);
   spec.dmg *= boost;
   spec.charDmg *= boost;
   if (spec.repair) spec.repair *= power;
@@ -377,9 +385,11 @@ export function muzzle(state, side, member, angle) {
 export function previewPath(state, crewIndex, angle, power, side = state.active) {
   const member = state.sides[side].crew[crewIndex];
   if (!member) return [];
-  const spec = HERO_BY_ID[member.type].shot;
   const castle = state.sides[side].castle;
-  let seconds = spec.preview * (1 + 0.12 * (castle.perks.watchtower || 0));
+  const def = HERO_BY_ID[member.type].shot;
+  const spec = { ...def, wind: def.wind * windShare(castle) };
+  const smoke = state.sides[1 - side].castle.perks.smoke || 0;
+  let seconds = spec.preview * (1 + 0.12 * (castle.perks.watchtower || 0)) * (1 - 0.12 * smoke);
   if (omenActive(state, 'fog')) seconds *= 0.45;
   // A beam reaches as far however hard it is drawn: the draw only holds it longer.
   const speed = spec.speed * (spec.kind === 'beam' ? 1 : clamp(power, 0.15, 1));
@@ -439,7 +449,7 @@ export function fire(state, action, events = []) {
   }
   me.tally.shots++;
   me.tally.heroShots[member.type] = (me.tally.heroShots[member.type] || 0) + 1;
-  state.shot = { side, crew: action.crew, damage: 0, kills: 0, rooms: {} };
+  state.shot = { side, crew: action.crew, angle: action.angle, power: action.power, damage: 0, kills: 0, rooms: {} };
   state.phase = 'resolve';
   state.resolveKind = 'shot';
   state.resolveTime = 0;
@@ -460,7 +470,7 @@ function finishTurn(state, events) {
   state.shot = null;
   if (checkOver(state, events)) return;
   if (state.round >= MAX_ROUNDS && !state.rules?.endless) {
-    decideOnHealth(state, events);
+    judge(state, events);
     return;
   }
   state.round++;

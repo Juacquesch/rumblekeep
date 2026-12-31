@@ -612,6 +612,65 @@ th { font-size: 12px; color: var(--muted); }
 .omens { display: flex; gap: 6px; }
 .omen-chip { background: linear-gradient(#b877ff, #6b35b8); border: 2px solid var(--ink); border-radius: 999px; padding: 1px 13px; font-size: 12px; font-weight: 900; pointer-events: auto; }
 .omen-chip.hot { background: linear-gradient(#ff8570, #cc342b); }
+.omen-chip.last { background: linear-gradient(#ffe063, #ff9d14); color: var(--ink); animation: tock 0.6s infinite alternate; }
+.omens { flex-wrap: wrap; justify-content: center; max-width: 220px; }
+.world b { color: var(--gold); }
+
+/* What the mode counts besides health: destruction done, or crowns held. */
+.fighter .score { display: flex; gap: 3px; align-items: center; margin-left: auto; align-self: center; }
+.fighter.right .score { flex-direction: row-reverse; margin: 0 auto 0 0; }
+.score .tally { display: flex; align-items: center; gap: 3px; font-size: 12px; background: rgba(9, 6, 30, 0.75); border: 2px solid transparent; border-radius: 999px; padding: 0 8px 0 5px; text-shadow: none; pointer-events: auto; }
+.score .tally.ahead { border-color: var(--gold); color: var(--gold); }
+.score .crown-slot { display: grid; place-items: center; width: 22px; height: 20px; border-radius: 7px; background: rgba(9, 6, 30, 0.65); pointer-events: auto; }
+.score .crown-slot .icon { filter: grayscale(1) brightness(0.55); opacity: 0.55; }
+.score .crown-slot.held .icon { filter: none; opacity: 1; animation: pop 0.45s cubic-bezier(.2, 1.8, .4, 1); }
+
+/* The last three throws, counted down. */
+.countdown { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 420px; padding: 11px 60px 12px; background: linear-gradient(#ff7a62, #b92d35); border-block: 3px solid var(--ink); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); animation: slam 0.45s both cubic-bezier(.2, 1.3, .35, 1); -webkit-clip-path: polygon(0 0, 100% 0, 95% 50%, 100% 100%, 0 100%, 5% 50%); clip-path: polygon(0 0, 100% 0, 95% 50%, 100% 100%, 0 100%, 5% 50%); }
+.countdown b { font-size: 36px; font-weight: 900; line-height: 1.05; letter-spacing: 1px; text-shadow: var(--outline); }
+.countdown.final { background: linear-gradient(#ffd751, #e0611a); }
+.countdown.final b { animation: tock 0.45s infinite alternate; }
+.countdown span { font-size: 15px; font-weight: 900; text-shadow: var(--outline); }
+.countdown small { font-size: 12.5px; font-weight: 800; background: rgba(9, 6, 30, 0.55); border-radius: 999px; padding: 1px 12px; }
+.countdown .pips { display: flex; gap: 9px; }
+.countdown .pips i { width: 17px; height: 17px; border-radius: 50%; border: 2.5px solid var(--ink); }
+.countdown .pips i.mine { background: var(--gold); }
+.countdown .pips i.theirs { background: #7f77d6; }
+.countdown .pips i.now { box-shadow: 0 0 0 3px #fff; }
+.countdown.leaving { animation: leave 0.3s both ease-in; }
+
+/* The end of a battle, played out over the field before the results. */
+.hud-top, .hud-bottom, .coach, .banner { transition: opacity 0.5s, transform 0.5s; }
+.hud.finale-on .hud-top { opacity: 0; transform: translateY(-40px); }
+.hud.finale-on .hud-bottom, .hud.finale-on .coach { opacity: 0; transform: translateY(40px); }
+.hud.finale-on .hud-bottom > div, .hud.finale-on .coach > div, .hud.finale-on .score * { pointer-events: none; }
+.finale { position: absolute; inset: 0; pointer-events: auto; display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+.finale::before, .finale::after { content: ""; position: absolute; left: 0; right: 0; height: 6vh; background: #0b0720; animation: bar-in 0.6s both ease-out; }
+.finale::before { top: 0; }
+.finale::after { bottom: 0; animation-name: bar-up; }
+@keyframes bar-in { from { transform: translateY(-100%); } }
+@keyframes bar-up { from { transform: translateY(100%); } }
+.finale.lost.told { background: rgba(20, 14, 50, 0.32); }
+.finale-title { position: absolute; top: 12vh; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.finale-title h1 { margin: 0; font-size: clamp(56px, 9vw, 112px); font-weight: 900; line-height: 1; letter-spacing: 3px; color: var(--gold); -webkit-text-stroke: 8px var(--ink); paint-order: stroke fill; text-shadow: 0 9px 0 var(--ink), 0 0 40px rgba(255, 203, 61, 0.55); animation: strike 0.7s both cubic-bezier(.2, 1.6, .35, 1); }
+.finale.lost .finale-title h1 { color: #c9c4f4; text-shadow: 0 9px 0 var(--ink); animation: sink 0.9s both ease-out; }
+.finale-title p { margin: 0; max-width: min(640px, 86%); font-size: 16px; font-weight: 900; background: rgba(9, 6, 30, 0.8); border: 2px solid var(--ink); border-radius: 999px; padding: 6px 20px; animation: rise 0.45s 0.35s both; }
+@keyframes strike { from { transform: scale(2.6); opacity: 0; } 60% { opacity: 1; } }
+@keyframes sink { from { transform: translateY(-46px); opacity: 0; } }
+.finale .go { position: absolute; bottom: 9vh; animation: rise 0.4s both; }
+
+.reckoning { position: absolute; top: 11vh; display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: min(520px, 90%); padding: 12px 18px 14px; border-radius: 22px; background: linear-gradient(175deg, var(--panel-a), var(--panel-b)); border: 3px solid var(--ink); box-shadow: var(--lift); animation: pop 0.4s both cubic-bezier(.2, 1.5, .4, 1); }
+.reckoning h3 { margin: 0; justify-content: center; font-size: 21px; font-weight: 900; color: var(--gold); }
+.reckoning > p { margin: 0 0 2px; text-align: center; font-size: 12px; font-weight: 800; color: var(--muted); }
+.reckoning .line { display: grid; grid-template-columns: 1fr 1.2fr 1fr; align-items: center; gap: 10px; animation: rise 0.35s both; }
+.reckoning .line span { text-align: center; font-size: 12.5px; font-weight: 800; color: var(--muted); }
+.reckoning .line b { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 20px; font-weight: 900; padding: 3px 8px; border-radius: 12px; background: var(--slot); border: 2px solid transparent; }
+.reckoning .line b.best { border-color: var(--gold); color: var(--gold); }
+.reckoning .line.who b { font-size: 13.5px; background: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.reckoning .line.aside { opacity: 0.6; }
+.reckoning .line.aside b { font-size: 15px; }
+.reckoning.gone { animation: fold 0.35s forwards ease-in; pointer-events: none; }
+@keyframes fold { to { opacity: 0; transform: translateY(-30px) scale(0.9); visibility: hidden; } }
 /* Online turns: a ring that drains clockwise from the top. */
 .turn-clock { position: relative; width: 58px; height: 58px; display: grid; place-items: center; --hand: var(--green); }
 .turn-clock svg { position: absolute; inset: 0; transform: rotate(-90deg); }
@@ -884,6 +943,11 @@ th { font-size: 12px; color: var(--muted); }
 .seg button.on { background: linear-gradient(#ffe063, #ff9d14); color: #fff; text-shadow: var(--outline); }
 .seg.wide { width: 100%; flex: none; }
 .seg.wide button { padding: 6px 2px; }
+.mode-picker { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.mode-line { margin: 0; font-size: 12px; line-height: 1.35; font-weight: 700; color: var(--muted); }
+.mode-picker .seg { align-self: stretch; }
+.mode-picker .seg button { font-size: 12px; white-space: normal; line-height: 1.15; }
+.lobby-mode { width: 100%; }
 header .btn .icon { vertical-align: -4px; margin-right: 6px; }
 .bench-stage { justify-content: center; }
 .bench-stage .build-room i { position: absolute; right: 2px; bottom: 2px; min-width: 16px; padding: 0 3px; border-radius: 8px; background: var(--ink); color: #ffe27a; font: 900 11px/16px var(--font); font-style: normal; pointer-events: none; }

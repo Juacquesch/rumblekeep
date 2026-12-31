@@ -1,6 +1,6 @@
 // Before battle: place heroes in the keep, pick a world, see what is at stake.
 import { h, icon, rewardChips } from '../dom.js';
-import { app, show, register, header, rerender } from '../app.js';
+import { app, show, register, header, rerender, save } from '../app.js';
 import { wallName } from '../../core/walls.js';
 import { WHEEL_BY_ID } from '../../core/data/wheels.js';
 import { PERK_BY_ID } from '../../core/data/perks.js';
@@ -12,6 +12,7 @@ import { aiSkill } from '../../core/ai.js';
 import { play } from '../../audio/sound.js';
 import { keepEditor, editorSize, worldPicker, chosenWorld, letGo } from '../keep.js';
 import { heroDetail } from '../herodetail.js';
+import { modePicker } from '../modepicker.js';
 
 /** "Stone to Iron walls", or one name when every room matches. */
 function wallSummary(p) {
@@ -56,6 +57,8 @@ register('warroom', (root, params) => {
             h('div', { class: 'row' }, h('b', null, 'Strength'), h('span', { class: 'stars' }, Array.from({ length: 5 }, (_, i) => h('span', { class: i < stars ? '' : 'off' }, icon('star', 19))))),
             h('b', { style: 'font-size:12.5px' }, 'Win and take home'),
             h('div', { class: 'chips' }, rewardChips(winReward(p.level)))),
+          h('h2', { style: 'margin-top:14px' }, 'Game mode'),
+          modePicker(p.siegeMode, (id) => { p.siegeMode = id; save(); }),
           h('h2', { style: 'margin-top:14px' }, 'World'),
           worldPicker(),
           h('h2', { style: 'margin-top:14px' }, 'Your keep'),

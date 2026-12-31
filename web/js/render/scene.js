@@ -5,7 +5,8 @@ import { createBackground, drawBackground, drawAmbient } from './background.js';
 import { drawTerrain, drawLiquid, drawObstacles, drawSigils, drawFields, drawBalloons, drawHazards, drawProjectile } from './worldart.js';
 import { drawCastle, drawHeroBars } from './castleart.js';
 import { createEffects, updateEffects, drawEffects, shed } from './effects.js';
-import { INK, trailing } from './draw.js';
+import { INK, pill, trailing } from './draw.js';
+import { drawCatapult, drawShadow, drawRelease } from './catapult.js';
 
 export function createScene(state) {
   const mid = (state.sides[0].castle.x + state.sides[1].castle.x) / 2;
@@ -74,112 +75,6 @@ export function updateCamera(scene, W, H, dt) {
   c.x = lerp(c.x, c.tx, k);
   c.y = lerp(c.y, c.ty, k);
   c.zoom = lerp(c.zoom, c.tz, k);
-}
-
-function pill(ctx, text, x, y, color = '#ffffff', size = 15) {
-  ctx.font = `900 ${size}px ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const w = ctx.measureText(text).width + size * 1.2;
-  ctx.beginPath();
-  ctx.roundRect(x - w / 2, y - size * 0.85, w, size * 1.7, size);
-  ctx.fillStyle = 'rgba(18,13,46,0.86)';
-  ctx.fill();
-  ctx.fillStyle = color;
-  ctx.fillText(text, x, y + 1);
-}
-
-/** The sling, its power ring and the first stretch of the flight, all at a fixed screen size. */
-function drawAim(ctx, aim, camera, W, H, t) {
-  const { hero, handle, power, angle, facing, weak } = aim;
-  const hot = weak ? '#c9c6e8' : `hsl(${Math.round(52 - power * 46)} 100% 62%)`;
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  // Dots marching along the flight path, evenly spaced on screen.
-  const points = aim.path.map((p) => worldToScreen(camera, W, H, p.x, p.y));
-  const lengths = points.map((p, i) => (i ? Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y) : 0));
-  const total = lengths.reduce((a, b) => a + b, 0);
-  const gap = 17;
-  let next = 10 + ((t * 36) % gap);
-  let gone = 0;
-  for (let i = 1; i < points.length; i++) {
-    while (lengths[i] > 0 && next <= gone + lengths[i]) {
-      const u = (next - gone) / lengths[i];
-      const k = next / Math.max(1, total);
-      ctx.globalAlpha = (weak ? 0.45 : 1) * (1 - k * 0.7);
-      ctx.beginPath();
-      ctx.arc(lerp(points[i - 1].x, points[i].x, u), lerp(points[i - 1].y, points[i].y, u), 6 - k * 3, 0, Math.PI * 2);
-      ctx.fillStyle = hot;
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = INK;
-      ctx.stroke();
-      next += gap;
-    }
-    gone += lengths[i];
-  }
-  ctx.globalAlpha = 1;
-
-  // The band, from either side of the hero back to the hand.
-  const dx = handle.x - hero.x;
-  const dy = handle.y - hero.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = (-dy / len) * 11;
-  const ny = (dx / len) * 11;
-  for (const [width, color] of [[9, INK], [5, hot]]) {
-    ctx.lineWidth = width;
-    ctx.strokeStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(hero.x + nx, hero.y + ny);
-    ctx.lineTo(handle.x, handle.y);
-    ctx.lineTo(hero.x - nx, hero.y - ny);
-    ctx.stroke();
-  }
-  ctx.beginPath();
-  ctx.arc(handle.x, handle.y, 13, 0, Math.PI * 2);
-  ctx.fillStyle = hot;
-  ctx.fill();
-  ctx.lineWidth = 3.5;
-  ctx.strokeStyle = INK;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(handle.x - 3, handle.y - 4, 3.5, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.fill();
-
-  // Power as a ring around the hero.
-  ctx.beginPath();
-  ctx.arc(hero.x, hero.y, 31, 0, Math.PI * 2);
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = 'rgba(18,13,46,0.6)';
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(hero.x, hero.y, 31, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * power);
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = hot;
-  ctx.stroke();
-
-  const degrees = Math.round((Math.atan2(-Math.sin(angle), Math.cos(angle) * facing) * 180) / Math.PI);
-  const label = weak ? 'Pull further' : `${Math.round(power * 100)}%  ·  ${degrees}°`;
-  pill(ctx, label, clamp(handle.x + (dx / len) * 46, 70, W - 70), clamp(handle.y + (dy / len) * 34, 140, H - 24), hot);
-  ctx.restore();
-}
-
-/** Where you let go last time, to correct from. */
-function drawGhost(ctx, ghost) {
-  ctx.save();
-  ctx.setLineDash([4, 5]);
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-  ctx.beginPath();
-  ctx.arc(ghost.at.x, ghost.at.y, 13, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.globalAlpha = 0.75;
-  pill(ctx, `last ${Math.round(ghost.power * 100)}%`, ghost.at.x, ghost.at.y + 27, '#d8d4ff', 12);
-  ctx.restore();
 }
 
 /** A hand showing the pull-back gesture until the first shot. */
@@ -264,7 +159,7 @@ function drawPlates(ctx, state, camera, W, H, active) {
 }
 
 /**
- * view: { cutaway: side|null, selected: {side, crew}|null, shake, plates, aim, ghost, lesson }
+ * view: { cutaway: side|null, selected: {side, crew}|null, shake, plates, aim, ghost, release, lesson, cheer }
  */
 export function drawScene(ctx, scene, state, view, W, H, dt) {
   scene.t += dt;
@@ -293,7 +188,7 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
 
   drawObstacles(ctx, state, bounds);
   drawTerrain(ctx, state, bounds);
-  drawSigils(ctx, state, bounds);
+  if (!view.tidy) drawSigils(ctx, state, bounds);
   // The shooter acts out the shot for a moment after letting go.
   const recoil = state.phase === 'resolve' && state.resolveKind === 'shot' && state.shot ? 1 - state.resolveTime / 0.8 : 0;
   state.sides.forEach((side, i) => {
@@ -308,12 +203,14 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
       selected: view.selected && view.selected.side === i ? view.selected.crew : -1,
       charge: view.charge || 0,
       firing,
+      cheer: view.cheer === i,
+      tidy: view.tidy,
     });
     ctx.restore();
   });
   drawLiquid(ctx, state, bounds);
   drawFields(ctx, state, bounds);
-  drawBalloons(ctx, state, bounds);
+  if (!view.tidy) drawBalloons(ctx, state, bounds);
   drawHazards(ctx, state, t);
   if (view.bars !== false) state.sides.forEach((side, i) => {
     drawHeroBars(ctx, side, {
@@ -327,8 +224,12 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
 
   drawAmbient(ctx, bg, camera, W, H, t, state.wind);
   if (view.plates) drawPlates(ctx, state, camera, W, H, view.plates.active);
-  if (view.ghost) drawGhost(ctx, view.ghost);
-  if (view.aim) drawAim(ctx, view.aim, camera, W, H, t);
+  if (view.ghost) drawShadow(ctx, view.ghost, view.ghost.label);
+  if (view.release) drawRelease(ctx, view.release, t);
+  if (view.aim) {
+    const path = view.aim.path?.map((p) => worldToScreen(camera, W, H, p.x, p.y));
+    drawCatapult(ctx, { ...view.aim, path }, W, t);
+  }
   if (view.lesson) drawLesson(ctx, view.lesson);
 
   if (fx.flash > 0) {

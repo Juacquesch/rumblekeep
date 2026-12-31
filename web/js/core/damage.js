@@ -161,9 +161,17 @@ export function damageHero(state, side, index, amount, source, events) {
   const sheltered = s.castle.cells[hero.cell]?.shield > 0;
   const wool = s.castle.perks.wool || 0;
   if (wool) events.push({ type: 'gear', side, id: 'wool' });
-  const dealt = Math.min(hero.hp, Math.max(1, Math.round((sheltered ? amount / 2 : amount) * (1 - 0.07 * wool))));
-  hero.hp -= dealt;
+  let dealt = Math.min(hero.hp, Math.max(1, Math.round((sheltered ? amount / 2 : amount) * (1 - 0.07 * wool))));
   const p = heroPos(s.castle, hero);
+  // The horseshoe turns one knockout blow aside, and leaves a little to fight on with.
+  const luck = s.castle.luck > 0 ? s.castle.perks.horseshoe || 0 : 0;
+  if (luck && dealt >= hero.hp) {
+    s.castle.luck = 0;
+    const left = Math.min(hero.hp, 5 + 7 * luck);
+    dealt = hero.hp - left;
+    events.push({ type: 'lucky', side, x: p.x, y: p.y - 14 });
+  }
+  hero.hp -= dealt;
   events.push({ type: 'damage', x: p.x, y: p.y - 14, amount: dealt, side, target: 'hero', hero: hero.type });
   credit(state, source, side, dealt);
   if (hero.hp <= 0) {

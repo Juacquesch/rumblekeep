@@ -327,6 +327,136 @@ const ART = {
     line(ctx, [[-3.5, -14], [0, -13], [3.5, -14]], INK, 1.4, 0);
     if (swipe) line(ctx, [[10, -8], [18 + swipe * 4, -14]], '#9aa0b4', 3.4);
   },
+  // A rooster on a post, turning with the air.
+  vane(ctx, { t, age }) {
+    shape(ctx, [[-10, 0], [-6, -4], [6, -4], [10, 0]], '#8f8a9a');
+    line(ctx, [[0, -3], [0, -19]], IRON, 2.6);
+    for (const [x, y] of [[-12, -10], [12, -10]]) dot(ctx, x, y, 2, BRASS, 1);
+    line(ctx, [[-12, -10], [12, -10]], IRON, 1.6, 0);
+    const swing = Math.cos(t * 1.3) * 0.25 + 0.75 + (age < 0.6 ? Math.sin(age * 20) * 0.3 * (1 - age / 0.6) : 0);
+    ctx.save();
+    ctx.translate(0, -19);
+    ctx.scale(swing, 1);
+    shape(ctx, [[-15, -3], [-9, -10], [-6, -4]], '#e2574c', 1.4);
+    shape(ctx, [[-8, -1], [-6, -7], [2, -6], [5, -11], [9, -9], [7, -3], [3, -1]], BRASS, 1.6);
+    shape(ctx, [[5, -11], [6, -15], [8, -11], [10, -13], [10, -9]], '#e2574c', 1);
+    shape(ctx, [[9, -9], [13, -8], [9, -6]], '#ff9a2a', 1);
+    ctx.restore();
+  },
+  // A mole in its own heap of earth, with a hard hat and a pick.
+  sapper(ctx, { t, age }) {
+    const up = age < 1.2 ? Math.abs(Math.sin(age * 9)) * 4 : Math.max(0, Math.sin(t * 1.7)) * 2;
+    ctx.save();
+    ctx.translate(0, -up);
+    ctx.beginPath();
+    ctx.ellipse(-2, -12, 9.5, 11, 0, 0, Math.PI * 2);
+    inked(ctx, '#6b5560', 1.8);
+    ctx.beginPath();
+    ctx.ellipse(1, -9, 5.5, 5, 0, 0, Math.PI * 2);
+    inked(ctx, '#8d7480', 0);
+    dot(ctx, 5, -15, 3, '#ff9ab0', 1.2);
+    for (const x of [-5, 0]) dot(ctx, x, -15.6, 1.6, INK, 0);
+    shape(ctx, [[-11, -20], [-9, -25], [-2, -27], [5, -25], [7, -20]], '#ffcf3f', 1.6);
+    box(ctx, -12, -21, 20, 3, 1.5, '#e9a826', 1.2);
+    ctx.restore();
+    const swing = age < 1.2 ? Math.sin(age * 16) * 0.7 : 0.2;
+    ctx.save();
+    ctx.translate(9, -8);
+    ctx.rotate(swing);
+    line(ctx, [[0, 4], [5, -12]], WOOD_LIGHT, 2.2);
+    line(ctx, [[0, -13], [5, -13], [9, -9]], STEEL, 2.6);
+    ctx.restore();
+    ctx.beginPath();
+    ctx.ellipse(-1, 0, 19, 7, 0, Math.PI, Math.PI * 2);
+    inked(ctx, '#8a5a36', 1.8);
+    for (const [x, y] of [[-12, -2], [8, -3], [15, -1]]) dot(ctx, x, y, 2.2, '#a9744a', 0.8);
+    puff(ctx, 0, -4, age, 0.8, '#b98a5a');
+  },
+  // A copper rod with a glass ball at the top that spits sparks.
+  stormrod(ctx, { t, age }) {
+    shape(ctx, [[-12, 0], [-4, -9], [4, -9], [12, 0]], '#8f8a9a');
+    line(ctx, [[0, -8], [0, -23]], '#c9763a', 3.2);
+    for (const y of [-12, -16]) line(ctx, [[-5, y], [5, y]], BRASS, 2, 1);
+    const flare = age < 0.9 ? 1 - age / 0.9 : 0;
+    const glow = ctx.createRadialGradient(0, -25, 1, 0, -25, 11 + flare * 14);
+    glow.addColorStop(0, `rgba(255,246,168,${0.7 + flare * 0.3})`);
+    glow.addColorStop(1, 'rgba(255,246,168,0)');
+    circle(ctx, 0, -25, 11 + flare * 14);
+    ctx.fillStyle = glow;
+    ctx.fill();
+    dot(ctx, 0, -25, 5, flare ? '#ffffff' : '#9fe8ff', 1.6);
+    const spin = Math.floor(t * (flare ? 20 : 5));
+    for (let i = 0; i < 2; i++) {
+      const a = (spin * 2.4 + i * 3.1) % 6.28;
+      line(ctx, [[Math.cos(a) * 6, -25 + Math.sin(a) * 6], [Math.cos(a + 0.3) * 10, -25 + Math.sin(a + 0.3) * 10],
+        [Math.cos(a) * (13 + flare * 6), -25 + Math.sin(a) * (13 + flare * 6)]], '#fff6a8', 1.3, 0.8);
+    }
+  },
+  // A handcart heaped with earth, a shovel stuck in it.
+  groundworks(ctx, { age }) {
+    const tip = age < 0.8 ? Math.sin((age / 0.8) * Math.PI) * 0.45 : 0;
+    ctx.save();
+    ctx.translate(8, -5);
+    ctx.rotate(tip);
+    ctx.translate(-8, 5);
+    ctx.beginPath();
+    ctx.ellipse(-2, -15, 13, 7, 0, Math.PI, Math.PI * 2);
+    inked(ctx, '#8a5a36', 1.6);
+    line(ctx, [[4, -18], [12, -28]], WOOD_LIGHT, 2.4);
+    shape(ctx, [[0, -15], [7, -20], [4, -12]], STEEL, 1.4);
+    shape(ctx, [[-17, -16], [14, -16], [10, -6], [-13, -6]], WOOD);
+    line(ctx, [[-15, -11], [12, -11]], WOOD_DARK, 1.4, 0);
+    line(ctx, [[-13, -7], [-20, -2]], WOOD_DARK, 2.4);
+    ctx.restore();
+    dot(ctx, 7, -5, 5, IRON, 1.8);
+    dot(ctx, 7, -5, 1.6, STEEL, 0);
+    if (age < 0.9) puff(ctx, 15, -2, age, 0.9, '#b98a5a');
+  },
+  // Two clay pots, smouldering.
+  smoke(ctx, { t }) {
+    for (const [x, h] of [[-9, 13], [9, 11]]) {
+      ctx.beginPath();
+      ctx.moveTo(x - 6, -h);
+      ctx.quadraticCurveTo(x - 11, -h * 0.4, x - 5, 0);
+      ctx.lineTo(x + 5, 0);
+      ctx.quadraticCurveTo(x + 11, -h * 0.4, x + 6, -h);
+      ctx.closePath();
+      inked(ctx, '#c46a45', 1.8);
+      box(ctx, x - 7, -h - 3, 14, 4, 2, '#a5543a', 1.4);
+    }
+    ctx.save();
+    for (let i = 0; i < 6; i++) {
+      const k = (t * 0.45 + i / 6) % 1;
+      const x = (i % 2 ? 9 : -9) + Math.sin(k * 5 + i) * 4;
+      ctx.globalAlpha = 0.75 * (1 - k);
+      dot(ctx, x, -15 - k * 18, 3 + k * 5, '#d7d2e4', 0);
+    }
+    ctx.restore();
+  },
+  // A horseshoe nailed up on a post, ends upward so that the luck stays in. It loses
+  // its shine once the luck is spent.
+  horseshoe(ctx, { t, age, used }) {
+    box(ctx, -3, -10, 6, 10, 1.5, WOOD_DARK, 1.6);
+    shape(ctx, [[-10, 0], [-6, -3], [6, -3], [10, 0]], '#8f8a9a', 1.4);
+    const turn = Math.PI / 180;
+    const hop = age < 0.8 ? Math.sin((age / 0.8) * Math.PI) * 4 : 0;
+    ctx.save();
+    ctx.translate(0, -17 - hop);
+    ctx.beginPath();
+    ctx.arc(0, 0, 13, -52 * turn, 232 * turn);
+    ctx.lineTo(Math.cos(238 * turn) * 6.5, Math.sin(238 * turn) * 6.5);
+    ctx.arc(0, 0, 6.5, 232 * turn, -52 * turn, true);
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    inked(ctx, used ? '#8b8e9c' : '#ffd23f', 2);
+    for (const a of [-18, 30, 90, 150, 198]) dot(ctx, Math.cos(a * turn) * 9.8, Math.sin(a * turn) * 9.8, 1.3, INK, 0);
+    ctx.restore();
+    const glint = used ? 0 : age < 1 ? 1 - age : Math.max(0, Math.sin(t * 2.2) - 0.9) * 10;
+    if (glint > 0.05) {
+      star(ctx, 11, -27, 7 * glint, 4, 0.25);
+      inked(ctx, '#ffffff', 0);
+    }
+  },
   // The Bulwark Base is the footing itself: a riveted iron plate.
   bulwark(ctx) {
     box(ctx, -19, -20, 38, 18, 3, '#7e8798', 2.2);
@@ -341,7 +471,7 @@ const ART = {
  * One specialty, standing on (0, 0) and facing right. `age` is the seconds since it last
  * acted; `broken` draws what is left of it.
  */
-export function drawGear(ctx, id, { t = 0, age = Infinity, broken = false, trim = null } = {}) {
+export function drawGear(ctx, id, { t = 0, age = Infinity, broken = false, trim = null, used = false } = {}) {
   const art = ART[id];
   if (!art) return;
   ctx.save();
@@ -360,7 +490,7 @@ export function drawGear(ctx, id, { t = 0, age = Infinity, broken = false, trim 
     }
     line(ctx, [[-4, -24], [2, -15], [-3, -10], [3, -2]], '#ff6a5a', 2, 1.5);
   } else {
-    art(ctx, { t, age, trim });
+    art(ctx, { t, age, trim, used });
   }
   ctx.restore();
 }

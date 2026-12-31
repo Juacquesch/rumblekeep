@@ -3,7 +3,7 @@
 import { DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, FURY_MAX, clamp } from './config.js';
 import { makeRng, next, range, int, chance, pick, gauss } from './rng.js';
 import { heightAt } from './terrain.js';
-import { toLocal, heroPos, castleWidth, gridWidth, halfSpan, castleHeight, MAX_CASTLE_LEVEL } from './castle.js';
+import { toLocal, heroPos, castleWidth, gridWidth, halfSpan, castleHeight, castleHealth, MAX_CASTLE_LEVEL } from './castle.js';
 import { buildSpots, block, crewLimit, beamLimit, MIN_ROOMS, MAX_ROOMS } from './shape.js';
 import { FIELDS } from './data/fields.js';
 import { distanceToCell } from './damage.js';
@@ -12,6 +12,7 @@ import { flightOf, fly, startBurrow, burrowStep } from './flight.js';
 import { unsupported } from './structure.js';
 import { cover, clampWall } from './walls.js';
 import { fire, resolveAll, shotSpec, muzzle, usableHeroes, drive } from './battle.js';
+import { noHealing } from './verdict.js';
 import { HEROES, HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
 import { PERKS } from './data/perks.js';
 
@@ -164,6 +165,16 @@ function blastWorth(state, side, spec, hit, skill) {
   return { score: score * (spec.count || 1), nearest };
 }
 
+/** What mending its own keep is worth to the computer: less where that cannot win the match. */
+function mendWorth(state, side) {
+  if (noHealing(state)) return 0;
+  if (state.mode !== 'conquest') return 1;
+  // Healing takes nothing off the other side's score; it only keeps a failing side standing.
+  const s = state.sides[side];
+  const failing = castleHealth(s.castle) < 0.35 || s.crew.some((h) => h.alive && h.hp < h.max * 0.35);
+  return failing ? 0.8 : 0.3;
+}
+
 /** What a shot that ends here is likely to be worth, follow-ups included. */
 function estimate(state, side, spec, hit, skill) {
   const me = state.sides[side].castle;
@@ -187,7 +198,7 @@ function estimate(state, side, spec, hit, skill) {
       if (spec.heal) {
         for (const h of state.sides[side].crew) if (h.alive) need += 2 * Math.min(h.max - h.hp, spec.heal);
       }
-      score = need * 0.8 - 12;
+      score = need * 0.8 * mendWorth(state, side) - 12;
     }
   } else if (nearOwn) {
     score -= 140;
@@ -224,13 +235,14 @@ function snapshot(state) {
 
 function evaluate(before, after, side, state, skill) {
   let score = 0;
+  const mend = mendWorth(state, side);
   for (let s = 0; s < 2; s++) {
     const sign = s === side ? -1.3 : 1;
     const a = before[s];
     const b = after.sides[s];
     a.cells.forEach((cell, i) => {
       const lost = cell.hp - b.castle.cells[i].hp;
-      score += lost > 0 ? sign * lost : (s === side ? -lost * 1.0 : lost);
+      score += lost > 0 ? sign * lost : (s === side ? -lost * mend : lost);
       if (cell.hp > 0 && b.castle.cells[i].hp <= 0) score += sign * 35;
       if (b.castle.cells[i].burn > cell.burn) score += sign * 7;
       if (b.castle.cells[i].acid > cell.acid) score += sign * 6;
@@ -245,7 +257,7 @@ function evaluate(before, after, side, state, skill) {
       const now = b.crew[i];
       const k = s === side ? 1 : knowledge(state, s, state.sides[s].crew[i], skill);
       const lost = hero.hp - now.hp;
-      score += lost > 0 ? sign * 2 * lost * k : (s === side ? -lost * 1.8 : 0);
+      score += lost > 0 ? sign * 2 * lost * k : (s === side ? -lost * 1.8 * mend : 0);
       if (!now.alive) score += sign * 85 * k;
       if (now.stun > hero.stun) score += sign * 18;
     });
@@ -300,7 +312,7 @@ export function* planShot(state, { skill, rng, t = state.ringT }) {
         for (let p = 0.42; p <= 1.001; p += 0.045) tryAim(e * deg, Math.min(1, p), me.castle.facing);
       }
     }
-    if (support && (damaged || spec.kind === 'bubble')) {
+    if (support && (spec.kind === 'bubble' || (damaged && mendWorth(state, side) > 0))) {
       for (let e = 80; e <= 89; e += 1.5) {
         for (let p = 0.2; p <= 0.55; p += 0.07) {
           tryAim(e * deg, p, me.castle.facing);
@@ -343,7 +355,8 @@ export function* planShot(state, { skill, rng, t = state.ringT }) {
 
   // Error shrinks with skill and as the AI finds its range over the match.
   const ranging = Math.max(0.45, 1 - 0.07 * (me.turns - 1));
-  const sloppiness = Math.pow(1 - skill, 1.25) * ranging;
+  const smoke = state.sides[1 - side].castle.perks.smoke || 0;
+  const sloppiness = Math.pow(1 - skill, 1.25) * ranging * (1 + 0.18 * smoke) + 0.035 * smoke;
   return {
     crew: choice.crew,
     angle: choice.angle + gauss(rng) * (0.115 * sloppiness + 0.004),

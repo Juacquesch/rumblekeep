@@ -399,8 +399,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                 await picture("battle-shot", after: 0.7)
             }
             _ = try await run(myTurn)
+            // Jump to the last throws, to see them counted down.
+            _ = try await run("const b = globalThis.__app.battle; b.state.round = 25; b.skipTurn();")
+            _ = try await run("for (let i = 0; i < 80 && !document.querySelector('.countdown'); i++) await new Promise((done) => setTimeout(done, 100));")
+            await picture("countdown", after: 0.8)
+            _ = try await run(myTurn)
             _ = try await run("const b = globalThis.__app.battle; b.state.sides[1].crew.forEach((m) => { m.alive = false; m.hp = 0; }); b.shoot(-1.1, 0.5);")
-            _ = try await run("for (let i = 0; i < 200 && !document.querySelector('.spoils'); i++) await new Promise((done) => setTimeout(done, 100));")
+            _ = try await run("for (let i = 0; i < 150 && !document.querySelector('.finale .go'); i++) await new Promise((done) => setTimeout(done, 100));")
+            await picture("finale", after: 1)
+            _ = try await run("document.querySelector('.finale .go')?.click();")
+            _ = try await run("for (let i = 0; i < 100 && !document.querySelector('.spoils'); i++) await new Promise((done) => setTimeout(done, 100));")
             await picture("results", after: 3)
             print("TOUR done")
         } catch {

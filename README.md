@@ -14,7 +14,7 @@ Needs macOS 13 or later, Apple silicon or Intel.
 
 | Do this | Like this |
 | --- | --- |
-| Aim and fire | Press on or near your hero, drag back like a slingshot, then let go. A plain click does not fire |
+| Aim and fire | Press on or near your hero, pull the catapult back, then let go. Power and angle show beside it, and your last throw stays as a shadow. A plain click does not fire |
 | Cancel a shot | Right-click or Esc |
 | Pick a hero | Click them or their card, or press 1 to 9 and 0, or Tab |
 | Drive your keep | Arrow buttons, or A and D, before you shoot |
@@ -23,7 +23,17 @@ Needs macOS 13 or later, Apple silicon or Intel.
 | Aim by keyboard | ↑ ↓ angle, ← → power, Space fires |
 | Pause | P or Esc |
 
-You win by knocking out every enemy hero or bringing their castle to 0%. After 28 rounds the healthier castle wins.
+You win by knocking out every enemy hero or bringing their castle to 0%. The last three throws are counted down.
+
+### Game modes
+
+Pick one before a battle. They differ in who wins when both keeps still stand after 28 rounds.
+
+| Mode | Who wins |
+| --- | --- |
+| Conquest (standard) | Whoever destroyed more of the other side. Healing keeps you alive but takes nothing off their score |
+| Three Crowns | A crown each for the healthier castle, the stronger crew and the most destruction: two crowns win |
+| Last Stand | The healthier castle, but nothing heals or repairs from round 23 |
 
 ### Heroes
 
@@ -82,8 +92,8 @@ In the workshop, click a **+** to add a room and click a room to work on it.
 - Every room is a castle level and costs more than the last; ground floor rooms cost double. Tearing one down gives back half.
 - Three heroes to start, a fourth at 9 rooms, then one more for every three, up to 10.
 - There are two spots in the hull, one for offense and one for defense. Under the **Offense** and **Defense** tabs you pick what stands in each from a row of tiles. Hits on the room above a spot wear its gear down, and broken gear stays off for the rest of the battle.
-- **Offense:** Powder Cellar (more damage), Watchtower (longer aim line), War Drums (Royal Fury fills faster), Pitch Cauldron (may set a room alight), Siege Ballista (shoots a bolt every third turn) and Siege Mortar (lobs a shell every fourth).
-- **Defense:** Bulwark Base (stronger ground floor), Bucket Brigade (weaker burn and acid), Repair Crew, Anchor Chains (less shoving), Wool Bales (less harm to heroes), Shield Wall (less damage to rooms), Ward Stone and Gargoyle Sentry (stop shots).
+- **Offense:** Powder Cellar (more damage), Watchtower (longer aim line), War Drums (Royal Fury fills faster), Pitch Cauldron (may set a room alight), Siege Ballista (shoots a bolt every third turn), Siege Mortar (lobs a shell every fourth), Weathercock (less wind on your shots), Sapper Mole (digs under their keep every third turn) and Storm Rod (lightning every fourth).
+- **Defense:** Bulwark Base (stronger ground floor), Bucket Brigade (weaker burn and acid), Repair Crew, Anchor Chains (less shoving), Wool Bales (less harm to heroes), Shield Wall (less damage to rooms), Ward Stone and Gargoyle Sentry (stop shots), Earth Cart (fills the hole under your keep), Smoke Pots (shorter enemy aim line) and Lucky Horseshoe (saves one hero, once).
 
 ### The twists
 
@@ -103,7 +113,7 @@ Wood builds rooms and perks, stone fortifies the walls one room at a time (timbe
 
 ## Online PvP
 
-Choose **Online PvP**, create a room and send the 7-character code. Your friend joins with it, on the same version of the game. Each turn has 25 seconds.
+Choose **Online PvP**, create a room and send the 7-character code. Your friend joins with it, on the same version of the game. The host picks the game mode. Each turn has 25 seconds.
 
 ## Local PvP
 

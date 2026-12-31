@@ -5,18 +5,12 @@ import { CHEST_TYPES } from '../core/chests.js';
 import { HERO_BY_ID } from '../core/data/heroes.js';
 import { xpToNext, rankFor, CURRENCIES } from '../core/economy.js';
 import { castleHealth } from '../core/castle.js';
+import { whyText, percent } from './verdictwords.js';
+import { MODE_BY_ID } from '../core/data/modes.js';
 import { claimableCount } from '../core/quests.js';
 import { showChestOpening } from './screens/rewards.js';
 import { leaveRoom } from './screens/online.js';
 import { play } from '../audio/sound.js';
-
-const WHY = {
-  heroes: 'Every hero on one side was knocked out.',
-  castle: 'A castle was reduced to rubble.',
-  rounds: 'Time ran out: the healthier castle takes it.',
-  forfeit: 'A commander surrendered.',
-  both: 'Both sides fell at once.',
-};
 
 const versus = (state, winner) => h('div', { class: 'versus' }, state.sides.map((s, i) => h(
   'div', { class: i === winner ? 'won' : '' },
@@ -24,6 +18,9 @@ const versus = (state, winner) => h('div', { class: 'versus' }, state.sides.map(
   h('span', null, `Castle ${Math.ceil(castleHealth(s.castle) * 100)}%`),
   h('span', null, `${s.crew.filter((m) => m.alive).length}/${s.crew.length} heroes standing`),
   h('span', null, `${Math.round(s.tally.dmgDealt)} damage dealt`),
+  h('span', null, state.mode === 'crowns'
+    ? `${state.result.standing.held[i]} of 3 crowns`
+    : `${percent(state.result.standing.destroyed[i])} destroyed`),
 )));
 
 function confetti() {
@@ -50,7 +47,7 @@ export function showLocalResults(state, ev, params) {
     h('div', { class: 'rays' }),
     confetti(),
     h('div', { class: 'verdict' }, ev.winner === null ? 'DRAW' : `${state.sides[ev.winner].name} WINS`),
-    h('div', { class: 'why' }, WHY[ev.reason]),
+    h('div', { class: 'why' }, `${MODE_BY_ID[state.mode].name} · ${whyText(state, ev)}`),
     versus(state, ev.winner),
     h('div', { class: 'row' },
       button('Menu', 'plain', () => { el.remove(); show('menu'); }),
@@ -110,7 +107,7 @@ export function showResults(state, ev, outcome, params) {
     won ? h('div', { class: 'rays' }) : null,
     won ? confetti() : null,
     h('div', { class: 'verdict' }, title),
-    h('div', { class: 'why' }, WHY[ev.reason]),
+    h('div', { class: 'why' }, `${MODE_BY_ID[state.mode].name} · ${whyText(state, ev)}`),
     versus(state, ev.winner),
     tiles.length
       ? h('div', { class: 'takings' }, tiles)

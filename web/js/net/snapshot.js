@@ -6,6 +6,7 @@ import { FIELDS } from '../core/data/fields.js';
 import { MAX_WALL } from '../core/walls.js';
 import { PERK_BY_ID } from '../core/data/perks.js';
 import { MIN_BASE, MAX_BASE, MAX_FLOORS, MAX_CREW } from '../core/shape.js';
+import { MODE_BY_ID } from '../core/data/modes.js';
 
 export function packState(state) {
   const { openingEvents, ...rest } = state;
@@ -27,6 +28,7 @@ export function validState(s) {
   try {
     return sane(s)
       && !!BIOME_BY_ID[s.biomeId]
+      && Object.hasOwn(MODE_BY_ID, s.mode)
       && Array.isArray(s.h) && s.h.length === TERRAIN_COLS
       && Array.isArray(s.sides) && s.sides.length === 2
       && s.sides.every((side) => side.castle.cells.length === side.castle.cols * side.castle.rows

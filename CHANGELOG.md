@@ -1,5 +1,32 @@
 # Release notes
 
+## 1.11.0
+
+Aiming
+- A new catapult: pull the leather pouch back and two ropes stretch from a wooden yoke, with your hero's own shot loaded. Power and angle sit on one card beside it, with a gauge.
+- Your last throw stays on screen as a faint shadow with its power and angle, and the card turns gold when you draw the same throw again.
+- The computer draws its catapult back before it fires.
+
+The end of a battle
+- The last three throws are counted down, with whose throw it is and who is ahead.
+- The final throw is watched to the end in slow motion. Then comes the verdict, with the winners celebrating, and a button on to your rewards.
+- When the rounds run out, the figures are read out line by line before the verdict.
+
+Three game modes
+Pick one before a battle: in the war room, Local PvP or an online room. Knocking the other side out still wins in all three.
+- Conquest, now the standard: after round 28, whoever destroyed more of the other side wins. Healing keeps you alive but takes nothing off their score.
+- Three Crowns: a crown each for the healthier castle, the stronger crew and the most destruction. Two crowns win.
+- Last Stand: the healthier castle wins, but nothing heals from round 23.
+
+New gear
+- Offense: Weathercock (wind moves your shots less), Sapper Mole (digs under the other keep every third turn) and Storm Rod (lightning every fourth).
+- Defense: Earth Cart (fills the hole under your keep), Smoke Pots (shortens the enemy's aim line) and Lucky Horseshoe (saves one hero, once).
+
+Workshop
+- The whole keep is shown under the Offense, Defense and Wheels tabs.
+
+Online play needs this version on both Macs.
+
 ## 1.10.0
 
 Choosing your heroes

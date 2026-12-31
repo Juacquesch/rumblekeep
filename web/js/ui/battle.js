@@ -3,6 +3,8 @@ import { h, heroPortrait, bar, clear, icon } from './dom.js';
 import { app, register, show, modal, confirmBox, toast, save } from './app.js';
 import { howToPlay } from './screens/help.js';
 import { showResults, showLocalResults } from './results.js';
+import { createFinale } from './finale.js';
+import { percent } from './verdictwords.js';
 import { guestLoadout } from '../core/guest.js';
 import { leaveRoom } from './screens/online.js';
 import { DT, MAX_ROUNDS, FURY_MAX, clamp } from '../core/config.js';
@@ -12,7 +14,9 @@ import {
 import { syncSigils } from '../core/rings.js';
 import { planShot, planDrive, aiLoadout, aiSkill, aiNextSeed } from '../core/ai.js';
 import { castleHealth } from '../core/castle.js';
-import { MIN_POWER, aimPixels, heroScreen as heroOnScreen, pull, handleAt, aimOverlay } from './slingshot.js';
+import { standing, noHealing, throwsLeft } from '../core/verdict.js';
+import { MODE_BY_ID, CROWNS } from '../core/data/modes.js';
+import { MIN_POWER, aimPixels, heroScreen as heroOnScreen, pull, aimOverlay, idleOverlay, shadowOverlay } from './slingshot.js';
 import { HERO_BY_ID, RARITIES, KINDS } from '../core/data/heroes.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { BANNER_BY_ID } from '../core/data/cosmetics.js';
@@ -58,6 +62,7 @@ function newMatch(params) {
       biomeId: setup.world === 'random' ? undefined : setup.world,
       first: 0,
       rules: { endless: true, rings: setup.rings, events: setup.events, wind: setup.wind },
+      mode: p.siegeMode,
       sides: [{ name: 'You', loadout: toLoadout(mine) }, { name: 'Opponent', loadout: toLoadout(foe) }],
     });
   }
@@ -67,6 +72,7 @@ function newMatch(params) {
   return createBattle({
     seed: aiNextSeed(app.rng),
     biomeId,
+    mode: p.siegeMode,
     sides: [
       { name: p.name, loadout: mine },
       { name: foe.name, loadout: foe, isAI: params.mode === 'ai' },
@@ -113,17 +119,40 @@ function fighterPanel(side, i, mine) {
   const hp = h('div', { class: 'bar hp' }, ghost, fill, text);
   const faces = side.crew.map((m) => h('div', { class: 'face', title: HERO_BY_ID[m.type].name }, heroPortrait(m.type, 26)));
   const fury = bar(0, '', 'fury');
+  const score = h('div', { class: 'score' });
   const el = h('div', { class: `fighter${i ? ' right' : ''}` },
     crest(side.castle.banner),
     h('div', { class: 'body' },
-      h('div', { class: 'name' }, h('b', null, side.name), mine ? h('em', null, 'YOU') : null),
+      h('div', { class: 'name' }, h('b', null, side.name), mine ? h('em', null, 'YOU') : null, score),
       hp,
       h('div', { class: `under${faces.length > 7 ? ' many' : ''}` }, faces, fury)));
   let last = null;
+  let scored = '';
   return {
     el,
-    update(s, active) {
+    update(s, active, mode, now, at) {
       el.classList.toggle('on', active);
+      // What the mode counts besides health: destruction done, or crowns held.
+      const key = mode === 'conquest' ? `${percent(now.destroyed[at])}:${now.leader === at}`
+        : mode === 'crowns' ? CROWNS.map((crown) => now.crowns[crown.id] === at).join() : '';
+      if (key !== scored) {
+        scored = key;
+        clear(score);
+        if (mode === 'conquest') {
+          score.append(h('span', {
+            class: `tally${now.leader === at ? ' ahead' : ''}`,
+            title: `Destroyed ${percent(now.destroyed[at])} of the other side`,
+          }, icon('flame', 14), percent(now.destroyed[at])));
+        } else if (mode === 'crowns') {
+          for (const crown of CROWNS) {
+            const held = now.crowns[crown.id] === at;
+            score.append(h('span', {
+              class: `crown-slot${held ? ' held' : ''}`,
+              title: `${crown.name} crown: ${held ? 'held' : 'not held'}. ${crown.desc}.`,
+            }, icon('crown', 17)));
+          }
+        }
+      }
       const health = castleHealth(s.castle);
       const pct = `${Math.ceil(health * 100)}%`;
       fill.style.width = `${health * 100}%`;
@@ -164,12 +193,14 @@ register('battle', (root, params) => {
     selected: [0, 0],
     aim: null, // { angle, power }
     lastAim: [null, null],
+    release: null, // the catapult snapping back after a shot
     pointer: null, // { mode: 'aim'|'pan', x, y }
     keyAim: null,
     driving: 0,
     fury: false,
     ai: null,
     turnDelay: 0,
+
     hitStop: 0,
     slow: 0, // seconds of slow motion left, for the moments worth watching
     paused: false,
@@ -223,7 +254,8 @@ register('battle', (root, params) => {
   const medallion = h('div', { class: 'medallion' },
     h('div', { class: 'round-box' }, h('small', null, 'ROUND'), roundNumber),
     h('div', { class: 'wind', title: 'Wind pushes your shots' }, h('div', { class: 'gauge' }, gauge), windText),
-    h('div', { class: 'world' }, BIOME_BY_ID[state.biomeId].name),
+    h('div', { class: 'world', title: MODE_BY_ID[state.mode].desc },
+      h('b', null, MODE_BY_ID[state.mode].name), ` · ${BIOME_BY_ID[state.biomeId].name}`),
     chips, clock);
 
   const driveButton = (dir) => h('button', {
@@ -297,15 +329,47 @@ register('battle', (root, params) => {
   }
 
   let bannerTimers = [];
+  let finale = null; // runs from the last throw to the results
   function showBanner(title, sub = '', cls = '', ms = 1600) {
+    if (c.finished) return;
+    raise(h('div', { class: `ribbon ${cls}` }, h('b', null, title), sub ? h('small', null, sub) : null), ms);
+  }
+
+  /** Puts one notice across the field and takes it away again. */
+  function raise(notice, ms) {
     bannerTimers.forEach(clearTimeout);
     clear(banner);
-    const ribbon = h('div', { class: `ribbon ${cls}` }, h('b', null, title), sub ? h('small', null, sub) : null);
-    banner.append(ribbon);
+    banner.append(notice);
     bannerTimers = [
-      setTimeout(() => ribbon.classList.add('leaving'), ms),
-      setTimeout(() => ribbon.remove(), ms + 320),
+      setTimeout(() => notice.classList.add('leaving'), ms),
+      setTimeout(() => notice.remove(), ms + 320),
     ];
+  }
+
+  /** Who is ahead by the rules of this mode, in a few words. */
+  function leadLine() {
+    const now = standing(state);
+    if (state.mode === 'crowns') return `Crowns: ${state.sides[0].name} ${now.held[0]}, ${state.sides[1].name} ${now.held[1]}`;
+    if (now.leader === null) return 'Dead level';
+    const who = mode !== 'local' && !setup && now.leader === mySide ? 'You lead' : `${state.sides[now.leader].name} leads`;
+    const by = state.mode === 'conquest' && now.crowns.destroyed === now.leader ? now.destroyed : now.castle;
+    const what = by === now.destroyed ? 'destruction' : 'castle health';
+    return `${who} on ${what}: ${percent(by[now.leader])} to ${percent(by[1 - now.leader])}`;
+  }
+
+  /** The last three throws are counted down, so that the end never comes as a surprise. */
+  function countDown(left) {
+    const mine = (side) => (mode === 'local' || setup ? side === 0 : side === mySide);
+    const yours = !(mode === 'local' || setup) && state.active === mySide;
+    const whose = yours ? 'Your throw' : `${state.sides[state.active].name}'s throw`;
+    play('toll');
+    raise(h('div', { class: `countdown${left === 1 ? ' final' : ''}` },
+      h('b', null, left === 1 ? 'FINAL THROW' : `${left} THROWS LEFT`),
+      h('div', { class: 'pips', 'aria-hidden': 'true' }, Array.from({ length: left }, (_, k) => h('i', {
+        class: `${mine(k % 2 ? 1 - state.active : state.active) ? 'mine' : 'theirs'}${k ? '' : ' now'}`,
+      }))),
+      h('span', null, whose),
+      h('small', null, leadLine())), 2300);
   }
 
   function beginTurn(side) {
@@ -327,7 +391,10 @@ register('battle', (root, params) => {
     showAll();
     const name = state.sides[side].name;
     const sub = setup ? `Round ${state.round}` : `Round ${state.round} of ${MAX_ROUNDS}`;
-    if (mode === 'local' || setup) {
+    const left = throwsLeft(state, MAX_ROUNDS);
+    if (left <= 3 && !state.rules?.endless && !c.finished) {
+      countDown(left);
+    } else if (mode === 'local' || setup) {
       play('turn');
       showBanner(setup && !side ? 'Your turn' : `${name}'s turn`, sub, side ? 'theirs' : 'mine', 1100);
     } else if (side === mySide) {
@@ -346,6 +413,10 @@ register('battle', (root, params) => {
       }
       handleEvent(scene.fx, ev, state);
       playEvent(ev);
+      if (ev.type === 'fire' && state.shot) {
+        const { side, crew, angle, power } = state.shot;
+        c.release = { side, crew, angle, power, age: 0 };
+      }
       if (ev.type === 'turn' || ev.type === 'over') tools?.landed();
       if (ev.type === 'turn') {
         // Let the last blast be seen before the view moves on.
@@ -375,26 +446,28 @@ register('battle', (root, params) => {
   function finish(ev) {
     if (c.finished) return;
     c.finished = true;
-    c.slow = 1.4;
+    c.slow = 2.2; // the last throw lands in its own time
     c.aim = null;
     c.ai = null;
+    c.pointer = null;
+    c.driving = 0;
+    bannerTimers.forEach(clearTimeout);
+    clear(banner);
+    c.userCamera = true;
     const won = ev.winner === mySide;
     const draw = ev.winner === null;
     const shared = mode === 'local' || !!setup; // nobody at this screen is "the loser"
-    const title = draw ? 'A draw!' : shared ? `${state.sides[ev.winner].name} ${ev.winner === 0 && setup ? 'win' : 'wins'}!` : won ? 'Victory!' : 'Defeat';
-    showBanner(title, '', won || shared ? 'mine' : 'theirs', 2400);
-    play(draw ? 'turn' : won || shared ? 'victory' : 'defeat');
-    if (!draw) {
-      // Close in on the keep that fell.
-      const { W } = viewport();
-      const lost = state.sides[1 - ev.winner].castle;
-      focus(scene, lost.x, lost.y - 110, clamp(W / 1200, zoomLimits(W).min, 1.25));
-      c.userCamera = true;
-    }
+    const celebrate = (then) => {
+      finale = createFinale({ state, scene, root, hud, canvas }, ev, shared ? null : mySide, then);
+    };
 
     // A test is only shown: nothing is booked, paid or remembered.
     if (setup) {
-      c.resultTimer = setTimeout(() => tools.over(title), 1800);
+      const title = draw ? 'A draw!' : `${state.sides[ev.winner].name} ${ev.winner === 0 ? 'win' : 'wins'}!`;
+      celebrate(() => {
+        hud.classList.remove('finale-on'); // the bench tools are wanted again
+        tools.over(title);
+      });
       return;
     }
 
@@ -418,10 +491,10 @@ register('battle', (root, params) => {
       app.profile.settings.tutorialDone = true;
       save();
     }
-    c.resultTimer = setTimeout(() => {
+    celebrate(() => {
       if (mode === 'local') showLocalResults(state, ev, params);
       else showResults(state, ev, outcome, params);
-    }, 2200);
+    });
   }
 
   // ---- Actions ----
@@ -956,6 +1029,11 @@ register('battle', (root, params) => {
     const omen = state.omen && state.round < state.omen.until ? OMENS[state.omen.id] : null;
     if (omen) chips.append(h('div', { class: 'omen-chip', title: omen.desc }, omen.name));
     if (suddenDeath(state)) chips.append(h('div', { class: 'omen-chip hot' }, 'Sudden death'));
+    if (noHealing(state)) chips.append(h('div', { class: 'omen-chip hot' }, 'No healing'));
+    const left = throwsLeft(state, MAX_ROUNDS);
+    if (left <= 3 && !state.rules?.endless && state.phase !== 'over') {
+      chips.append(h('div', { class: 'omen-chip last' }, left === 1 ? 'Final throw' : `${left} throws left`));
+    }
   }
 
   const TIPS = [
@@ -1000,7 +1078,8 @@ register('battle', (root, params) => {
     ].join('~');
     if (key !== c.hudKey) {
       c.hudKey = key;
-      fighters.forEach((f, i) => f.update(state.sides[i], state.active === i && !c.finished));
+      const now = standing(state);
+      fighters.forEach((f, i) => f.update(state.sides[i], state.active === i && !c.finished, state.mode, now, i));
       updateMedallion();
       crewCards(side, live);
       const stuck = s.castle.frozen > 0 ? 'FROZEN' : s.castle.rooted > 0 ? 'SNARED' : null;
@@ -1023,19 +1102,34 @@ register('battle', (root, params) => {
 
   /** What the renderer needs to draw the sling, the ghost of the last shot and the first lesson. */
   function aimView(view) {
-    if (!myTurn()) return;
+    const { W, H } = viewport();
+    if (c.release) {
+      const { side, crew, angle, power, age } = c.release;
+      view.release = { hero: heroScreen(side, crew), angle, power, pixels: aimPixels(W), age };
+    }
+    if (c.finished || state.phase !== 'aim') return;
     const side = state.active;
     const m = hero();
     if (!m?.alive) return;
-    const { W, H } = viewport();
     const at = heroScreen(side, c.selected[side]);
     const facing = state.sides[side].castle.facing;
+    if (!myTurn()) {
+      // The computer draws its catapult back too, so that its shot can be seen coming.
+      const move = c.ai?.stage === 'aim' && c.ai.action;
+      if (move) {
+        const drawn = clamp(1 - c.ai.t / 0.55, 0, 1);
+        view.aim = { ...aimOverlay(scene, state, side, move.crew, { angle: move.angle, power: move.power * drawn }, W, H), path: null, idle: true };
+      }
+      return;
+    }
     const last = c.lastAim[side];
-    if (last) view.ghost = { at: handleAt(at, last, W), power: last.power };
+    const fury = !!c.fury;
+    if (last) view.ghost = shadowOverlay(at, last, facing, W, !c.aim);
     if (c.aim) {
-      view.aim = aimOverlay(scene, state, side, c.selected[side], c.aim, W, H);
-    } else if (c.hintStep === 0 && !c.pointer) {
-      view.lesson = { hero: at, facing, t: c.clock };
+      view.aim = aimOverlay(scene, state, side, c.selected[side], c.aim, W, H, { last, fury });
+    } else {
+      view.aim = idleOverlay(scene, state, side, c.selected[side], W, H, { last, fury });
+      if (c.hintStep === 0 && !c.pointer) view.lesson = { hero: at, facing, t: c.clock };
     }
   }
 
@@ -1107,9 +1201,11 @@ register('battle', (root, params) => {
 
     advance(dt);
     if (!c.paused) c.slow = Math.max(0, c.slow - dt);
+    if (c.release && !c.paused && (c.release.age += dt) > 0.5) c.release = null;
 
     // Between shots the view follows the keeps as they drive, or as the window changes.
     if (state.phase === 'aim' && !c.userCamera && !c.finished && c.turnDelay <= 0 && c.pointer?.mode !== 'aim') showAll();
+    if (finale && !c.paused) finale.update(dt);
 
     // The camera chases whatever is flying unless the player has taken over.
     // A beam is the exception: it joins the two keeps, so the view holds still and shows both.
@@ -1120,13 +1216,17 @@ register('battle', (root, params) => {
       focus(scene, x, Math.min(y + 60, 940), clamp(W / 1500, zoomLimits(W).min, 1.1));
     }
 
+    const cheer = finale?.cheer ?? null;
     const view = {
       // In a test both keeps stand open, so that every hit can be seen.
-      cutaway: setup ? 'both' : cutawaySide(),
+      cutaway: setup ? 'both' : cheer ?? cutawaySide(),
+      cheer,
       selected: cutawaySide() !== null && state.phase === 'aim' ? { side: state.active, crew: c.selected[state.active] } : null,
       shake: settings.shake,
       charge: c.aim?.power || 0,
-      plates: { active: c.finished ? -1 : state.active },
+      plates: c.finished ? null : { active: state.active },
+      bars: !c.finished,
+      tidy: finale?.told || false,
     };
     aimView(view);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1171,7 +1271,7 @@ register('battle', (root, params) => {
     cancelAnimationFrame(raf);
     clearInterval(heartbeat);
     bannerTimers.forEach(clearTimeout);
-    clearTimeout(c.resultTimer);
+    finale?.cancel();
     for (const [target, type, fn] of listeners) target.removeEventListener(type, fn);
     canvas.style.cursor = '';
     app.inBattle = false;

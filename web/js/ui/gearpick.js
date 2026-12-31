@@ -1,7 +1,7 @@
 // Picking what goes on a keep: a row of tiles, each thing drawn as it looks, and the
 // facts about it in a few words.
 import { h, icon } from './dom.js';
-import { GEAR_SHOTS } from '../core/gear.js';
+import { GEAR_SHOTS, GEAR_WORKS } from '../core/gear.js';
 import { drawRunningGear } from '../render/castleart.js';
 
 export const SPOTS = { offense: 'Offense', defense: 'Defense' };
@@ -14,6 +14,12 @@ export const PERK_FACTS = {
   ballista: { when: `Every ${GEAR_SHOTS.ballista.every} turns`, effect: (l) => `${GEAR_SHOTS.ballista.dmg(l)} damage a bolt` },
   pitch: { when: 'After your shot', effect: (l) => `${15 * l}% chance of fire` },
   mortar: { when: `Every ${GEAR_SHOTS.mortar.every} turns`, effect: (l) => `${GEAR_SHOTS.mortar.dmg(l)} damage a shell` },
+  vane: { when: 'Always on', effect: (l) => `Wind moves shots ${15 * l}% less` },
+  sapper: { when: `Every ${GEAR_WORKS.sapper.every} turns`, effect: (l) => `Digs ${GEAR_WORKS.sapper.depth(l)} deep under them` },
+  stormrod: { when: `Every ${GEAR_WORKS.stormrod.every} turns`, effect: (l) => `${GEAR_WORKS.stormrod.dmg(l)} lightning damage` },
+  groundworks: { when: 'Each of your turns', effect: (l) => `Fills ${8 + 5 * l} deep of hole` },
+  smoke: { when: 'Always on', effect: (l) => `Enemy aim line ${12 * l}% shorter` },
+  horseshoe: { when: 'Once a battle', effect: (l) => `Saves a hero with ${5 + 7 * l} health` },
   bulwark: { when: 'Always on', effect: (l) => `Ground floor +${10 * l}% health` },
   buckets: { when: 'Always on', effect: (l) => `Burn and acid ${18 * l}% weaker` },
   crew: { when: 'Each of your turns', effect: (l) => `Patches ${7 * l} health` },

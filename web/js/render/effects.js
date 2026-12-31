@@ -84,6 +84,39 @@ function say(fx, hero, moment, x, y, chance) {
   if (text) add(fx, { type: 'say', x, y: y - 34, life: 1.6, text });
 }
 
+/** A rocket bursting in the sky, for the winners. */
+export function firework(fx, x, y, colors) {
+  add(fx, { type: 'flash', x, y, life: 0.3, size: 44, color: colors[0] });
+  add(fx, { type: 'ring', x, y, life: 0.45, size: 86, color: colors[0] });
+  burst(fx, 40, x, y, (a) => {
+    const speed = rand(90, 320);
+    return {
+      type: 'spark', vx: Math.cos(a) * speed, vy: Math.sin(a) * speed - 40, g: 200,
+      life: rand(0.8, 1.6), size: rand(2.5, 5.5), color: colors[Math.floor(rand(0, colors.length))],
+    };
+  });
+}
+
+/** More of a beaten keep comes apart: for show, its rooms are not touched. */
+export function wreck(fx, state, side) {
+  const { castle } = state.sides[side];
+  const rooms = castle.cells.filter((cell) => !cell.void);
+  if (!rooms.length) return;
+  const cell = rooms[Math.floor(Math.random() * rooms.length)];
+  const rect = cellRect(castle, cell);
+  const at = toWorld(castle, rect.x0 + CELL_W / 2, rect.y0 + CELL_H / 2);
+  add(fx, { type: 'flash', x: at.x, y: at.y, life: 0.24, size: rand(30, 52), color: '#ffc46b' });
+  burst(fx, 6, at.x, at.y, () => ({
+    type: 'smoke', x: at.x + rand(-24, 24), y: at.y + rand(-18, 18), vx: rand(-45, 45), vy: rand(-55, 5),
+    life: rand(0.8, 1.7), size: rand(12, 24), color: 'rgba(150,130,125,0.55)',
+  }));
+  burst(fx, 5, at.x, at.y, () => ({
+    type: 'chunk', vx: rand(-130, 130), vy: rand(-300, -60), g: 900, vr: rand(-9, 9), life: rand(1.2, 2.2), size: rand(8, 13),
+    color: wallColor(cell.wall), floor: heightAt(state.h, at.x + rand(-60, 60)) - 3,
+  }));
+  fx.shake = Math.max(fx.shake, 9);
+}
+
 export function trail(fx, p) {
   if (p.kind === 'beam' || p.kind === 'bee' || p.burrow || p.climb) return;
   add(fx, {
@@ -295,6 +328,29 @@ export function handleEvent(fx, ev, state) {
     case 'gear':
       gearActs(state.sides[ev.side].castle, ev.id);
       break;
+    case 'gearwork': {
+      gearActs(state.sides[ev.side].castle, ev.id);
+      if (ev.id !== 'sapper') break;
+      // The mole can be followed by the earth it throws up on its way across.
+      const steps = 16;
+      for (let i = 1; i <= steps; i++) {
+        const x = ev.x + (ev.to.x - ev.x) * (i / steps);
+        const y = heightAt(state.h, x);
+        for (let n = 0; n < 4; n++) {
+          add(fx, {
+            type: 'debris', x, y, vx: rand(-45, 45), vy: rand(-190, -60), g: 700, t: -(i / steps) * 0.85,
+            life: rand(0.4, 0.7), color: biome.ground.soil, size: rand(4, 8),
+          });
+        }
+      }
+      floatText(fx, ev.to.x, ev.to.y - 70, 'Undermined!', '#ffc06a', 30);
+      break;
+    }
+    case 'lucky':
+      gearActs(state.sides[ev.side].castle, 'horseshoe');
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.6, size: 62, color: '#ffd23f' });
+      floatText(fx, ev.x, ev.y - 44, 'LUCKY!', '#ffe066', 32);
+      break;
     case 'gearshot':
       gearActs(state.sides[ev.side].castle, ev.id);
       add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.22, size: ev.id === 'mortar' ? 46 : 28, color: '#ffe9b0' });
@@ -407,6 +463,7 @@ export function updateEffects(fx, dt) {
   fx.flash = Math.max(0, fx.flash - dt * 1.6);
   for (const p of fx.parts) {
     p.t += dt;
+    if (p.t < 0) continue; // not yet thrown up
     p.vy += p.g * dt;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
@@ -425,6 +482,7 @@ export function updateEffects(fx, dt) {
 
 export function drawEffects(ctx, fx, t) {
   for (const p of fx.parts) {
+    if (p.t < 0) continue;
     const k = 1 - p.t / p.life;
     ctx.save();
     switch (p.type) {

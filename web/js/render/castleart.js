@@ -719,7 +719,7 @@ function spotMark(ctx, x, side) {
 }
 
 /** The two spots in the hull: attack at the front, defence behind it. */
-function spots(ctx, castle, paint, t) {
+function spots(ctx, castle, paint, t, tidy) {
   for (const side of ['defense', 'offense']) {
     const x = portX(castle.base, side) * castle.facing;
     const mount = castle.mounts.find((m) => m.side === side);
@@ -739,9 +739,11 @@ function spots(ctx, castle, paint, t) {
     ctx.save();
     ctx.translate(x, -BASE_PORT_Y - 4);
     ctx.scale(GEAR_SCALE * castle.facing, GEAR_SCALE);
-    drawGear(ctx, id, { t: t + (side === 'offense' ? 1 : 0), age: gearAge(castle, id), broken: !up, trim: paint.roof });
+    drawGear(ctx, id, {
+      t: t + (side === 'offense' ? 1 : 0), age: gearAge(castle, id), broken: !up, trim: paint.roof, used: castle.luck === 0 && id === 'horseshoe' && !!mount,
+    });
     ctx.restore();
-    if (mount && up && mount.hp < mount.max) {
+    if (!tidy && mount && up && mount.hp < mount.max) {
       const share = mount.hp / mount.max;
       rect(ctx, x - 17, -BASE_PORT_Y + 4, 34, 4, 'rgba(20,12,24,0.85)');
       rect(ctx, x - 17, -BASE_PORT_Y + 4, 34 * share, 4, share > 0.55 ? '#6fe05a' : share > 0.25 ? '#ffc43d' : '#ff5a4a');
@@ -806,8 +808,10 @@ function fallingTo(hero, floor) {
 }
 
 function hero_(ctx, castle, x, y, hero, i, opts) {
-  const { t, selected, charge = 0, firing } = opts;
-  drawHero(ctx, hero.type, x + CELL_W / 2 - 2 * castle.facing + (hero.nudge || 0), fallingTo(hero, y + CELL_H - 5), {
+  const { t, selected, charge = 0, firing, cheer } = opts;
+  // Winners hop for joy, each in their own time.
+  const hop = cheer ? Math.abs(Math.sin(t * 7 + i * 1.9)) * 11 : 0;
+  drawHero(ctx, hero.type, x + CELL_W / 2 - 2 * castle.facing + (hero.nudge || 0), fallingTo(hero, y + CELL_H - 5) - hop, {
     facing: castle.facing,
     t,
     phase: i * 1.7,
@@ -885,7 +889,7 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
     ctx.strokeRect(x, y, CELL_W, CELL_H);
   }
   // Your own walls are see-through, so each room shows how much it has left.
-  if (cutaway && !gone && cell.hp < cell.max) {
+  if (cutaway && !opts.tidy && !gone && cell.hp < cell.max) {
     const k = cell.hp / cell.max;
     rect(ctx, x + 7, lid + 3, CELL_W - 14, 4, 'rgba(20,12,24,0.75)');
     rect(ctx, x + 7, lid + 3, (CELL_W - 14) * k, 4, k > 0.55 ? '#6fe05a' : k > 0.25 ? '#ffc43d' : '#ff5a4a');
@@ -910,7 +914,7 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
  */
 export function drawCastle(ctx, side, opts = {}) {
   const { castle, crew } = side;
-  const { t = 0, cutaway = false, selected = -1, charge = 0, firing = null, dome = true } = opts;
+  const { t = 0, cutaway = false, selected = -1, charge = 0, firing = null, dome = true, cheer = false, tidy = false } = opts;
   const paint = PAINT_BY_ID[castle.paint] || PAINT_BY_ID.classic;
   const half = (castle.cols * CELL_W) / 2; // the grid, with a spare column each side
   const base = (castle.base * CELL_W) / 2;
@@ -926,7 +930,7 @@ export function drawCastle(ctx, side, opts = {}) {
     if (hero.alive) heroAt.set(hero.cell, [...(heroAt.get(hero.cell) || []), { hero, i }]);
   });
 
-  const acting = { t, cutaway, selected, charge, firing };
+  const acting = { t, cutaway, selected, charge, firing, cheer, tidy };
   castle.cells.forEach((cell, index) => {
     if (!cell.void) room(ctx, castle, cell, index, heroAt.get(index), acting, paint);
   });
@@ -943,7 +947,7 @@ export function drawCastle(ctx, side, opts = {}) {
 
   plinth(ctx, castle);
   roofworks(ctx, castle, paint, t);
-  spots(ctx, castle, paint, t);
+  spots(ctx, castle, paint, t, tidy);
 
   // Bubble shields sit over their rooms, thinning as they soak up harm.
   castle.cells.forEach((cell) => {

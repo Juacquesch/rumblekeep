@@ -212,12 +212,13 @@ function foundationTab(p) {
 
 const stat = (name, value, max) => h('div', { class: 'stat' }, h('span', null, name), bar(value / max, ''));
 
-/** The keep seen close up, with its two spots to click, above the row of what can be picked. */
+/** The whole keep, with its two spots to click, above the row of what can be picked. */
 function fitOut(p, side, card, tiles) {
   const loadout = loadoutOf(p);
+  // As much of the panel as there is: the keep is shown whole, roofs and all.
   const size = {
-    width: Math.round(Math.max(420, Math.min(720, innerWidth - 500))),
-    height: Math.round(Math.max(210, Math.min(420, innerHeight - 420))),
+    width: Math.round(Math.max(420, Math.min(760, innerWidth - 500))),
+    height: Math.round(Math.max(260, Math.min(680, innerHeight - 372))),
   };
   return h('div', { class: 'fit' },
     h('div', { class: 'columns' },
@@ -228,7 +229,7 @@ function fitOut(p, side, card, tiles) {
           title: `${SPOTS[spot]} spot`,
           'aria-label': `${SPOTS[spot]} spot`,
           onclick: () => show(spot),
-        })), { size, close: true }),
+        })), { size }),
         h('p', { class: 'hint' }, side === 'wheels'
           ? 'Your keep rolls on the wheels you pick below.'
           : 'One spot for offense, one for defense. A hit on the room above wears down what stands in it.')),

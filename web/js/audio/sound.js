@@ -267,6 +267,22 @@ const SOUNDS = {
   defeat: (g) => [0, -2, -5, -9].forEach((n, i) => tone(g, { at: i * 0.3, freq: step(n - 12), type: 'triangle', len: 0.9, gain: 0.13, attack: 0.05, wet: 0.5 })),
   tick: (g) => knock(g, 620, { gain: 0.09 }),
   drive: (g) => air(g, { len: 0.2, gain: 0.13, from: 300, to: 110, attack: 0.04 }),
+  // A firework going off, well up and a little way away.
+  pop: (g) => {
+    air(g, { len: 0.34, gain: 0.11, from: 2600 + Math.random() * 1400, to: 500, type: 'bandpass', attack: 0.004, wet: 0.45 });
+    tone(g, { freq: 150 + Math.random() * 70, to: 60, len: 0.22, gain: 0.1, attack: 0.004, wet: 0.3 });
+  },
+  // A bell that means it: the last throws are being counted.
+  toll: (g) => [[-7, 0], [-7, 0.34]].forEach(([n, at]) => {
+    bell(g, step(n), { at, gain: 0.13, len: 1.4 });
+    tone(g, { at, freq: step(n - 12), type: 'triangle', len: 0.9, gain: 0.09, attack: 0.01, wet: 0.5 });
+  }),
+  // The ropes let go: a low thwack with the leather slapping after it.
+  snap: (g) => {
+    tone(g, { freq: 190, to: 62, type: 'triangle', len: 0.2, gain: 0.2, attack: 0.002 });
+    air(g, { len: 0.12, gain: 0.16, from: 3200, to: 700, type: 'bandpass', attack: 0.002 });
+    knock(g, 300, { at: 0.05, gain: 0.09 });
+  },
   // The sling tightens: the further it is drawn, the higher it sings.
   creak: (g, drawn = 0) => tone(g, { freq: 150 + drawn * 230, to: (150 + drawn * 230) * 1.3, type: 'triangle', len: 0.09, gain: 0.05 + drawn * 0.02, attack: 0.02 }),
 };
@@ -337,13 +353,18 @@ const FIRE_SOUNDS = { ball: 'cannon', arrow: 'twang', bomb: 'cannon', mortar: 'c
 
 export function playEvent(ev) {
   switch (ev.type) {
-    case 'fire': play(FIRE_SOUNDS[ev.kind] || 'magic'); break;
+    case 'fire':
+      play('snap');
+      play(FIRE_SOUNDS[ev.kind] || 'magic');
+      break;
     case 'explosion': play(ev.kind === 'pixie' || ev.kind === 'arrow' ? 'hit' : 'boom'); break;
     case 'sear': if (ev.on !== 'air') play('sizzle'); break;
     case 'breach': play('crack'); break;
     case 'damage': if (ev.target === 'room') play('crumble'); break;
     case 'collapse': play('collapse'); break;
     case 'perkdown': play('crack'); break;
+    case 'gearwork': play(ev.id === 'sapper' ? 'crumble' : 'zap'); break;
+    case 'lucky': play('heal'); break;
     case 'gearshot': play(ev.id === 'mortar' ? 'cannon' : 'twang'); break;
     case 'death': play('death'); break;
     case 'lightning': play('thunder'); break;

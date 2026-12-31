@@ -145,6 +145,7 @@ export function buildCastle(loadout, side, x) {
     paint: loadout.paint,
     banner: loadout.banner,
     ward: ward ? Math.ceil(ward / 2) : 0,
+    luck: loadout.perks.horseshoe ? 1 : 0,
     driveLeft: 0,
     rooted: 0,
     frozen: 0,

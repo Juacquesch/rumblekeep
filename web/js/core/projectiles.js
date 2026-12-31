@@ -14,6 +14,7 @@ import { ringAt, secondHelping } from './rings.js';
 import { MAX_WALL, cover, isBroken, isCut, pieceAt } from './walls.js';
 import { canStand } from './structure.js';
 import { flightOf, fly, startBurrow, burrowStep } from './flight.js';
+import { noHealing } from './verdict.js';
 import { chance, range } from './rng.js';
 
 const SNOWBALL = 9; // radius of a fresh snowball
@@ -544,7 +545,7 @@ export function tickHazards(state, side, events) {
 function drain(state, side, amount, from, events) {
   const s = state.sides[side];
   const worst = s.crew.filter((h) => h.alive && h.hp < h.max).sort((a, b) => a.hp / a.max - b.hp / b.max)[0];
-  if (!worst || amount < 1) return;
+  if (!worst || amount < 1 || noHealing(state)) return;
   const gain = Math.min(worst.max - worst.hp, Math.round(amount));
   worst.hp += gain;
   events.push({ type: 'drain', from, to: heroPos(s.castle, worst), amount: gain, side });
@@ -563,35 +564,42 @@ function raiseShield(state, p, events) {
   events.push({ type: 'shield', x: p.x, y: p.y, side: p.side, rooms });
 }
 
+/** Says so when a heal comes too late to count. */
+const tooLate = (x, y) => ({ type: 'text', x, y: y - 30, text: 'No healing!', color: '#ff8a7a' });
+
 export function repairCastle(state, side, x, y, amount, events) {
   const { castle } = state.sides[side];
+  const barred = noHealing(state);
   let total = 0;
   eachInBlast(state, x, y, 110, (s, i) => {
     if (s !== side) return;
     const cell = castle.cells[i];
     // Rooms are visited from the ground up, so a fallen column is rebuilt in order.
     if (cell.hp <= 0 && !canStand(castle, i)) return;
-    total += mendCell(cell, amount);
+    if (!barred) total += mendCell(cell, amount);
+    // Flames are still put out: that is no repair.
     cell.burn = 0;
     cell.acid = 0;
   });
-  events.push({ type: 'repair', x, y, side, amount: total });
+  events.push(barred ? tooLate(x, y) : { type: 'repair', x, y, side, amount: total });
   return total;
 }
 
 export function healCrew(state, side, amount, events) {
   const s = state.sides[side];
+  const barred = noHealing(state);
   let total = 0;
   for (const hero of s.crew) {
     if (!hero.alive) continue;
     const before = hero.hp;
-    hero.hp = Math.min(hero.max, hero.hp + Math.round(amount));
+    if (!barred) hero.hp = Math.min(hero.max, hero.hp + Math.round(amount));
     hero.burn = 0;
     hero.stun = 0;
     total += hero.hp - before;
     const p = heroPos(s.castle, hero);
-    events.push({ type: 'heal', x: p.x, y: p.y, amount: hero.hp - before, side });
+    if (!barred) events.push({ type: 'heal', x: p.x, y: p.y, amount: hero.hp - before, side });
   }
+  if (barred) events.push(tooLate(s.castle.x, s.castle.y - 120));
   return total;
 }
 
@@ -1122,6 +1130,20 @@ export function stepDelayed(state, d, events) {
   else if (d.type === 'wish') dropStar(state, d);
   else if (d.type === 'comet') dropComet(state, d);
   else if (d.type === 'vortex') vortexPulse(state, d, events);
+  else if (d.type === 'sap') undermine(state, d, events);
+}
+
+/** The mole arrives: the ground goes from under the keep and its footing is shaken. */
+function undermine(state, d, events) {
+  const foe = 1 - d.side;
+  const { castle } = state.sides[foe];
+  events.push({ type: 'erupt', x: d.x, y: heightAt(state.h, d.x) });
+  pit(state.h, d.x, 100, d.depth);
+  castle.cells.forEach((cell, i) => {
+    if (cell.r !== 0 || cell.hp <= 0 || Math.abs(cellCentre(castle, i).x - d.x) > 80) return;
+    damageCell(state, foe, i, d.dmg, d.side, events);
+  });
+  settleCastle(state, foe, d.side, events);
 }
 
 /** One of the stars a wish brings down, falling a little towards the enemy. */

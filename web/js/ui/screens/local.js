@@ -12,6 +12,7 @@ import { gearIcon } from '../gearicon.js';
 import { tileRow, SPOTS } from '../gearpick.js';
 import { keepEditor, editorSize, worldPicker, chosenWorld, letGo } from '../keep.js';
 import { heroDetail } from '../herodetail.js';
+import { modePicker } from '../modepicker.js';
 
 const tidy = (name) => name.replace(/[<>\u0000-\u001f]/g, '').slice(0, 20);
 
@@ -126,6 +127,8 @@ register('local', (root, params) => {
           // Upgrades are bought on the Heroes screen; both players share them.
           heroDetail(p, chosen, { keep: editor.tools, train: false })) : h('div', { class: 'scroll' },
           h('p', { class: 'hint', style: 'margin-top:0' }, 'Both keeps have your upgrades. Each player picks their own crew and gear. No rewards or records.'),
+          h('h2', null, 'Game mode'),
+          modePicker(p.siegeMode, (id) => { p.siegeMode = id; save(); }),
           choose('Wheels', side.wheels, Object.keys(p.wheels.owned).map((id) => ({ id, name: `${WHEEL_BY_ID[id].name} ${p.wheels.owned[id]}` })), side.setWheels),
           choose('Castle paint', side.paint, owned('paint', PAINTS), (id) => side.setLook('paint', id)),
           choose('Banner', side.banner, owned('banner', BANNERS), (id) => side.setLook('banner', id)),
