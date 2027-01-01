@@ -39,10 +39,15 @@ function createBackdrop(seed, loadout) {
 let backdrop = null;
 const backdropSeed = (Math.random() * 1e9) >>> 0;
 let backdropKey = '';
+let keyAge = 0;
+let spare = false;
 let last = performance.now();
 
 function idle(now) {
   requestAnimationFrame(idle);
+  // Away from the menu the scene is only a backdrop behind panels: half the frames will do.
+  spare = !spare;
+  if (spare && app.current !== 'menu' && backdrop) return;
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (app.inBattle) {
@@ -56,13 +61,19 @@ function idle(now) {
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
   }
-  // Rebuilt after an upgrade or a change of crew, in the same world.
-  const loadout = loadoutOf(app.profile);
-  const key = JSON.stringify(loadout);
-  const fresh = !backdrop || key !== backdropKey;
-  if (fresh) {
-    backdropKey = key;
-    backdrop = createBackdrop(backdropSeed, loadout);
+  // Rebuilt after an upgrade or a change of crew, in the same world. Looking a few times
+  // a second is plenty.
+  let fresh = false;
+  keyAge += dt;
+  if (!backdrop || keyAge > 0.2) {
+    keyAge = 0;
+    const loadout = loadoutOf(app.profile);
+    const key = JSON.stringify(loadout);
+    fresh = !backdrop || key !== backdropKey;
+    if (fresh) {
+      backdropKey = key;
+      backdrop = createBackdrop(backdropSeed, loadout);
+    }
   }
   backdrop.clock += dt;
   const keep = backdrop.state.sides[0].castle;

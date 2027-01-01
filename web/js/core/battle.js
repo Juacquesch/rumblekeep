@@ -12,7 +12,7 @@ import { HERO_BY_ID, heroPower } from './data/heroes.js';
 import { heightAt, carve, mound, fill } from './terrain.js';
 import {
   sanitizeLoadout, buildCastle, buildCrew, settle, driveCastle, heroPos, cellCentre,
-  castleHealth, inLiquid, mountPos, castleWidth,
+  castleHealth, inLiquid, castleWidth,
 } from './castle.js';
 import { newTally, damageCell, damageHero, settleCastle, mendCell } from './damage.js';
 import { makeProjectile, stepProjectile, stepDelayed, tickHazards } from './projectiles.js';

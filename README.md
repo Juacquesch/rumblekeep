@@ -14,7 +14,7 @@ Needs macOS 13 or later, Apple silicon or Intel.
 
 | Do this | Like this |
 | --- | --- |
-| Aim and fire | Press on or near your hero, drag back, then let go. Power, angle and your last throw read in a fixed panel under your banner. A plain click does not fire |
+| Aim and fire | Press on or near your hero, drag back, then let go. A ring around your hero fills with power and marks the angle, with your last throw left on it to match. A plain click does not fire |
 | Cancel a shot | Right-click or Esc |
 | Pick a hero | Click them or their card, or press 1 to 9 and 0, or Tab. A new turn keeps whoever you threw with; a battle starts on your most used |
 | Drive your keep | Arrow buttons, or A and D, before you shoot |
@@ -97,9 +97,24 @@ In the workshop, click a **+** to add a room and click a room to work on it.
 - **Offense:** Powder Cellar (more damage), Watchtower (longer aim line), War Drums (Royal Fury fills faster), Pitch Cauldron (may set a room alight), Siege Ballista (shoots a bolt every third turn), Siege Mortar (lobs a shell every fourth), Weathercock (less wind on your shots), Sapper Mole (digs under their keep every third turn) and Storm Rod (lightning every fourth).
 - **Defense:** Bulwark Base (stronger ground floor), Bucket Brigade (weaker burn and acid), Repair Crew, Anchor Chains (less shoving), Wool Bales (less harm to heroes), Shield Wall (less damage to rooms), Ward Stone and Gargoyle Sentry (stop shots), Earth Cart (fills the hole under your keep), Smoke Pots (shorter enemy aim line) and Lucky Horseshoe (saves one hero, once).
 
+### The computer
+
+Pick how good a fight you want in the war room. Harder rivals aim truer and upgrade harder, and a win over them pays more: coins, materials, cards, chests, experience and rank.
+
+| Level | What it is like | Pay |
+| --- | --- | --- |
+| Squire | Learning the ropes, and often wide of the mark | 0.7× |
+| Knight | A fair fight (where you start) | 1× |
+| Warlord | Aims well and rarely wastes a throw | 1.5× |
+| Legend | Hardly ever misses | 2.2× |
+
+### The worlds
+
+Thirteen of them, each with its own ground, weather and music: Verdant Vale, Frostfang Reach, Emberfall Crags, Glowcap Hollow, Amethyst Depths, Skyreach Isles, Sunscar Dunes, Moonwillow Mire, Blossomfall Terraces, Rustleaf Hollow, Sugarloaf Fields, Coral Cove and Stormfell Moor. Pick one, or leave it to chance.
+
 ### The twists
 
-- **Wandering rings and hazards** drift about between the keeps. Every ring a shot flies through counts, so they stack: split it, split it again, then make it all mighty. Rings marked **ALL** (might, blaze, leech) bless every shot of that throw, castle weapons included. Others add a bounce, a homing nose, a burst of bomblets, frost or a lightning strike. Clouds hex, slow, shrink or bounce you back. A ring is gone once used.
+- **Wandering rings and hazards** drift about between the keeps. Every ring a shot flies through counts, so they stack: split it, split it again, then make it all mighty. Rings marked **ALL** (might, blaze, leech) bless every shot of that throw, castle weapons included. Others add a bounce, a homing nose, a burst of bomblets, frost or a lightning strike. Clouds hex, slow, shrink or bounce you back. A ring is gone once used, and one nobody uses is gone after two rounds, so the sky never fills up.
 - **Castle weapons** (ballista, mortar, sapper mole, storm rod) load every few turns and go off with your own throw, on the same angle. A blue line shows where the loaded ones will fly.
 - **Ground sigils**: yours alone, and only for that turn. Drive onto it to raise its ring in front of your keep; the other side gets one on their turn.
 - **Walls break piece by piece.** A gap can show who is hiding behind it, and a shot through the gap hits them.
@@ -108,7 +123,7 @@ In the workshop, click a **+** to add a room and click a room to work on it.
 - **Omens** at rounds 7, 13 and 19: meteors, gales, a low moon, fog, blessings, quakes or a treasure drake.
 - **Royal Fury** builds as you deal and take damage.
 - **Treasure balloons** drift past; pop one for extra loot.
-- **The ground remembers.** Craters strand heavy keeps, and a mason's rampart can block the road.
+- **The ground remembers.** Craters slide in until they can be driven out of, though spiked wheels still take a bank that stops others. A spot can only be blasted so deep, and a mason's rampart can block the road.
 
 ### Between battles
 

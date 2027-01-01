@@ -3,9 +3,8 @@
 // does, and moves when its rule takes effect.
 import { rr, circle, poly, inked, star, flame, INK } from './draw.js';
 
-/** How wide and tall one of these is drawn; a keep shrinks them when two share a room. */
+/** How wide one of these is drawn; a keep shrinks them when two share a room. */
 export const GEAR_W = 44;
-export const GEAR_H = 28;
 
 const WOOD = '#a06a3a';
 const WOOD_DARK = '#7a4f2c';

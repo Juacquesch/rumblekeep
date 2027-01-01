@@ -535,5 +535,4 @@ export function aiLoadout(player, rng, difficulty = DEFAULT_DIFFICULTY) {
   };
 }
 
-export const heroName = (id) => (HERO_BY_ID[id] ? HERO_BY_ID[id].name : id);
 export const aiNextSeed = (rng) => Math.floor(next(rng) * 0xffffffff) >>> 0;

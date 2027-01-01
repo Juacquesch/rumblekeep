@@ -58,8 +58,6 @@ export function icon(name, size = 20) {
   return el;
 }
 
-export const hasIcon = (name) => !!ICONS[name];
-
 /**
  * Lays the word along a gentle arch, letter by letter. Widths are measured in whichever
  * rounded face this Mac or browser actually has, so it always fits.
