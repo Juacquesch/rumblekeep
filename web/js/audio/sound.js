@@ -358,7 +358,7 @@ export async function renderSound(name, seconds = 2.5, sampleRate = 44100) {
 
 const FIRE_SOUNDS = { ball: 'cannon', arrow: 'twang', bomb: 'cannon', mortar: 'cannon', pixie: 'pixie', beam: 'beam', drill: 'cannon', egg: 'cannon', roller: 'cannon', hive: 'buzz', phoenix: 'phoenix',
   boomerang: 'whoosh', hopper: 'whoosh', rocket: 'rocket', puffer: 'blub', acorn: 'whoosh', anchor: 'clank', bats: 'squeak',
-  worm: 'cannon', phantom: 'spooky', chain: 'zap', bubble: 'blub', saw: 'sawcut', vortex: 'void',
+  worm: 'cannon', phantom: 'spooky', chain: 'zap', bubble: 'blub', saw: 'sawcut', vortex: 'void', pinball: 'whoosh', frost: 'whoosh',
 };
 
 export function playEvent(ev) {
@@ -386,7 +386,12 @@ export function playEvent(ev) {
     case 'loot': case 'sigil': play('coin'); break;
     case 'swarm': play('buzz'); break;
     case 'sting': play('sting'); break;
-    case 'wish': play('ring'); break;
+    case 'ricochet': play('ring'); break;
+    case 'crush': play('crack'); break;
+    case 'crackers': play('rocket'); break;
+    case 'split': play('whoosh'); break;
+    case 'rise': play('phoenix'); break;
+    case 'drip': play('sizzle'); break;
     case 'flare': play('ring'); break;
     case 'vortex': play('void'); break;
     case 'boo': play('spooky'); break;

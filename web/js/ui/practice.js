@@ -136,9 +136,13 @@ export function openRange(type) {
       acc = 0;
       state.ringT += dt;
     }
-    if (state.phase === 'done' && !fuse && state.hazards.some((z) => z.type === 'acorn')) {
+    // What waits for your next turn is given a moment to be seen before it happens.
+    const waiting = state.phase === 'done' && !fuse && state.hazards.find((z) => z.type === 'acorn' || z.type === 'drip');
+    if (waiting) {
       fuse = 1.3;
-      report.textContent = 'Tick… tick… it goes off when your next turn begins.';
+      report.textContent = waiting.type === 'drip'
+        ? 'The acid eats down a floor when your next turn begins.'
+        : 'Tick… tick… it goes off when your next turn begins.';
     }
     if (fuse > dt) fuse -= dt;
     else if (state.phase === 'done') {

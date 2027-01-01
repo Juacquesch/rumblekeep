@@ -1021,8 +1021,10 @@ export function drawHeroBars(ctx, side, opts) {
     const trail = trailing(hero, hero.hp, hero.max); // watched even while hidden
     if (!cutaway && cover(castle.cells[hero.cell]) >= 1) return;
     const p = heroPos(castle, hero);
+    // Two squeezed into one spot get their bars one above the other, so both can be read.
+    const above = crew.slice(0, i).filter((other) => other.alive && other.cell === hero.cell).length;
     // Your own unhurt heroes need no bar; an enemy seen through a gap always gets one.
-    if (!cutaway || trail < hero.max) heroBar(ctx, p.x, p.y - 38, hero, trail);
+    if (!cutaway || trail < hero.max) heroBar(ctx, p.x, p.y - 38 - above * 13, hero, trail);
     if (cutaway && selected === i) {
       const bounce = Math.sin(performance.now() / 160) * 3;
       poly(ctx, [[p.x - 8, p.y - 62 + bounce], [p.x + 8, p.y - 62 + bounce], [p.x, p.y - 50 + bounce]]);

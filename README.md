@@ -41,37 +41,37 @@ Pick one before a battle. They differ in who wins when both keeps still stand af
 
 | Hero | Creature | Rarity | Their shot |
 | --- | --- | --- | --- |
-| Brom | Ogre Cannoneer | common | One heavy iron ball on a high arc. |
-| Wren | Pixie | common | Five motes of pixie dust that drift on the wind and slip through gaps. |
-| Sorrel | Fox Archer | common | One quick arrow that flies nearly flat: light on walls, sharp on anyone showing. |
+| Brom | Ogre Cannoneer | common | A heavy iron ball that crashes through into the room below. |
+| Wren | Pixie | common | Five motes of pixie dust that snake around each other and slip through gaps. |
+| Sorrel | Fox Archer | common | A quick flat arrow. A dead hit on a hero is a bullseye. |
 | Joss | Boomerang Joey | common | A boomerang that swings back, so it can hit the back of a keep. |
 | Clover | Bomb Bunny | common | A carrot bomb that goes off, hops on and goes off again. |
-| Bandit | Firework Raccoon | common | A firework that flies dead straight, then drops hard. |
+| Bandit | Firework Raccoon | common | A firework that flies dead straight, drops hard and throws off hopping crackers. |
 | Sela | Caped Marksman | rare | A laser from the eyes that bores into a room and scorches its neighbours above and below. |
 | Pippa | Goblin Bombardier | rare | Bouncing keg with a huge blast. |
 | Tock | Mole Tinker | rare | Drilling charge for the ground under their wheels. |
-| Hemlock | Toad Alchemist | rare | Two flasks of acid that make rooms take more damage. |
+| Hemlock | Toad Alchemist | rare | A flask of acid that weakens rooms, then eats down through the floors on your next turns. |
 | Ivy | Sapling Druid | rare | Seed that heals your heroes or snares their wheels. |
 | Pim | Snowball Penguin | rare | A snowball that rolls along the ground into the foot of the keep. |
 | Bodil | Bear Beekeeper | rare | A hive that bursts into six bees, which go looking for heroes. |
 | Bloop | Pufferfish | rare | Floats over and bursts, flinging spikes all round. |
 | Nutmeg | Acorn Squirrel | rare | A ticking acorn that sticks, and goes off when your next turn begins. |
-| Pinch | Anchor Crab | rare | An anchor that hauls their keep towards you. |
+| Pinch | Anchor Crab | rare | An anchor that stops at the top of its arc, drops through the roof and hauls the keep in. |
 | Vesper | Vampire Bat | rare | Three bats that swerve at heroes and heal yours with the harm they do. |
 | Dusty | Sandworm | rare | Burrows on after landing and comes up under the keep. |
 | Mortimer | Gnome Mason | epic | Mortar that repairs your keep, or raises a rampart just ahead of it. |
-| Ignatius | Imp Pyromancer | epic | Three fireballs that keep burning. |
-| Yrsa | Yeti Frostweaver | epic | Three icicles that freeze wheels and stun. |
-| Zephyr | Gale Djinn | epic | Gust that shoves a whole keep. |
-| Mirela | Star Cat | epic | A wishing star, then four more raining on the same spot. |
+| Ignatius | Imp Pyromancer | epic | Three fireballs whose fire climbs to the next room. |
+| Yrsa | Yeti Frostweaver | epic | Three ice lances that skip off the ground, freeze wheels and stun. |
+| Zephyr | Gale Djinn | epic | A whirlwind that loops the loop and shoves a whole keep. |
+| Mirela | Star Cat | epic | A star that breaks in and ricochets from room to room. |
 | Wisp | Little Ghost | epic | Passes through walls and finds whoever is hiding. |
 | Zizi | Spark Eel | epic | A spark that arcs on to three more targets. |
 | Shelby | Shield Turtle | epic | A bubble that shields your own rooms for three turns. |
 | Timber | Buzzsaw Beaver | epic | A saw blade that rolls up and climbs the wall, cutting as it goes. |
 | Morel | Mushroom Witch | epic | A spore cloud that keeps gnawing for three turns. |
-| Kaz | Drake Whelp | legendary | Egg that splits into three hatchlings. |
+| Kaz | Drake Whelp | legendary | An egg whose hatchling flies on and rains fire along the roof. |
 | Thora | Storm Unicorn | legendary | Lightning straight down through the floors. |
-| Ember | Little Phoenix | legendary | A firebird that flies through two rooms before bursting. |
+| Ember | Little Phoenix | legendary | A firebird that bores through two rooms, then loops back for a second strike. |
 | Oona | Comet Owl | legendary | A small flare, then meteors all along either side of it. |
 | Nox | Void Jelly | legendary | A hole in the sky that grinds, then drags the keep in. |
 
@@ -79,7 +79,7 @@ Pick one before a battle. They differ in who wins when both keeps still stand af
 
 **Test character**, in a hero's details, puts them on a practice range against a copy of your own keep, even before you have recruited them.
 
-Heroes are balanced so that no rarity runs away with a match: rarer ones play differently and hit only a shade harder. Levels are what make a hero strong. The computer brings as many heroes as you do, each as rare as one of yours and never higher in level.
+Heroes are balanced so that no rarity runs away with a match: rarer ones play differently and hit only a shade harder, and those that heal, freeze or push hit a little softer for it. The figures on a hero's card are what one good shot does, with fire, acid and bounces counted in. Levels are what make a hero strong. The computer brings as many heroes as you do, each as rare as one of yours and never higher in level.
 
 ### The laser
 
@@ -174,7 +174,7 @@ Where to look:
 | Music | `web/js/audio/score.js` |
 | Mac window, menus, updater | `mac/Sources/` |
 
-`node tests/sim.mjs 20` plays computer against computer, which is handy after balance changes.
+`node tests/sim.mjs 20` plays computer against computer, which is handy after balance changes. `node tests/balance.mjs` measures what every hero's shot really does and flags any that has run away from the rest.
 
 ### Releasing an update
 

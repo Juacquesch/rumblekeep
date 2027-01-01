@@ -1,5 +1,30 @@
 # Release notes
 
+## 1.13.0
+
+New shots
+- Brom's iron ball crashes on into the room below.
+- Wren's pixie motes weave around each other in flight.
+- Sorrel scores a bullseye on a dead hit.
+- Bandit's rocket throws off crackers that hop about and pop.
+- Hemlock throws one big flask, and the acid drips down a floor on each of your next turns.
+- Ignatius's fire climbs on to the next room.
+- Yrsa's ice lances skip off the ground.
+- Zephyr's whirlwind loops the loop.
+- Mirela's star breaks in and ricochets from room to room.
+- Kaz's egg hatches at the top of its arc, and the hatchling strafes their roof.
+- Ember rises from her own blast, loops round and strikes again.
+- Pinch's anchor stops at the top of its arc and plunges through the roof.
+
+Balance
+- Every hero's damage has been measured and reset so that none runs away with a match. Several are weaker than before (the fire heroes, the beam, Mushroom Witch) and several stronger (Penguin, Comet Owl, Bomb Bunny, Beekeeper).
+- Hero cards now show what one good shot really does, fire and acid included, and their diagrams fly the real path.
+
+Fixes
+- A hero whose floor gives way no longer ends up in the same room as another. They scramble on to the nearest free spot; two only squeeze together when the keep is so ruined that no spot is left.
+
+Online play needs this version on both Macs.
+
 ## 1.12.0
 
 Aiming

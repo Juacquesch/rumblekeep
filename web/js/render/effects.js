@@ -170,7 +170,7 @@ export function handleEvent(fx, ev, state) {
             : ev.kind === 'storm' ? ['#b9a8ff', '#fff6a8', '#ffffff']
               : ev.kind === 'roller' ? ['#ffffff', '#cfeeff', '#9fd6ff']
               : ev.kind === 'hive' ? ['#ffd65a', '#f2a018', '#fff2b0']
-              : ev.kind === 'starfall' || ev.kind === 'star' ? ['#fff2a8', '#c9a8ff', '#ffffff']
+              : ev.kind === 'pinball' || ev.kind === 'star' ? ['#fff2a8', '#c9a8ff', '#ffffff']
               : ev.kind === 'gust' ? ['#ffffff', '#d8efff', '#ffffff']
                 : PALETTES[ev.kind] || ['#ffd23f', '#ff8a2a', '#ff4d2a'];
       add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.26, size: r * 1.35, color: palette[0] });
@@ -264,9 +264,24 @@ export function handleEvent(fx, ev, state) {
     case 'sting':
       burst(fx, 6, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(40, 130), vy: Math.sin(a) * rand(40, 130), g: 300, life: rand(0.2, 0.4), color: '#ffd65a', size: rand(2, 3.5) }));
       break;
-    case 'wish':
-      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.6, size: 90, color: '#fff2a8' });
-      burst(fx, 16, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(30, 120), vy: -rand(120, 420), g: 300, life: rand(0.4, 0.9), color: Math.random() < 0.5 ? '#fff2a8' : '#c9a8ff', size: rand(2.5, 4.5) }));
+    case 'ricochet':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.5, size: 60, color: '#fff2a8' });
+      floatText(fx, ev.x, ev.y - 34, 'Boing!', '#fff2a8', 24);
+      break;
+    case 'crush':
+      burst(fx, 12, ev.x, ev.y, () => ({ type: 'debris', vx: rand(-130, 130), vy: rand(-60, 190), g: 700, life: rand(0.4, 0.9), color: biome.ground.deep, size: rand(4, 8) }));
+      floatText(fx, ev.x, ev.y, 'CRUNCH!', '#dfe8f5', 26);
+      fx.shake = Math.max(fx.shake, 10);
+      break;
+    case 'crackers':
+      burst(fx, 18, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(60, 210), vy: Math.sin(a) * rand(60, 210) - 80, g: 420, life: rand(0.3, 0.7), color: ['#ffe36e', '#ff6a8a', '#7fd0ff'][Math.floor(rand(0, 3))], size: rand(2.4, 4.4) }));
+      break;
+    case 'rise':
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.35, size: 70, color: '#ffb13d' });
+      floatText(fx, ev.x, ev.y - 60, 'Reborn!', '#ffcf5a', 28);
+      break;
+    case 'drip':
+      burst(fx, 10, ev.x, ev.y, () => ({ type: 'spark', vx: rand(-70, 70), vy: rand(-90, 30), g: 520, life: rand(0.3, 0.7), color: Math.random() < 0.5 ? '#c9ff6a' : '#7ac62b', size: rand(2.4, 4.6) }));
       break;
     case 'split':
       add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.25, size: 46, color: '#9ff5d8' });

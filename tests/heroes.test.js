@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createBattle, fire, step, resolveAll, practiceAgain } from '../web/js/core/battle.js';
 import { aiLoadout } from '../web/js/core/ai.js';
 import { HEROES, HERO_BY_ID, RARITIES } from '../web/js/core/data/heroes.js';
+import { flightOf, fly } from '../web/js/core/flight.js';
 import { block, crewLimit } from '../web/js/core/shape.js';
 import { makeRng } from '../web/js/core/rng.js';
 import { packState, validState } from '../web/js/net/snapshot.js';
@@ -126,5 +127,102 @@ test('every hero can fight a turn against the real rules without leaving the gam
     resolveAll(st);
     play(st, 34, 0.75);
     assert.ok(validState(packState(st)), def.id);
+  }
+});
+
+/** The path a hero's shot takes through empty air, point by point. */
+function path(type, elevation, seconds, changes = {}) {
+  const spec = { ...HERO_BY_ID[type].shot, ...changes };
+  const a = (-elevation * Math.PI) / 180;
+  const p = flightOf(spec, 0, 0, a, spec.speed * 0.6);
+  const sky = { wind: 0, gravityMult: 1 };
+  const points = [];
+  for (let n = 0; n < seconds * 60; n++) {
+    fly(sky, p);
+    points.push({ x: p.x, y: p.y });
+  }
+  return points;
+}
+
+test('pixie motes snake to either side of their arc without leaving it', () => {
+  const woven = path('bowyer', 30, 1);
+  const plain = path('bowyer', 30, 1, { weave: 0 });
+  const apart = woven.map((p, i) => Math.hypot(p.x - plain[i].x, p.y - plain[i].y));
+  assert.ok(Math.max(...apart) > 20);
+  assert.ok(Math.max(...apart) <= 2 * HERO_BY_ID.bowyer.shot.weave + 12);
+});
+
+test('a whirlwind loops: for a moment it is going backwards', () => {
+  const points = path('gale', 35, 1.2);
+  assert.ok(points.some((p, i) => i > 0 && p.x < points[i - 1].x));
+  assert.ok(points.at(-1).x > 300, 'and still gets where it was going');
+});
+
+test('an anchor drops straight down from the top of its arc', () => {
+  const points = path('crab', 50, 2);
+  const top = points.reduce((best, p, i) => (p.y < points[best].y ? i : best), 0);
+  assert.ok(points.slice(top + 2).every((p) => Math.abs(p.x - points[top + 2].x) < 1e-6));
+});
+
+test('an iron ball carries on into the room below', () => {
+  findShot('cannoneer', saw('crush'));
+});
+
+test('a dead hit with an arrow is a bullseye', () => {
+  for (let elevation = 2; elevation <= 40; elevation += 1) {
+    for (const power of [0.6, 0.7, 0.8, 0.9]) {
+      const st = range('fox');
+      // The wall in front of them has already been knocked through.
+      for (const cell of st.sides[1].castle.cells) cell.broken = 0xffff;
+      if (play(st, elevation, power).some((e) => e.text === 'Bullseye!')) return;
+    }
+  }
+  assert.fail('never hit anyone square');
+});
+
+test('a firework throws off crackers that pop after it', () => {
+  findShot('raccoon', (s, e) => e.some((x) => x.type === 'crackers') && e.filter((x) => x.type === 'explosion').length >= 3);
+});
+
+test('acid eats down a floor on each of the thrower’s turns', () => {
+  const { st } = findShot('alchemist', (s) => s.hazards.some((z) => z.type === 'drip' && z.row >= 2));
+  assert.ok(validState({ ...packState(st), phase: 'aim' }), 'a friend can be told about it');
+  const row = st.hazards[0].row;
+  const events = [];
+  practiceAgain(st, events);
+  assert.ok(events.some((e) => e.type === 'drip'));
+  assert.equal(st.hazards[0].row, row - 1);
+  st.phase = 'done';
+  practiceAgain(st);
+  assert.equal(st.hazards.length, 0);
+});
+
+test('a wildfire climbs into the room above', () => {
+  const { st } = findShot('pyromancer', (s) => s.sides[1].castle.cells.some((c, i) => c.wild && s.sides[1].castle.cells[i + s.sides[1].castle.cols]?.hp > 0));
+  const events = [];
+  practiceAgain(st, events);
+  assert.ok(events.some((e) => e.text === 'Spreads!'));
+  assert.ok(st.sides[1].castle.cells.every((c) => !c.wild), 'it only jumps once');
+});
+
+test('ice lances skip off the ground', () => {
+  // Thrown short and low, so that they meet the ground before they meet anything else.
+  const events = play(range('frostweaver'), -4, 0.4);
+  assert.ok(events.some((x) => x.type === 'bounce' && x.kind === 'ground'));
+});
+
+test('a hatchling flies on from its egg and rains fire on the roof', () => {
+  findShot('drakekeeper', (s, e) => e.some((x) => x.type === 'split') && e.filter((x) => x.type === 'explosion').length >= 2 && roomsHurt(s.sides[1]) >= 2);
+});
+
+test('a phoenix comes round for a second strike', () => {
+  findShot('phoenix', (s, e) => e.some((x) => x.type === 'rise') && e.filter((x) => x.type === 'explosion').length >= 2);
+});
+
+test('every hero has been through the balance meter, and none has run away from the rest', () => {
+  for (const def of HEROES) {
+    assert.equal(def.rating?.length, 2, `${def.id}: run node tests/balance.mjs`);
+    const worth = def.rating[0] + 1.5 * def.rating[1];
+    assert.ok(worth >= 95 && worth <= 220, `${def.id} is worth ${worth} a shot`);
   }
 });

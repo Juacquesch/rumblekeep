@@ -6,6 +6,9 @@ import { castleWidth } from './castle.js';
 
 const BURROW_SPEED = 430;
 const BURROW_DEPTH = 16;
+const WEAVE_RATE = 9; // radians a second, for a shot that snakes
+const LOOP_RATE = 15; // and for one that loops the loop
+const PLUNGE_PACE = 260; // how fast an anchor is already falling as it lets go
 
 /** The flight numbers of a new shot. */
 export const flightOf = (spec, x, y, angle, speed) => {
@@ -16,6 +19,10 @@ export const flightOf = (spec, x, y, angle, speed) => {
     windMult: spec.wind,
     fuel: spec.fuel || 0, // a rocket flies dead straight while it lasts
     pull: spec.returns ? -Math.sign(vx) * spec.returns : 0, // a boomerang is drawn back
+    weave: spec.weave || 0,
+    phase: 0, // where in its weave a shot sets off
+    loop: spec.loop || 0,
+    plunge: spec.plunge || 0,
   };
 };
 
@@ -29,6 +36,23 @@ export function fly(state, p) {
   p.vx += p.pull * DT;
   p.x += p.vx * DT;
   p.y += p.vy * DT;
+  // Weaving and looping are laid over the arc: they move the shot without bending its course.
+  if (p.weave) {
+    const speed = Math.hypot(p.vx, p.vy) || 1;
+    const side = p.weave * (Math.sin(p.age * WEAVE_RATE + p.phase) - Math.sin((p.age - DT) * WEAVE_RATE + p.phase));
+    p.x -= (p.vy / speed) * side;
+    p.y += (p.vx / speed) * side;
+  }
+  if (p.loop) {
+    const now = p.age * LOOP_RATE;
+    const before = (p.age - DT) * LOOP_RATE;
+    p.x += (Math.sign(p.vx) || 1) * p.loop * (Math.sin(now) - Math.sin(before));
+    p.y += p.loop * (Math.cos(now) - Math.cos(before));
+  }
+  // At the top of its arc an anchor stops going anywhere but down.
+  if (p.plunge && p.vy >= 0 && p.age > 0.15) {
+    Object.assign(p, { plunge: 0, plunging: true, vx: 0, vy: PLUNGE_PACE, windMult: 0, gravity: p.gravity * 2.2 });
+  }
 }
 
 /** A worm that has met the ground carries on underneath it, the way it was flying. */

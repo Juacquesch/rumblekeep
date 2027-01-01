@@ -7,7 +7,7 @@ import { toLocal, heroPos, castleWidth, gridWidth, halfSpan, castleHeight, castl
 import { buildSpots, block, crewLimit, beamLimit, MIN_ROOMS, MAX_ROOMS } from './shape.js';
 import { FIELDS } from './data/fields.js';
 import { distanceToCell } from './damage.js';
-import { solidAt, rollStep, startRoll } from './projectiles.js';
+import { solidAt, rollStep, startRoll, DRAKE_REACH } from './projectiles.js';
 import { flightOf, fly, startBurrow, burrowStep } from './flight.js';
 import { unsupported } from './structure.js';
 import { cover, clampWall } from './walls.js';
@@ -45,6 +45,8 @@ function traceShot(state, side, spec, origin, angle, speed) {
     }
     const { x, y } = ball;
     if (x < -200 || x > WORLD_W + 200 || y > WORLD_H) return null;
+    // An egg cracks at the top of its arc, and what matters from there is the hatchling.
+    if (spec.kind === 'egg' && ball.vy >= 0 && ball.age > 0.2) return { ...end('strafe'), dir: Math.sign(ball.vx) || 1 };
     for (let s = 0; s < 2; s++) {
       const { castle, crew } = state.sides[s];
       if (Math.abs(x - castle.x) > 380) {
@@ -184,6 +186,12 @@ function mendWorth(state, side) {
 function estimate(state, side, spec, hit, skill) {
   const me = state.sides[side].castle;
   const foe = state.sides[1 - side];
+  if (hit.type === 'strafe') {
+    // How much flying is left to do before the roof, if it is heading that way at all.
+    const half = castleWidth(foe.castle) / 2;
+    const ahead = (foe.castle.x - hit.x) * hit.dir;
+    return ahead > -half && ahead + half < DRAKE_REACH ? spec.dmg * spec.bursts : -1 - Math.abs(ahead) * 0.05;
+  }
   const worth = blastWorth(state, side, spec, hit, skill);
   let { score } = worth;
   for (const hop of hit.hops || []) score += Math.max(0, blastWorth(state, side, spec, hop, skill).score);
@@ -209,10 +217,17 @@ function estimate(state, side, spec, hit, skill) {
     score -= 140;
   }
   // What follows the first strike.
+  const struck = hit.type === 'room' || hit.type === 'hero';
+  const upstairs = hit.type === 'room' && hit.row > 0;
   const follow = {
+    ball: upstairs ? spec.dmg * (spec.crush || 0) : 0,
+    arrow: hit.type === 'hero' ? spec.charDmg * (spec.bullseye || 0) * 2 : 0,
+    pinball: struck ? spec.dmg * spec.bursts * 0.7 : 0,
+    rocket: off < span + 60 ? spec.dmg * spec.bursts * 0.12 : 0,
+    acid: upstairs ? spec.dmg * 0.6 * Math.min(spec.drip || 0, hit.row) : 0,
+    phoenix: struck ? spec.dmg * (spec.reborn || 0) : 0,
     drill: hit.type === 'terrain' && off < span + 30 ? 35 : 0, // a pit to drop them into
     storm: off < span ? spec.dmg * 1.6 : 0,
-    starfall: off < span + 20 ? spec.dmg * spec.bursts * 0.8 : 0,
     hive: off < span + 90 ? spec.charDmg * spec.bursts * 0.6 : 0,
     comet: off < span + 160 ? spec.dmg * spec.bursts * 0.4 : 0,
     vortex: hit.type !== 'terrain' && off < span + 60 ? spec.dmg * spec.bursts * 1.6 : 0,

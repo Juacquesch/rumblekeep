@@ -463,7 +463,20 @@ export function drawHazards(ctx, state, t) {
     const at = hazardAt(state, z);
     ctx.save();
     ctx.translate(at.x, at.y);
-    if (z.type === 'acorn') {
+    if (z.type === 'drip') {
+      // A puddle of acid on the wall, with drops working their way down from it.
+      glow(ctx, 20, 'rgba(170,245,60,0.55)', 'rgba(170,245,60,0)');
+      ctx.beginPath();
+      ctx.ellipse(0, -2, 11, 6, 0, 0, Math.PI * 2);
+      inked(ctx, '#9be33a', 2);
+      for (let i = 0; i < 3; i++) {
+        const fall = (t * 0.9 + i * 0.37 + z.id * 0.2) % 1;
+        ctx.globalAlpha = 1 - fall * 0.7;
+        ctx.beginPath();
+        ctx.ellipse(-7 + i * 7, 3 + fall * 20, 2.4, 3.6, 0, 0, Math.PI * 2);
+        inked(ctx, '#b6f55a', 1.2);
+      }
+    } else if (z.type === 'acorn') {
       const beat = Math.sin(t * 9 + z.id) > 0.1;
       if (beat) glow(ctx, 22, 'rgba(255,70,40,0.7)', 'rgba(255,70,40,0)');
       ctx.rotate(Math.sin(t * 9 + z.id) * 0.14);
@@ -619,6 +632,7 @@ export function drawProjectile(ctx, p, t) {
       circle(ctx, 0, 0, 6);
       inked(ctx, '#ffe066', 2);
       break;
+    case 'ember':
     case 'fire':
       ctx.rotate(a + Math.PI / 2);
       flame(ctx, 0, 8, -26, t, p.id);
@@ -697,9 +711,10 @@ export function drawProjectile(ctx, p, t) {
       ctx.fillRect(2.4, -5.2, 2.6, 10.4);
       break;
     }
-    case 'starfall':
+    case 'pinball':
+    case 'ricochet':
     case 'star': {
-      const big = p.kind === 'starfall' ? 13 : 10;
+      const big = p.kind === 'star' ? 10 : 12;
       const g = ctx.createRadialGradient(0, 0, 2, 0, 0, big * 2);
       g.addColorStop(0, 'rgba(255,240,170,0.9)');
       g.addColorStop(1, 'rgba(190,150,255,0)');
@@ -711,6 +726,37 @@ export function drawProjectile(ctx, p, t) {
       inked(ctx, '#ffe36e', 2, '#8a5a12');
       break;
     }
+    case 'drake': {
+      // A hatchling on the wing, about as long as a hero is tall.
+      if (p.vx < 0) ctx.scale(-1, 1);
+      const flap = Math.sin(t * 18) * 9;
+      for (const [x, lift, color] of [[-1, 0.7, '#3f9f86'], [3, 1, '#57c3a4']]) {
+        poly(ctx, [[x - 4, -3], [x - 13, -17 - flap * lift], [x - 3, -12 - flap * lift * 0.6], [x + 6, -3]]);
+        inked(ctx, color, 1.8);
+      }
+      poly(ctx, [[-8, 1], [-23, -2 + flap * 0.25], [-19, 5], [-7, 6]]);
+      inked(ctx, '#57c3a4', 1.8);
+      ctx.beginPath();
+      ctx.ellipse(-1, 2, 11, 7.5, 0, 0, Math.PI * 2);
+      inked(ctx, '#7fe3c4', 2.2);
+      circle(ctx, 11, -4, 7);
+      inked(ctx, '#7fe3c4', 2.2);
+      poly(ctx, [[15, -3], [23, -1], [16, 2]]);
+      inked(ctx, '#a8f0d9', 1.6);
+      poly(ctx, [[8, -10], [6, -17], [13, -10]]);
+      inked(ctx, '#fff0b0', 1.4);
+      circle(ctx, 12.5, -5.5, 1.8);
+      inked(ctx, INK, 0);
+      break;
+    }
+    case 'cracker':
+      ctx.rotate(t * 14 + p.id);
+      rr(ctx, -6, -3.6, 12, 7.2, 2);
+      inked(ctx, ['#e4525c', '#4a8ff0', '#8a5cf0'][p.id % 3], 1.8);
+      star(ctx, 9, 0, 4.5 + Math.sin(t * 44 + p.id) * 1.6, 5);
+      inked(ctx, '#ffe36e', 0);
+      break;
+    case 'ashbird':
     case 'phoenix': {
       ctx.rotate(a);
       if (p.vx < 0) ctx.scale(1, -1);
@@ -941,7 +987,9 @@ export const TRAIL_COLORS = {
   acid: 'rgba(150,230,60,0.65)', bloom: 'rgba(130,230,130,0.7)', fire: 'rgba(255,140,40,0.75)',
   frost: 'rgba(180,235,255,0.75)', gust: 'rgba(255,255,255,0.55)', egg: 'rgba(130,230,200,0.6)',
   storm: 'rgba(170,150,255,0.75)', meteor: 'rgba(255,120,40,0.7)',
-  roller: 'rgba(255,255,255,0.85)', hive: 'rgba(255,205,80,0.6)', starfall: 'rgba(255,232,150,0.8)',
+  roller: 'rgba(255,255,255,0.85)', hive: 'rgba(255,205,80,0.6)', pinball: 'rgba(255,232,150,0.85)',
+  ricochet: 'rgba(210,170,255,0.9)', drake: 'rgba(130,230,200,0.5)', ember: 'rgba(255,140,40,0.75)',
+  cracker: 'rgba(255,230,120,0.7)', ashbird: 'rgba(255,170,40,0.9)',
   star: 'rgba(255,220,140,0.8)', phoenix: 'rgba(255,120,30,0.8)',
   boomerang: 'rgba(255,170,120,0.6)', hopper: 'rgba(255,150,60,0.6)', rocket: 'rgba(255,190,90,0.8)',
   puffer: 'rgba(160,220,255,0.55)', spike: 'rgba(255,220,120,0.5)', acorn: 'rgba(200,150,90,0.55)',

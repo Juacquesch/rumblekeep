@@ -29,10 +29,19 @@ const SEEK_TURN = 1.1; // radians a second a hunting shot can swing, for each Hu
 const SEEK_SIGHT = 520;
 const SPRING = 0.68; // how much speed a springy shot keeps off the ground
 const LEECH_SHARE = 0.33;
+const PIN_PACE = 0.14; // seconds a ricocheting star takes from one room to the next
+const DRAKE_SPEED = 380;
+const DRAKE_CLIMB = 420;
+export const DRAKE_REACH = 900; // how far a hatchling flies before it tires
+const DRAKE_HEIGHT = 80; // above the roof it means to strafe
+const REBIRTH_LOOP = 82;
+const REBIRTH_SECONDS = 0.75;
 /** A beam is a straight line that lands nowhere: these rings are left for someone else. */
 const NOT_FOR_BEAMS = new Set(['bounce', 'seek', 'leech']);
 /** What the small pieces that come off a shot do not carry away with them. */
 const PLAIN_PIECE = { cluster: 0, thunder: 0, springs: 0, seek: 0, leech: 0, chill: false, kindled: false };
+/** Nor do they fly or land the way their parent did: a piece is only a piece. */
+const PLAIN_CHILD = { ...PLAIN_PIECE, weave: 0, loop: 0, plunge: 0, crush: 0, bullseye: 0, drip: 0, wildfire: 0, reborn: 0 };
 
 const BEAM_SECONDS = 0.8; // how long a beam holds at full draw
 const BEAM_TICK = 0.05; // how often it bites
@@ -90,6 +99,13 @@ export function makeProjectile(state, side, spec, x, y, angle, speed) {
     shield: spec.shield || 0,
     haunt: 0, // how far a ghost has drifted through a keep
     ...PLAIN_PIECE, // what rings can add
+    springs: spec.skips || 0,
+    crush: spec.crush || 0,
+    bullseye: spec.bullseye || 0,
+    drip: spec.drip || 0,
+    wildfire: spec.wildfire || 0,
+    reborn: spec.reborn || 0,
+    pierced: 0, // rooms it has already gone through
     fury: !!spec.fury,
     size: spec.fury ? 1.35 : 1,
     rings: [],
@@ -247,7 +263,10 @@ function statusInBlast(state, p, x, y, radius, events) {
       const cell = state.sides[side].castle.cells[i];
       chilled.add(side);
       if (cell.hp <= 0) return;
-      if (p.burn > 0) cell.burn = Math.max(cell.burn, p.burn);
+      if (p.burn > 0) {
+        cell.burn = Math.max(cell.burn, p.burn);
+        if (p.wildfire) cell.wild = 1;
+      }
       if (p.corrode > 0) cell.acid = Math.max(cell.acid, p.corrode);
     }, (side, i, d, shelter) => {
       const exposed = shelter < 0.5;
@@ -345,7 +364,7 @@ function scatter(state, p, at) {
   for (let i = 0; i < count; i++) {
     const bit = copy(state, p);
     Object.assign(bit, {
-      ...PLAIN_PIECE,
+      ...PLAIN_CHILD,
       kind: 'bomb', dead: false, age: 0, size: 0.6, bounces: 0, pierce: 0, life: 0,
       rolling: false, burrow: false, climb: null, leftOwn: true,
       x, y, vx: (i - (count - 1) / 2) * 105, vy: -330 - (i % 2) * 70,
@@ -431,16 +450,14 @@ function land(state, p, hit, events) {
       events.push({ type: 'sting', x, y });
       return;
     }
-    case 'starfall': {
-      explode(state, x, y, { ...blastOf(p), dmg: p.dmg * 0.5, charDmg: p.charDmg * 0.5 }, events);
-      events.push({ type: 'wish', x, y });
-      for (let i = 0; i < p.bursts; i++) {
-        state.delayed.push({
-          t: 0.3 + i * 0.16, type: 'wish', side: p.side,
-          x: x + (i - (p.bursts - 1) / 2) * 38 + range(state.rng, -14, 14), y,
-          dmg: p.dmg, charDmg: p.charDmg, radius: p.radius, crater: p.crater,
-        });
-      }
+    case 'pinball': {
+      explode(state, x, y, blastOf(p), events);
+      if (p.struck) startRicochet(state, p, hit, events);
+      return;
+    }
+    case 'rocket': {
+      explode(state, x, y, blastOf(p), events);
+      flingCrackers(state, p, events);
       return;
     }
     case 'storm': {
@@ -551,9 +568,188 @@ function land(state, p, hit, events) {
     }
     default: {
       explode(state, x, y, blastOf(p), events);
-      if (p.struck) statusInBlast(state, p, x, y, p.radius, events);
+      if (!p.struck) return;
+      statusInBlast(state, p, x, y, p.radius, events);
+      if (p.bullseye && hit.type === 'hero') {
+        events.push({ type: 'text', x, y: y - 34, text: 'Bullseye!', color: '#ffd23f' });
+        damageHero(state, hit.side, hit.index, p.charDmg * p.bullseye, p.side, events);
+      }
+      if (p.crush) crushThrough(state, p, hit, events);
+      if (p.drip) startDrip(state, p, hit, events);
+      if (p.reborn) {
+        // It had lost some of its heat on the way through; the second coming is whole again.
+        state.delayed.push({
+          t: 0.35, type: 'reborn', side: p.side, x, y, dir: Math.sign(p.vx) || 1,
+          dmg: (p.dmg / 0.55 ** p.pierced) * p.reborn, charDmg: (p.charDmg / 0.7 ** p.pierced) * p.reborn,
+          radius: p.radius, crater: p.crater, burn: p.burn,
+        });
+      }
     }
   }
+}
+
+/** The room a shot struck: the one named, or the one its hero stood in. */
+function struckRoom(state, hit) {
+  const index = hit.type === 'room' ? hit.index : state.sides[hit.side].crew[hit.index].cell;
+  const { castle } = state.sides[hit.side];
+  return { side: hit.side, index, col: index % castle.cols, row: Math.floor(index / castle.cols) };
+}
+
+/** Whatever a shot does to one room and to anyone standing in it. */
+function strikeRoom(state, side, index, dmg, charDmg, source, events) {
+  const { castle, crew } = state.sides[side];
+  if (castle.cells[index].hp > 0) damageCell(state, side, index, dmg, source, events, cellCentre(castle, index));
+  crew.forEach((hero, i) => {
+    if (hero.alive && hero.cell === index) damageHero(state, side, i, charDmg * (1 - 0.4 * cover(castle.cells[index])), source, events);
+  });
+}
+
+/** An iron ball does not stop at the first floor. */
+function crushThrough(state, p, hit, events) {
+  const room = struckRoom(state, hit);
+  if (room.row < 1) return;
+  const { castle } = state.sides[room.side];
+  const below = room.index - castle.cols;
+  if (castle.cells[below].hp <= 0) return;
+  events.push({ type: 'crush', ...cellCentre(castle, below) });
+  strikeRoom(state, room.side, below, p.dmg * p.crush, p.charDmg * p.crush, p.side, events);
+}
+
+/** Acid that has landed on a keep goes on eating downwards, a floor on each of its owner's turns. */
+function startDrip(state, p, hit, events) {
+  if (p.side !== 0 && p.side !== 1) return;
+  const { side: host, col, row } = struckRoom(state, hit);
+  const local = toLocal(state.sides[host].castle, p.x, p.y);
+  leave(state, {
+    id: state.nextId++, type: 'drip', side: p.side, host, col, row, x: p.x, y: p.y, lx: local.x, ly: local.y,
+    ticks: Math.round(p.drip), dmg: p.dmg * 0.6, charDmg: p.charDmg * 0.5, radius: 10,
+  });
+  events.push({ type: 'stuck', x: p.x, y: p.y });
+}
+
+/** A firework's parting shots: they hop up, fall back and pop. */
+function flingCrackers(state, p, events) {
+  const speed = Math.hypot(p.vx, p.vy) || 1;
+  const x = p.x - (p.vx / speed) * 18;
+  const y = p.y - (p.vy / speed) * 18;
+  events.push({ type: 'crackers', x, y });
+  for (let i = 0; i < p.bursts; i++) {
+    const bit = copy(state, p);
+    Object.assign(bit, {
+      ...PLAIN_CHILD,
+      kind: 'cracker', dead: false, age: 0, size: 0.6, bursts: 0, bounces: 0, pierce: 0, fuel: 0, pull: 0, leftOwn: true,
+      x, y, vx: (i - (p.bursts - 1) / 2) * 62 + range(state.rng, -26, 26), vy: -range(state.rng, 250, 420),
+      gravity: 1.1, windMult: 0, dmg: p.dmg * 0.26, charDmg: p.charDmg * 0.34, radius: 22, crater: 3,
+      rings: state.fields.map((ring) => ring.id),
+    });
+    addChild(state, bit);
+  }
+}
+
+/** A star that has broken in: from here on it goes from room to room, off the outside walls. */
+function startRicochet(state, p, hit, events) {
+  const room = struckRoom(state, hit);
+  const at = cellCentre(state.sides[room.side].castle, room.index);
+  const star = copy(state, p);
+  Object.assign(star, {
+    ...PLAIN_CHILD,
+    kind: 'ricochet', dead: false, age: 0, size: 0.8, host: room.side, col: room.col, row: room.row,
+    dx: Math.sign(p.vx) || 1, dy: p.vy < 0 ? 1 : -1, left: Math.round(p.bursts),
+    x: p.x, y: p.y, fx: p.x, fy: p.y, tx: at.x, ty: at.y, wait: 0, kindled: p.kindled, chill: p.chill,
+  });
+  nextRoom(state, star);
+  if (!star.dead) addChild(state, star);
+  events.push({ type: 'ricochet', x: p.x, y: p.y });
+}
+
+/** Picks the next room, turning back off anything that is not part of the keep. */
+function nextRoom(state, p) {
+  const { castle } = state.sides[p.host];
+  const real = (col, row) => col >= 0 && col < castle.cols && row >= 0 && row < castle.rows && !castle.cells[row * castle.cols + col].void;
+  if (!real(p.col + p.dx, p.row)) p.dx = -p.dx;
+  const col = real(p.col + p.dx, p.row) ? p.col + p.dx : p.col;
+  if (!real(col, p.row + p.dy)) p.dy = -p.dy;
+  const row = real(col, p.row + p.dy) ? p.row + p.dy : p.row;
+  if (col === p.col && row === p.row) {
+    p.dead = true;
+    return;
+  }
+  Object.assign(p, { col, row, fx: p.x, fy: p.y, wait: PIN_PACE });
+  const at = cellCentre(castle, row * castle.cols + col);
+  Object.assign(p, { tx: at.x, ty: at.y, vx: (at.x - p.x) / PIN_PACE, vy: (at.y - p.y) / PIN_PACE });
+}
+
+function stepRicochet(state, p, events) {
+  p.age += DT;
+  p.wait -= DT;
+  const k = clamp(1 - p.wait / PIN_PACE, 0, 1);
+  p.x = p.fx + (p.tx - p.fx) * k;
+  p.y = p.fy + (p.ty - p.fy) * k;
+  if (p.wait > 0) return;
+  const { castle } = state.sides[p.host];
+  events.push({ type: 'bounce', x: p.x, y: p.y, kind: 'crystal' });
+  strikeRoom(state, p.host, p.row * castle.cols + p.col, p.dmg * 0.7, p.charDmg * 0.7, p.side, events);
+  if (--p.left <= 0) {
+    p.dead = true;
+    return;
+  }
+  nextRoom(state, p);
+}
+
+/** An egg cracked at the top of its arc: a hatchling flies on, on the lookout for a roof. */
+function hatch(state, p, events) {
+  events.push({ type: 'split', x: p.x, y: p.y });
+  const drake = copy(state, p);
+  Object.assign(drake, {
+    kind: 'drake', dead: false, age: 0, dir: Math.sign(p.vx) || 1, flown: 0, dropped: 0, bursts: p.bursts, leftOwn: true,
+  });
+  addChild(state, drake);
+}
+
+function stepDrake(state, p, events) {
+  const foe = state.sides[1 - p.side].castle;
+  const half = castleWidth(foe) / 2 + 10;
+  const cruise = foe.y - castleHeight(foe) - DRAKE_HEIGHT;
+  p.age += DT;
+  p.y += clamp(cruise - p.y, -DRAKE_CLIMB * DT, DRAKE_CLIMB * DT);
+  p.x += p.dir * DRAKE_SPEED * DT;
+  p.flown += DRAKE_SPEED * DT;
+  p.vx = p.dir * DRAKE_SPEED;
+  p.vy = 0;
+  const along = (p.x - foe.x) * p.dir + half; // how far over the keep it has come
+  const spacing = (2 * half) / p.bursts;
+  if (p.dropped < p.bursts && along >= (p.dropped + 0.5) * spacing && along <= 2 * half + spacing) {
+    const flame = copy(state, p);
+    Object.assign(flame, {
+      ...PLAIN_CHILD,
+      kind: 'ember', dead: false, age: 0, size: 0.75, bursts: 0, vx: p.dir * 30, vy: 170, gravity: 1, windMult: 0,
+      fuel: 0, pull: 0, leftOwn: true, kindled: p.kindled, chill: p.chill,
+      // What the rings gave the egg goes off once, with the first flame.
+      cluster: p.dropped ? 0 : p.cluster, thunder: p.dropped ? 0 : p.thunder,
+      rings: state.fields.map((ring) => ring.id),
+    });
+    addChild(state, flame);
+    p.dropped++;
+  }
+  if (p.flown > DRAKE_REACH || along > 2 * half + 90 || p.x < -100 || p.x > WORLD_W + 100) p.dead = true;
+}
+
+/** Out of the ashes: a loop that comes back round to the very spot it struck. */
+function rise(state, d, events) {
+  const spec = { kind: 'ashbird', gravity: 0, wind: 0, dmg: d.dmg, charDmg: d.charDmg, radius: d.radius, crater: d.crater, burn: d.burn };
+  const bird = makeProjectile(state, d.side, spec, d.x, d.y, 0, 0);
+  Object.assign(bird, { cx: d.x, cy: d.y - REBIRTH_LOOP, dir: d.dir, leftOwn: true, rings: state.fields.map((ring) => ring.id) });
+  if (addChild(state, bird)) events.push({ type: 'rise', x: d.x, y: d.y });
+}
+
+function stepAshbird(state, p, events) {
+  p.age += DT;
+  const k = Math.min(1, p.age / REBIRTH_SECONDS);
+  const a = Math.PI / 2 - p.dir * Math.PI * 2 * k; // off the bottom of the loop, and round
+  const x = p.cx + Math.cos(a) * REBIRTH_LOOP;
+  const y = p.cy + Math.sin(a) * REBIRTH_LOOP;
+  Object.assign(p, { vx: (x - p.x) / DT, vy: (y - p.y) / DT, x, y });
+  if (k >= 1) impact(state, p, { type: 'room' }, events);
 }
 
 /** A spark that jumps on from where it struck, to whatever of theirs is nearest. */
@@ -595,7 +791,7 @@ function flingSpikes(state, p, hit, events) {
     const a = (i / p.bursts) * Math.PI * 2 + 0.2;
     const spike = copy(state, p);
     Object.assign(spike, {
-      ...PLAIN_PIECE,
+      ...PLAIN_CHILD,
       kind: 'spike', dead: false, age: 0, life: 0.3, size: 0.7, bursts: 0, leftOwn: true,
       x: p.x + Math.cos(a) * 10, y: p.y + Math.sin(a) * 10, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560,
       gravity: 0.5, windMult: 0, dmg: p.dmg * 0.4, charDmg: p.charDmg * 0.6, radius: 10, crater: 0,
@@ -622,6 +818,11 @@ export const hazardAt = (state, hazard) => (hazard.host === undefined
 export function tickHazards(state, side, events) {
   let happened = false;
   for (const z of state.hazards) {
+    if (z.type === 'drip') {
+      if (z.side !== side) continue;
+      happened = dripDown(state, z, events) || happened;
+      continue;
+    }
     if (z.type === 'acorn') {
       if (z.side !== side) continue;
       const at = hazardAt(state, z);
@@ -638,6 +839,26 @@ export function tickHazards(state, side, events) {
   }
   state.hazards = state.hazards.filter((z) => z.ticks > 0);
   return happened;
+}
+
+/** A floor further down: false once there is nothing left beneath it. */
+function dripDown(state, z, events) {
+  const { castle } = state.sides[z.host];
+  z.row--;
+  z.ticks--;
+  const index = z.row * castle.cols + z.col;
+  const cell = castle.cells[index];
+  if (z.row < 0 || !cell || cell.void) {
+    z.ticks = 0;
+    return false;
+  }
+  const at = cellCentre(castle, index);
+  const local = toLocal(castle, at.x, at.y);
+  Object.assign(z, { x: at.x, y: at.y, lx: local.x, ly: local.y });
+  events.push({ type: 'drip', x: at.x, y: at.y });
+  if (cell.hp > 0) cell.acid = Math.max(cell.acid, 2);
+  strikeRoom(state, z.host, index, z.dmg, z.charDmg, z.side, events);
+  return true;
 }
 
 /** Bats bring home part of the harm they did, to whoever needs it most. */
@@ -820,6 +1041,7 @@ function hitCastles(state, p, events) {
       if (p.skip.includes(key)) continue;
       if (p.pierce > 0) {
         p.pierce--;
+        p.pierced++;
         p.skip.push(key);
         damageCell(state, side, index, p.dmg, p.side, events, p);
         if (p.burn > 0 && cell.hp > 0) cell.burn = Math.max(cell.burn, p.burn);
@@ -1100,7 +1322,7 @@ function releaseBees(state, p, events) {
     const a = -Math.PI / 2 + (i - (p.bursts - 1) / 2) * 0.55;
     const bee = copy(state, p);
     Object.assign(bee, {
-      ...PLAIN_PIECE,
+      ...PLAIN_CHILD,
       kind: 'bee', dead: false, age: 0, size: 0.6, bursts: 0, prey: prey.length ? prey[i % Math.min(prey.length, 3)].id : '',
       x: p.x + back * 14, y: p.y - 8, vx: Math.cos(a) * BEE_SPEED, vy: Math.sin(a) * BEE_SPEED,
     });
@@ -1270,7 +1492,7 @@ function launch(state, d, events) {
 export function stepDelayed(state, d, events) {
   if (d.type === 'launch') launch(state, d, events);
   else if (d.type === 'lightning') lightningStrike(state, d, events);
-  else if (d.type === 'wish') dropStar(state, d);
+  else if (d.type === 'reborn') rise(state, d, events);
   else if (d.type === 'comet') dropComet(state, d);
   else if (d.type === 'vortex') vortexPulse(state, d, events);
   else if (d.type === 'sap') undermine(state, d, events);
@@ -1289,17 +1511,6 @@ function undermine(state, d, events) {
   settleCastle(state, foe, d.side, events);
 }
 
-/** One of the stars a wish brings down, falling a little towards the enemy. */
-function dropStar(state, d) {
-  const toward = d.side === 0 ? 1 : -1;
-  const fall = { kind: 'star', gravity: 0.55, wind: 0, dmg: d.dmg, charDmg: d.charDmg, radius: d.radius, crater: d.crater };
-  const star = makeProjectile(state, d.side, fall, d.x - toward * 62, Math.max(-420, d.y - 560), 0, 0);
-  star.vx = toward * 75;
-  star.vy = 520;
-  star.leftOwn = true;
-  star.rings = state.fields.map((ring) => ring.id); // it drops past every ring
-  if (state.projectiles.reduce((n, q) => n + (q.dead ? 0 : 1), 0) < MAX_PROJECTILES) state.projectiles.push(star);
-}
 
 export function stepProjectile(state, p, events) {
   if (p.kind === 'beam') {
@@ -1308,6 +1519,18 @@ export function stepProjectile(state, p, events) {
   }
   if (p.kind === 'bee') {
     stepBee(state, p, events);
+    return;
+  }
+  if (p.kind === 'ricochet') {
+    stepRicochet(state, p, events);
+    return;
+  }
+  if (p.kind === 'drake') {
+    stepDrake(state, p, events);
+    return;
+  }
+  if (p.kind === 'ashbird') {
+    stepAshbird(state, p, events);
     return;
   }
   if (p.climb) {
@@ -1326,18 +1549,9 @@ export function stepProjectile(state, p, events) {
   if (p.kind === 'bats' && p.age > 0.2 && (p.side === 0 || p.side === 1)) swoop(state, p);
   if (p.seek && p.age > 0.2) hunt(state, p);
 
-  if (p.kind === 'egg' && p.vy >= 0 && p.age > 0.2) {
+  if (p.kind === 'egg' && p.vy >= 0 && p.age > 0.2 && (p.side === 0 || p.side === 1)) {
     p.dead = true;
-    events.push({ type: 'split', x: p.x, y: p.y });
-    for (const dv of [-130, 0, 130]) {
-      const child = copy(state, p);
-      child.kind = 'fire';
-      child.dead = false;
-      child.vx += dv;
-      child.vy -= Math.abs(dv) * 0.25;
-      child.size = p.size * 0.8;
-      addChild(state, child);
-    }
+    hatch(state, p, events);
     return;
   }
 

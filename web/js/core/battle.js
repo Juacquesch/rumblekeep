@@ -141,6 +141,22 @@ export function createBattle({ seed, biomeId, sides, first, rules, mode }) {
   return state;
 }
 
+/** A wildfire climbs: once, into the room above, or along the floor where there is none. */
+function spreadWildfire(state, side, events) {
+  const { castle } = state.sides[side];
+  const alight = castle.cells.map((cell, i) => (cell.wild && cell.burn > 0 ? i : -1)).filter((i) => i >= 0);
+  for (const i of alight) {
+    castle.cells[i].wild = 0;
+    const col = i % castle.cols;
+    const next = [i + castle.cols, col > 0 ? i - 1 : -1, col < castle.cols - 1 ? i + 1 : -1]
+      .find((n) => castle.cells[n] && castle.cells[n].hp > 0 && !(castle.cells[n].burn > 0));
+    if (next === undefined) continue;
+    castle.cells[next].burn = 2;
+    const p = cellCentre(castle, next);
+    events.push({ type: 'text', x: p.x, y: p.y - 20, text: 'Spreads!', color: '#ff9d3c' });
+  }
+}
+
 function burnAndRecover(state, side, events) {
   const s = state.sides[side];
   const { castle, crew } = s;
@@ -148,6 +164,7 @@ function burnAndRecover(state, side, events) {
   if (castle.perks.buckets && (castle.cells.some((c) => c.burn > 0 || c.acid > 0) || crew.some((h) => h.alive && h.burn > 0))) {
     events.push({ type: 'gear', side, id: 'buckets' });
   }
+  spreadWildfire(state, side, events);
   castle.cells.forEach((cell, i) => {
     if (cell.burn > 0) {
       cell.burn--;
@@ -415,7 +432,8 @@ export function previewPath(state, crewIndex, angle, power, side = state.active)
   if (!member) return [];
   const castle = state.sides[side].castle;
   const def = HERO_BY_ID[member.type].shot;
-  const spec = { ...def, wind: def.wind * windShare(castle) };
+  // The aim line follows the arc a weaving volley is spread about, not any one mote.
+  const spec = { ...def, wind: def.wind * windShare(castle), weave: 0 };
   // A beam reaches as far however hard it is drawn: the draw only holds it longer.
   const speed = spec.speed * (spec.kind === 'beam' ? 1 : clamp(power, 0.15, 1));
   const origin = muzzle(state, side, member, angle);
@@ -468,7 +486,9 @@ export function fire(state, action, events = []) {
   state.projectiles = [];
   for (let i = 0; i < spec.count; i++) {
     const angle = action.angle + (i - (spec.count - 1) / 2) * spread;
-    state.projectiles.push(makeProjectile(state, side, spec, origin.x, origin.y, angle, spec.speed * power));
+    const p = makeProjectile(state, side, spec, origin.x, origin.y, angle, spec.speed * power);
+    p.phase = (i / spec.count) * Math.PI * 2; // a weaving volley snakes around itself
+    state.projectiles.push(p);
   }
   member.revealed = true;
   if (fury) {

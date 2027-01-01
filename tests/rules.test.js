@@ -716,7 +716,7 @@ test('a snowball lands short, rolls on and hits the foot of the keep', () => {
   assert.ok(hurt.some((c) => c.r === 0));
 });
 
-test('a hive bursts into bees and a wish brings down stars', () => {
+test('a hive bursts into bees and a thrown star bounces about inside', () => {
   const aim = (type) => {
     for (let elevation = 20; elevation <= 60; elevation += 2) {
       const result = shot(type, elevation, 0.75);
@@ -727,9 +727,9 @@ test('a hive bursts into bees and a wish brings down stars', () => {
   const hive = aim('beekeeper');
   assert.ok(hive.events.some((e) => e.type === 'swarm'));
   assert.ok(hive.events.some((e) => e.type === 'sting'), 'at least one bee finds something');
-  const wish = aim('starcaller');
-  assert.ok(wish.events.some((e) => e.type === 'wish'));
-  assert.ok(wish.events.filter((e) => e.type === 'explosion').length >= 3, 'the stars land after the first burst');
+  const star = aim('starcaller');
+  assert.ok(star.events.some((e) => e.type === 'ricochet'));
+  assert.ok(star.events.filter((e) => e.type === 'bounce' && e.kind === 'crystal').length >= 2, 'it goes from room to room');
 });
 
 test('every hero has a kind and tags that match what their shot does', () => {

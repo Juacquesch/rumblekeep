@@ -108,7 +108,26 @@ export function damageCell(state, side, index, amount, source, events, at, blade
   return lost;
 }
 
-/** Heroes who end up in one room stand side by side. */
+/**
+ * A room holds one hero. Whoever comes down on top of another scrambles on to the nearest
+ * spot that is free, rubble included: sideways or down rather than back up.
+ */
+function scramble(castle, crew, fallen) {
+  for (const hero of fallen) {
+    const taken = new Set(crew.filter((other) => other.alive && other !== hero).map((other) => other.cell));
+    if (!taken.has(hero.cell)) continue;
+    const here = castle.cells[hero.cell];
+    const cost = (cell) => Math.abs(cell.c - here.c) + (cell.r > here.r ? 3 * (cell.r - here.r) : here.r - cell.r) + (cell.hp > 0 ? 0 : 0.5);
+    let best = -1;
+    castle.cells.forEach((cell, i) => {
+      if (cell.void || taken.has(i) || !(cell.hp > 0 || hasFloor(castle, i))) return;
+      if (best < 0 || cost(cell) < cost(castle.cells[best])) best = i;
+    });
+    if (best >= 0) hero.cell = best;
+  }
+}
+
+/** Only when a keep is so far gone that there is no spot left do two stand side by side. */
 function makeRoom(crew) {
   const together = new Map();
   for (const hero of crew) {
@@ -136,6 +155,7 @@ export function caveIn(state, side, source, events) {
     if ((source === 0 || source === 1) && source !== side) state.sides[source].tally.roomsSmashed += rooms.length;
   }
   const caved = new Set(rooms.map((room) => room.index));
+  const fallen = [];
   const hurt = crew.map((hero) => {
     if (!hero.alive) return 0;
     const inside = caved.has(hero.cell);
@@ -148,8 +168,10 @@ export function caveIn(state, side, source, events) {
       hero.cell -= castle.cols;
       floors++;
     }
+    if (floors) fallen.push(hero);
     return (inside ? CAVE_HURT : 0) + FALL_HURT * floors;
   });
+  scramble(castle, crew, fallen);
   makeRoom(crew);
   hurt.forEach((amount, i) => damageHero(state, side, i, amount, source, events));
 }

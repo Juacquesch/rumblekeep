@@ -1,7 +1,7 @@
 // Everything about one hero: what they do, how strong they are and how they train.
 import { h, heroPortrait, priceTag, bar, icon } from './dom.js';
 import { buy } from './app.js';
-import { HERO_BY_ID, RARITIES, MAX_HERO_LEVEL, CARDS_PER_LEVEL, heroPower, heroToughness } from '../core/data/heroes.js';
+import { HERO_BY_ID, RARITIES, MAX_HERO_LEVEL, CARDS_PER_LEVEL, heroPower, heroToughness, RATING_LEVEL } from '../core/data/heroes.js';
 import { CHAR_HP } from '../core/config.js';
 import { flightOf, fly } from '../core/flight.js';
 import { priceOf, trainHero } from '../core/progression.js';
@@ -19,6 +19,12 @@ function flight(shot) {
   while (p.age < (shot.gravity ? 4 : 0.5) && !(p.y > 0 && p.vy > 0)) {
     fly(still, p);
     points.push({ x: p.x, y: p.y, t: p.age });
+    // An egg gets no further than the top of its arc: from there the hatchling flies level.
+    if (shot.kind === 'egg' && p.vy >= 0) break;
+  }
+  if (shot.kind === 'egg') {
+    const top = points[points.length - 1];
+    for (let i = 1; i <= 60; i++) points.push({ x: top.x + i * 11, y: top.y - Math.min(40, i * 3), t: top.t + i / 60 });
   }
   const xs = points.map((q) => q.x);
   const left = Math.min(0, ...xs);
@@ -28,12 +34,14 @@ function flight(shot) {
   const at = (q) => [30 + (q.x - left) * scale, 164 + q.y * scale];
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
   ctx.fillRect(14, 168, 572, 4);
-  for (let i = 1; i <= 34; i++) {
-    const q = points[Math.round((points.length - 1) * (i / 34))];
+  // A path that snakes or loops needs its dots closer together to be followed.
+  const dots = shot.loop || shot.weave ? 74 : 34;
+  for (let i = 1; i <= dots; i++) {
+    const q = points[Math.round((points.length - 1) * (i / dots))];
     const [x, y] = at(q);
     const seen = q.t <= shot.preview;
     ctx.beginPath();
-    ctx.arc(x, y, seen ? 7 : 4, 0, Math.PI * 2);
+    ctx.arc(x, y, (seen ? 7 : 4) * (dots > 34 ? 0.72 : 1), 0, Math.PI * 2);
     ctx.fillStyle = seen ? '#ffe063' : 'rgba(255,255,255,0.35)';
     ctx.fill();
   }
@@ -82,11 +90,9 @@ export function heroDetail(p, id, { keep, train = true } = {}) {
   const level = hero.level;
   const s = def.shot;
   const more = train && level < MAX_HERO_LEVEL ? level + 1 : level;
-  // A good shot's worth of hits, for heroes whose one shot strikes more than once.
-  const count = s.lands || (s.count || 1) * (s.bursts || 1);
   const hp = (l) => Math.round(CHAR_HP * heroToughness(l));
-  const walls = (l) => Math.round(s.dmg * heroPower(l) * count);
-  const hurt = (l) => Math.round(s.charDmg * heroPower(l) * count);
+  // What a good shot does, fire and acid and bounces included.
+  const [walls, hurt] = def.rating.map((at) => (l) => Math.round(at * (heroPower(l) / heroPower(RATING_LEVEL))));
   const price = train && hero.unlocked && level < MAX_HERO_LEVEL ? priceOf.hero(p, id) : null;
   const ready = price && cards >= price.cards && p.wallet.coins >= price.coins;
   return [
@@ -99,8 +105,8 @@ export function heroDetail(p, id, { keep, train = true } = {}) {
     hero.unlocked && keep ? keepRow(id, keep) : null,
     h('p', { class: 'hint center', style: 'margin:0' }, def.desc),
     statline('Health', hp(level), hp(more), 260),
-    statline('Wall damage', walls(level), walls(more), 220),
-    statline('Hero damage', hurt(level), hurt(more), 200),
+    statline('Wall damage', walls(level), walls(more), 380),
+    statline('Hero damage', hurt(level), hurt(more), 160),
     s.repair ? statline('Repair', Math.round(s.repair * heroPower(level)), Math.round(s.repair * heroPower(more)), 160) : null,
     s.heal ? statline('Healing', Math.round(s.heal * heroPower(level)), Math.round(s.heal * heroPower(more)), 160) : null,
     s.shield ? statline('Shield', Math.round(s.shield * heroPower(level)), Math.round(s.shield * heroPower(more)), 160) : null,
