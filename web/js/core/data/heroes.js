@@ -34,7 +34,7 @@ export const HEROES = [
   {
     id: 'fox', name: 'Sorrel', title: 'Fox Archer', rarity: 'common', starter: true, role: 'Marksman',
     desc: 'One quick arrow that flies nearly flat and barely minds the wind. Light on walls, but a dead hit on a hero is a bullseye.',
-    shot: { kind: 'arrow', count: 1, spread: 0, speed: 1750, gravity: 0.45, wind: 0.35, preview: 0.3, dmg: 71, charDmg: 76, radius: 38, crater: 5, bullseye: 0.8 },
+    shot: { kind: 'arrow', count: 1, spread: 0, speed: 1750, gravity: 0.45, wind: 0.35, preview: 0.3, dmg: 71, charDmg: 76, radius: 48, crater: 5, bullseye: 0.8 },
   },
   {
     id: 'mason', name: 'Mortimer', title: 'Gnome Mason', rarity: 'epic', role: 'Support',
@@ -99,7 +99,7 @@ export const HEROES = [
   {
     id: 'drakekeeper', name: 'Kaz', title: 'Drake Whelp', rarity: 'legendary', role: 'Siege',
     desc: 'An egg that cracks at the top of its arc. The hatchling flies on ahead and rains fire along the enemy roof.',
-    shot: { kind: 'egg', count: 1, spread: 0, speed: 1500, gravity: 1.0, wind: 0.7, preview: 0.34, dmg: 13, charDmg: 11, radius: 34, crater: 10, burn: 1, bursts: 4 },
+    shot: { kind: 'egg', count: 1, spread: 0, speed: 1500, gravity: 1.0, wind: 0.7, preview: 0.34, dmg: 12, charDmg: 10, radius: 34, crater: 10, burn: 1, bursts: 3 },
   },
   {
     id: 'stormcaller', name: 'Thora', title: 'Storm Unicorn', rarity: 'legendary', role: 'Siege',
@@ -213,11 +213,11 @@ for (const def of HEROES) [def.kind, ...def.tags] = TAGS[def.id];
 // fire, acid, bounces and the rest. Measured by `node tests/balance.mjs`; run it after
 // changing any shot and copy its last line here.
 const RATING = {
-  cannoneer: [147, 34], bowyer: [126, 33], fox: [122, 51], joey: [132, 44], bunny: [81, 18], raccoon: [134, 13],
+  cannoneer: [147, 34], bowyer: [126, 33], fox: [127, 60], joey: [132, 44], bunny: [81, 18], raccoon: [134, 13],
   sharpshooter: [165, 32], bombardier: [118, 21], tinker: [150, 39], alchemist: [152, 38], druid: [116, 19], penguin: [95, 14],
   beekeeper: [74, 15], puffer: [124, 15], squirrel: [173, 29], crab: [170, 23], bat: [84, 15], worm: [129, 31],
   mason: [117, 24], pyromancer: [182, 9], frostweaver: [85, 10], gale: [127, 18], starcaller: [154, 42], ghost: [88, 86],
-  eel: [84, 37], turtle: [114, 19], beaver: [143, 48], myconid: [130, 53], drakekeeper: [126, 1], stormcaller: [138, 44],
+  eel: [84, 37], turtle: [114, 19], beaver: [143, 48], myconid: [130, 53], drakekeeper: [96, 1], stormcaller: [138, 44],
   phoenix: [193, 16], stargazer: [101, 2], voidjelly: [146, 16],
 };
 export const RATING_LEVEL = 3;

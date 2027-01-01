@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.14.1
+
+Balance
+- Sorrel's arrow catches a wider patch, so a near miss now counts. It flies as flat as before.
+- Kaz's hatchling drops three flames instead of four, each a little weaker.
+- In computer test matches Sorrel now wins 47% (was 38%) and Kaz 57% (was 63%).
+
+Online play needs this version on both Macs.
+
 ## 1.14.0
 
 Aiming
