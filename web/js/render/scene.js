@@ -6,7 +6,7 @@ import { drawTerrain, drawLiquid, drawObstacles, drawSigils, drawSigilTokens, dr
 import { drawCastle, drawHeroBars } from './castleart.js';
 import { createEffects, updateEffects, drawEffects, shed } from './effects.js';
 import { INK, pill, trailing } from './draw.js';
-import { drawCatapult, drawShadow, drawRelease } from './catapult.js';
+import { drawAim, drawShadow, drawRelease } from './aimring.js';
 
 export function createScene(state) {
   const mid = (state.sides[0].castle.x + state.sides[1].castle.x) / 2;
@@ -231,7 +231,7 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
   if (view.aim) {
     const onScreen = (points) => points.map((p) => worldToScreen(camera, W, H, p.x, p.y));
     const path = view.aim.path && onScreen(view.aim.path);
-    drawCatapult(ctx, { ...view.aim, path, gear: view.aim.gear?.map(onScreen) }, W, t);
+    drawAim(ctx, { ...view.aim, path, gear: view.aim.gear?.map(onScreen) }, W, t);
   }
   if (view.lesson) drawLesson(ctx, view.lesson);
 

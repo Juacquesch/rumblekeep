@@ -4,7 +4,7 @@ import { heroPos } from '../core/castle.js';
 import { HERO_BY_ID } from '../core/data/heroes.js';
 import { previewPath, previewGear } from '../core/battle.js';
 import { worldToScreen } from '../render/scene.js';
-import { pouchAt } from '../render/catapult.js';
+import { pouchAt } from '../render/aimring.js';
 
 export const MIN_POWER = 0.15; // a shorter pull is a change of mind, not a shot
 
@@ -30,7 +30,7 @@ export function pull(from, to, W) {
 export const sameShot = (a, b) => !!a && !!b && Math.abs(a.power - b.power) < 0.015
   && Math.abs(Math.atan2(Math.sin(a.angle - b.angle), Math.cos(a.angle - b.angle))) < 0.022;
 
-/** What the catapult holds for a hero. */
+/** What the sling holds for a hero. */
 const loaded = (state, side, crew, fury) => ({ kind: HERO_BY_ID[state.sides[side].crew[crew].type].shot.kind, fury });
 
 /** What the scene needs to draw the catapult and the short aim lines. */
@@ -52,14 +52,14 @@ export function aimOverlay(scene, state, side, crew, aim, W, H, { last = null, f
   };
 }
 
-/** The catapult waiting to be drawn: loaded, slack, and set as the last shot was. */
+/** The sling waiting to be drawn: loaded, slack, and set as the last shot was. */
 export function idleOverlay(scene, state, side, crew, W, H, { last = null, fury = false } = {}) {
   const hero = heroScreen(scene, state, side, crew, W, H);
   const facing = state.sides[side].castle.facing;
   const angle = last ? last.angle : (facing > 0 ? -Math.PI / 5 : (-Math.PI * 4) / 5);
   const power = 0.1;
   return {
-    ...loaded(state, side, crew, fury), hero, handle: pouchAt(hero, { angle, power }), facing, angle, power, idle: true,
+    ...loaded(state, side, crew, fury), hero, handle: pouchAt(hero, { angle, power }), facing, angle, power, last, idle: true,
   };
 }
 

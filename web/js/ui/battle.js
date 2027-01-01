@@ -17,7 +17,7 @@ import { castleHealth } from '../core/castle.js';
 import { standing, noHealing, throwsLeft } from '../core/verdict.js';
 import { MODE_BY_ID, CROWNS } from '../core/data/modes.js';
 import { MIN_POWER, aimPixels, heroScreen as heroOnScreen, pull, aimOverlay, idleOverlay, shadowOverlay } from './slingshot.js';
-import { shotMeter } from './shotmeter.js';
+import { weaponGauge } from './weapongauge.js';
 import { HERO_BY_ID, RARITIES, KINDS } from '../core/data/heroes.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { BANNER_BY_ID } from '../core/data/cosmetics.js';
@@ -195,7 +195,7 @@ register('battle', (root, params) => {
     lastThrown: [null, null], // who each keep last threw with
     aim: null, // { angle, power }
     lastAim: [null, null],
-    release: null, // the catapult snapping back after a shot
+    release: null, // the sling snapping back after a shot
     pointer: null, // { mode: 'aim'|'pan', x, y }
     keyAim: null,
     driving: 0,
@@ -275,7 +275,8 @@ register('battle', (root, params) => {
   ring.setAttribute('class', 'ring');
   ring.innerHTML = `<circle class="track-c" cx="34" cy="34" r="29"/><circle class="fill-c" cx="34" cy="34" r="29" stroke-dasharray="${FUEL_RING}"/>`;
   const fuelText = h('small', null, 'FUEL');
-  const drivePad = h('div', { class: 'drive-pad' }, drives[0], h('div', { class: 'fuel-ring' }, ring, icon('wheel', 36), fuelText), drives[1]);
+  const weapon = weaponGauge();
+  const drivePad = h('div', { class: 'drive-pad' }, drives[0], h('div', { class: 'fuel-ring' }, ring, icon('wheel', 36), fuelText), drives[1], weapon.el);
 
   const hand = h('div', { class: 'hand' });
 
@@ -291,10 +292,9 @@ register('battle', (root, params) => {
 
   const banner = h('div', { class: 'banner' });
   const coach = h('div', { class: 'coach' });
-  const meter = shotMeter();
   const hud = h('div', { class: 'hud' },
     h('div', { class: 'hud-top' }, fighters[0].el, medallion, fighters[1].el),
-    meter.el, banner, coach,
+    banner, coach,
     h('div', { class: 'hud-bottom' }, drivePad, hand, actions));
   root.append(hud);
 
@@ -1108,13 +1108,14 @@ register('battle', (root, params) => {
       skipAction.button.disabled = !live;
       updateCoach(live);
     }
+    weapon.update(state, side);
     const fill = ring.lastChild;
     if (fill) fill.style.strokeDashoffset = String(FUEL_RING * (1 - fuelLeft()));
   }
 
   // ---- Frame loop ----
 
-  /** What the renderer needs to draw the sling, the ghost of the last shot and the first lesson. */
+  /** What the renderer needs to draw the aim, the ghost of the last shot and the first lesson. */
   function aimView(view) {
     const { W, H } = viewport();
     if (c.release) {
@@ -1123,15 +1124,11 @@ register('battle', (root, params) => {
     }
     const m = state.phase === 'aim' && !c.finished ? hero() : null;
     // Only ever your own: the other side's aim stays a secret until the shot is away.
-    if (!m?.alive || !myTurn()) {
-      meter.update(null);
-      return;
-    }
+    if (!m?.alive || !myTurn()) return;
     const side = state.active;
     const at = heroScreen(side, c.selected[side]);
     const last = c.lastAim[side];
     const fury = !!c.fury;
-    meter.update({ state, side, aim: c.aim, last });
     if (last) view.ghost = shadowOverlay(at, last);
     if (c.aim) {
       view.aim = aimOverlay(scene, state, side, c.selected[side], c.aim, W, H, { last, fury });
