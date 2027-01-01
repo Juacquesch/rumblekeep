@@ -25,6 +25,7 @@ Smoother
 - Lighter on the Mac in the menus.
 
 Online play needs this version on both Macs.
+
 ## 1.13.1
 
 Fixes
