@@ -11,7 +11,8 @@ import { castleWidth, halfSpan, driveCastle } from './castle.js';
 import { FIELDS, FIELD_R } from './data/fields.js';
 import { BIOME_BY_ID } from './data/biomes.js';
 
-const RING_ROUNDS = 6; // an unused ring drifts away after this long
+export const RING_ROUNDS = 2; // a ring nobody uses is gone after this many rounds
+const MOST_RINGS = 3;
 const SIGIL_CHANCE = 0.45;
 const COVER = 12; // a keep stands on a sigil once it is this far inside the wheels
 
@@ -88,18 +89,22 @@ function makeRing(state, good, must) {
   };
 }
 
-/** Keeps two to four rings in the sky: gifts to string together, and one cloud to dodge. */
+/**
+ * Keeps the sky uncluttered: a gift to aim for and a cloud to dodge, now and then a
+ * third ring, and never a new one in the same breath as an old one leaves.
+ */
 export function refreshRings(state) {
   state.fields = state.fields.filter((f) => f.side !== undefined || f.until > state.round);
   const free = () => state.fields.filter((f) => f.side === undefined);
-  const add = (must) => {
-    const has = (good) => free().some((f) => FIELDS[f.type].good === good);
-    const ring = makeRing(state, !has(true) || has(false), must);
+  const add = (good, must) => {
+    const ring = makeRing(state, good, must);
     if (ring) state.fields.push(ring);
   };
-  while (free().length < 2) add(true);
-  if (free().length < 3) add(false);
-  if (free().length < 4 && (state.round === 1 || chance(state.rng, 0.5))) add(false);
+  const has = (good) => free().some((f) => FIELDS[f.type].good === good);
+  // There is always something to aim for.
+  if (!has(true)) add(true, true);
+  if (state.round === 1) add(false, true);
+  else if (free().length < MOST_RINGS && chance(state.rng, has(false) ? 0.25 : 0.5)) add(has(false), false);
 }
 
 export const standsOn = (castle, x) => Math.abs(x - castle.x) <= castleWidth(castle) / 2 - COVER + 0.5;

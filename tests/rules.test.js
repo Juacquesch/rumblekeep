@@ -10,7 +10,7 @@ import { damageCell, damageHero, explode, mendCell } from '../web/js/core/damage
 import { repairCastle, makeProjectile } from '../web/js/core/projectiles.js';
 import { generateMap } from '../web/js/core/mapgen.js';
 import { BIOMES, BIOME_BY_ID } from '../web/js/core/data/biomes.js';
-import { ringAt, syncSigils, standsOn } from '../web/js/core/rings.js';
+import { ringAt, syncSigils, standsOn, RING_ROUNDS } from '../web/js/core/rings.js';
 import { brokenCount, missingPieces, isBroken, isCut, reshape } from '../web/js/core/walls.js';
 import { makeRng, range } from '../web/js/core/rng.js';
 import { FIELDS } from '../web/js/core/data/fields.js';
@@ -358,7 +358,7 @@ test('the sky holds rings in patches of their own and never more than one cloud'
   for (let seed = 1; seed <= 60; seed++) {
     const st = battle(seed);
     const free = st.fields.filter((f) => f.side === undefined);
-    assert.ok(free.length >= 2 && free.length <= 4);
+    assert.equal(free.length, 2, 'one to aim for and one to dodge');
     assert.equal(free.filter((f) => !FIELDS[f.type].good).length, 1, `seed ${seed}`);
     for (const a of free) {
       for (const b of free) {
@@ -366,6 +366,22 @@ test('the sky holds rings in patches of their own and never more than one cloud'
         const apart = Math.abs(a.x - b.x) >= a.ax + b.ax || Math.abs(a.y - b.y) >= a.ay + b.ay;
         assert.ok(apart, `seed ${seed}: two patches overlap`);
       }
+    }
+  }
+});
+
+test('an unused ring is gone after two rounds and the sky never fills up', () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const st = battle(seed);
+    const born = new Map();
+    let turns = 0;
+    while (st.phase === 'aim' && turns++ < 24) {
+      for (const f of st.fields) if (f.side === undefined && !born.has(f.id)) born.set(f.id, st.round);
+      const free = st.fields.filter((f) => f.side === undefined);
+      assert.ok(free.length >= 1 && free.length <= 3, `seed ${seed}: ${free.length} rings`);
+      for (const f of free) assert.ok(st.round - born.get(f.id) < RING_ROUNDS, 'it has outstayed its welcome');
+      skip(st);
+      resolveAll(st);
     }
   }
 });

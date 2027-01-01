@@ -227,8 +227,10 @@ export function drawFields(ctx, state, view) {
     const { x, y } = ringAt(state, f, clock);
     const radius = fieldRadius(f.type);
     ctx.save();
-    // A ring that has been used fades while the rest of the volley is in the air.
+    // A ring that has been used fades while the rest of the volley is in the air, and
+    // one in its last round flickers to say that it is leaving.
     if (f.spent) ctx.globalAlpha = 0.35;
+    else if (f.side === undefined && f.until - state.round <= 1) ctx.globalAlpha = 0.6 + 0.2 * Math.sin(view.t * 5);
     const glow = ctx.createRadialGradient(x, y, 8, x, y, radius * 1.7);
     glow.addColorStop(0, rgba(def.color, def.good ? 0.4 : 0.55));
     glow.addColorStop(1, rgba(def.color, 0));
