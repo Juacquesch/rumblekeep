@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_ROUNDS, MIN_GAP, MAX_GAP, BEDROCK_Y, FURY_MAX } from '../web/js/core/config.js';
-import { carve, mound, pit, heightAt, TERRAIN_COLS } from '../web/js/core/terrain.js';
+import { carve, mound, pit, heightAt, TERRAIN_COLS, REPOSE } from '../web/js/core/terrain.js';
 import {
   sanitizeLoadout, buildCastle, toWorld, toLocal, castleHealth, heroPos, driveCastle, cellCentre, halfSpan,
 } from '../web/js/core/castle.js';
@@ -31,11 +31,11 @@ const battle = (seed = 5, extra = {}) => {
 };
 const flat = () => new Array(TERRAIN_COLS).fill(1000);
 
-test('craters dig down, never below bedrock, and raise a lip', () => {
+test('craters dig down, never below bedrock, and raise no wall around themselves', () => {
   const h = flat();
   carve(h, 800, 1000, 50);
-  assert.ok(heightAt(h, 800) > 1040);
-  assert.ok(heightAt(h, 862) < 1000, 'rim should rise');
+  assert.ok(heightAt(h, 800) > 1020);
+  assert.ok(Math.min(...h) >= 999.9, 'nothing stands higher than the ground did');
   for (let i = 0; i < 50; i++) carve(h, 800, heightAt(h, 800), 60);
   assert.ok(Math.max(...h) <= BEDROCK_Y);
 });
@@ -812,4 +812,13 @@ test('a battle starts on the hero you throw with most, by lot between equals', (
   assert.equal(favouriteCrew(st, 0, { bowyer: 9, cannoneer: 2 }), 0, 'not one who is frozen');
   for (const h of st.sides[0].crew) h.alive = false;
   assert.equal(favouriteCrew(st, 0, {}), -1);
+});
+
+test('a crater slides in until plain wheels can drive out of it, and a spot only goes so deep', () => {
+  const base = new Array(TERRAIN_COLS).fill(1000);
+  const h = base.slice();
+  for (let i = 0; i < 40; i++) carve(h, 800, heightAt(h, 800), 60, base);
+  assert.ok(Math.max(...h) <= 1000 + 130 + 0.01, 'never deeper than the limit');
+  assert.ok(heightAt(h, 800) > 1040, 'and still a crater worth the name');
+  for (let i = 1; i < h.length; i++) assert.ok(Math.abs(h[i] - h[i - 1]) <= REPOSE * 4 + 0.3, `too steep at column ${i}`);
 });

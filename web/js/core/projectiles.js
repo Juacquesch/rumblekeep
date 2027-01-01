@@ -951,7 +951,7 @@ function lightningStrike(state, strike, events) {
       damageHero(state, side, i, strike.charDmg * (1 - 0.65 * cover(castle.cells[hero.cell])), source, events);
     });
   }
-  if (!struck) carve(state.h, x, heightAt(state.h, x), 22);
+  if (!struck) carve(state.h, x, heightAt(state.h, x), 22, state.base);
   events.push({ type: 'lightning', x, y: top });
 }
 
@@ -1212,7 +1212,7 @@ function burnAlong(state, p, events) {
       if (y >= ground && x >= 0 && x <= WORLD_W) {
         // The ground gives too, a little at a time.
         p.end.on = 'ground';
-        carve(state.h, x, y, p.crater * 0.8);
+        carve(state.h, x, y, p.crater * 0.8, state.base);
         break trace;
       }
     }

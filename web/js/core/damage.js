@@ -269,7 +269,7 @@ export function explode(state, x, y, blast, events) {
   }
   state.obstacles = state.obstacles.filter((o) => o.hp > 0);
   popBalloons(state, x, y, radius, source, events);
-  if (crater > 0 && carve(state.h, x, y, crater)) {
+  if (crater > 0 && carve(state.h, x, y, crater, state.base)) {
     events.push({ type: 'terrain', x, y: heightAt(state.h, x), radius: crater });
   }
 }

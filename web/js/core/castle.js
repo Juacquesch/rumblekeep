@@ -260,7 +260,8 @@ export function settle(castle, heights) {
   const floor = LIQUID_Y + 26;
   const yl = Math.min(heightAt(heights, xl), floor);
   const yr = Math.min(heightAt(heights, xr), floor);
-  castle.tilt = clamp(Math.atan2(yr - yl, xr - xl), -0.5, 0.5);
+  // A keep leans with the ground, but never so far that it looks like toppling.
+  castle.tilt = clamp(Math.atan2(yr - yl, xr - xl), -0.34, 0.34);
   let y = (yl + yr) / 2;
   const slope = Math.tan(castle.tilt);
   for (let sx = xl; sx <= xr; sx += 10) {

@@ -9,7 +9,8 @@ import { MIN_BASE, MAX_BASE, MAX_FLOORS, MAX_CREW } from '../core/shape.js';
 import { MODE_BY_ID } from '../core/data/modes.js';
 
 export function packState(state) {
-  const { openingEvents, ...rest } = state;
+  // Both screens made the same ground from the same seed, so that stays at home.
+  const { openingEvents, base, ...rest } = state;
   return structuredClone(rest);
 }
 

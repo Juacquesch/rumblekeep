@@ -3,7 +3,7 @@
 export const WHEELS = [
   { id: 'oak', name: 'Oak Wheels', desc: 'Honest wooden wheels. Every keep starts somewhere.', drive: 140, grip: 0.6, stability: 0, cost: null },
   { id: 'iron', name: 'Iron Rims', desc: 'Faster and a little steadier all round.', drive: 190, grip: 0.75, stability: 0.15, cost: { coins: 600, diamonds: 8 } },
-  { id: 'spiked', name: 'Spiked Cogs', desc: 'Bites into crater walls that stop other keeps.', drive: 135, grip: 1.2, stability: 0.25, cost: { coins: 1200, diamonds: 18 } },
+  { id: 'spiked', name: 'Spiked Cogs', desc: 'Bites up cliffs and banks that stop other keeps.', drive: 135, grip: 1.2, stability: 0.25, cost: { coins: 1200, diamonds: 18 } },
   { id: 'sled', name: 'Sled Runners', desc: 'Twice as far on snow and sand. Poor on steep ground.', drive: 150, grip: 0.5, stability: 0.05, slickBonus: 2, cost: { coins: 1400, diamonds: 22 } },
   { id: 'treads', name: 'Tumbler Treads', desc: 'Slow and very steady. Mud and sand do not slow them.', drive: 105, grip: 1.5, stability: 0.55, allTerrain: true, cost: { coins: 2200, diamonds: 34 } },
   { id: 'springs', name: 'Gnomish Springs', desc: 'Hops up walls that are too steep, at a higher fuel cost.', drive: 150, grip: 0.65, stability: 0.1, hop: true, cost: { coins: 2800, diamonds: 45 } },

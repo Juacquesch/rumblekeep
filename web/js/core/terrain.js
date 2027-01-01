@@ -17,34 +17,63 @@ function eachColumn(x0, x1, fn) {
   for (let i = i0; i <= i1; i++) fn(i, i * COL_W);
 }
 
-/** Removes a circle of material. Returns true if any ground changed. */
-export function carve(h, cx, cy, r) {
+export const REPOSE = 0.6; // the steepest loose earth will stand (rise over run): plain wheels manage it
+const MAX_DIG = 130; // how far below the ground it started as a spot can be blasted
+
+/**
+ * Lets the sides of a hole slide in until they are no steeper than loose earth will
+ * stand. It is measured against the ground as the battle began (`base`), so that the
+ * cliffs a map came with stay cliffs: only what has been blasted can slide.
+ */
+function slump(h, base, from, to) {
+  let first = Math.max(0, Math.floor(from / COL_W));
+  let last = Math.min(TERRAIN_COLS - 1, Math.ceil(to / COL_W));
+  const most = REPOSE * COL_W;
+  const dug = (i) => h[i] - (base ? base[i] : 0);
+  let moved = true;
+  const slide = (i) => {
+    const drop = dug(i + 1) - dug(i);
+    const over = Math.abs(drop) - most;
+    if (over <= 0.05) return;
+    const share = (Math.sign(drop) * over) / 2;
+    h[i] += share;
+    h[i + 1] -= share;
+    moved = true;
+    // The slide has reached the edge of the patch being looked at: look further.
+    if (i === first && first > 0) first--;
+    if (i + 1 === last && last < TERRAIN_COLS - 1) last++;
+  };
+  for (let pass = 0; pass < 240 && moved; pass++) {
+    moved = false;
+    if (pass % 2) for (let i = last - 1; i >= first; i--) slide(i);
+    else for (let i = first; i < last; i++) slide(i);
+  }
+}
+
+/**
+ * Removes a circle of material, and lets the sides of the hole slide in. However often a
+ * spot is hit, it only goes so far below `base`. Returns true if any ground changed.
+ */
+export function carve(h, cx, cy, r, base) {
   if (r <= 0) return false;
   const nearGround = heightAt(h, cx) <= cy + r;
   if (!nearGround) return false;
   let changed = false;
-  const rimR = r * 1.45;
-  eachColumn(cx - rimR, cx + rimR, (i, x) => {
+  eachColumn(cx - r, cx + r, (i, x) => {
     const dx = Math.abs(x - cx);
-    if (dx < r) {
-      const half = Math.sqrt(r * r - dx * dx);
-      const top = cy - half;
-      const bottom = cy + half;
-      if (h[i] < bottom) {
-        const overlap = bottom - Math.max(h[i], top);
-        const next = Math.min(BEDROCK_Y, h[i] + overlap);
-        if (next > h[i]) {
-          h[i] = next;
-          changed = true;
-        }
-      }
-    } else if (r >= 20 && dx < rimR && h[i] <= cy + r * 0.6 && h[i] >= cy - r) {
-      // A raised lip around the crater makes the ground harder to cross.
-      const k = (dx - r) / (rimR - r);
-      h[i] = Math.max(CEIL_Y, h[i] - Math.sin(k * Math.PI) * r * 0.16);
+    if (dx >= r) return;
+    const half = Math.sqrt(r * r - dx * dx);
+    const bottom = cy + half;
+    if (h[i] >= bottom) return;
+    const overlap = bottom - Math.max(h[i], cy - half);
+    const deepest = base ? Math.max(h[i], base[i] + MAX_DIG) : BEDROCK_Y;
+    const next = Math.min(BEDROCK_Y, deepest, h[i] + overlap);
+    if (next > h[i]) {
+      h[i] = next;
       changed = true;
     }
   });
+  if (changed) slump(h, base, cx - r - 24, cx + r + 24);
   return changed;
 }
 

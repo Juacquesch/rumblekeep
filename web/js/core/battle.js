@@ -84,6 +84,7 @@ export function createBattle({ seed, biomeId, sides, first, rules, mode }) {
     biomeId: map.biomeId,
     mode: cleanMode(mode),
     h: map.heights,
+    base: map.heights.slice(), // the ground as it began; never changed
     liquidY: map.liquidY,
     obstacles: map.obstacles,
     fields: [], // power rings in the air
@@ -263,7 +264,7 @@ function startOmen(state, events) {
   } else if (id === 'quake') {
     for (let i = 0; i < 7; i++) {
       const x = range(state.rng, lo - 160, hi + 160);
-      if (next(state.rng) < 0.5) carve(state.h, x, heightAt(state.h, x), range(state.rng, 30, 55));
+      if (next(state.rng) < 0.5) carve(state.h, x, heightAt(state.h, x), range(state.rng, 30, 55), state.base);
       else mound(state.h, x, range(state.rng, 40, 80), range(state.rng, 28, 60));
       events.push({ type: 'terrain', x, y: heightAt(state.h, x), radius: 40 });
     }
