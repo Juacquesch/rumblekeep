@@ -20,6 +20,9 @@ The battlefield
 - A ring nobody uses flickers and is gone after two rounds, and there are never more than three.
 - A castle weapon's countdown sits in a round gauge over the drive buttons.
 
+Balance
+- Kaz, Clover, Oona, Pim and Bodil hit a little softer, and Mortimer a little harder: with the new craters they had drifted apart.
+
 Smoother
 - The computer thinks in small steps, so the screen no longer stalls on its turn.
 - Lighter on the Mac in the menus.

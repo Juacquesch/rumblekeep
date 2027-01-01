@@ -39,7 +39,7 @@ export const HEROES = [
   {
     id: 'mason', name: 'Mortimer', title: 'Gnome Mason', rarity: 'epic', role: 'Support',
     desc: 'Lobs mortar. Drop it on your own keep to repair rooms, or just ahead of your wheels to throw up a rampart.',
-    shot: { kind: 'mortar', count: 1, spread: 0, speed: 1480, gravity: 1.1, wind: 0.6, preview: 0.32, dmg: 50, charDmg: 36, radius: 52, crater: 30, repair: 74, mound: 80 },
+    shot: { kind: 'mortar', count: 1, spread: 0, speed: 1480, gravity: 1.1, wind: 0.6, preview: 0.32, dmg: 55, charDmg: 40, radius: 52, crater: 30, repair: 81, mound: 80 },
   },
   {
     id: 'sharpshooter', name: 'Sela', title: 'Caped Marksman', rarity: 'rare', role: 'Marksman',
@@ -69,12 +69,12 @@ export const HEROES = [
   {
     id: 'penguin', name: 'Pim', title: 'Snowball Penguin', rarity: 'rare', role: 'Siege',
     desc: 'A snowball that lands and keeps rolling, growing as it goes. It hits keeps right at the foot, where the whole tower stands.',
-    shot: { kind: 'roller', count: 1, spread: 0, speed: 1350, gravity: 1.2, wind: 0.2, preview: 0.3, dmg: 49, charDmg: 29, radius: 46, crater: 9 },
+    shot: { kind: 'roller', count: 1, spread: 0, speed: 1350, gravity: 1.2, wind: 0.2, preview: 0.3, dmg: 46, charDmg: 27, radius: 46, crater: 9 },
   },
   {
     id: 'beekeeper', name: 'Bodil', title: 'Bear Beekeeper', rarity: 'rare', role: 'Marksman',
     desc: 'A hive that bursts into six bees. They buzz after enemy heroes and squeeze through any gap in the walls.',
-    shot: { kind: 'hive', count: 1, spread: 0, speed: 1520, gravity: 1.0, wind: 0.7, preview: 0.32, dmg: 13, charDmg: 14, radius: 40, crater: 8, bursts: 6 },
+    shot: { kind: 'hive', count: 1, spread: 0, speed: 1520, gravity: 1.0, wind: 0.7, preview: 0.32, dmg: 12, charDmg: 14, radius: 40, crater: 8, bursts: 6 },
   },
   {
     id: 'pyromancer', name: 'Ignatius', title: 'Imp Pyromancer', rarity: 'epic', role: 'Siege',
@@ -99,7 +99,7 @@ export const HEROES = [
   {
     id: 'drakekeeper', name: 'Kaz', title: 'Drake Whelp', rarity: 'legendary', role: 'Siege',
     desc: 'An egg that cracks at the top of its arc. The hatchling flies on ahead and rains fire along the enemy roof.',
-    shot: { kind: 'egg', count: 1, spread: 0, speed: 1500, gravity: 1.0, wind: 0.7, preview: 0.34, dmg: 15, charDmg: 13, radius: 34, crater: 10, burn: 1, bursts: 4 },
+    shot: { kind: 'egg', count: 1, spread: 0, speed: 1500, gravity: 1.0, wind: 0.7, preview: 0.34, dmg: 13, charDmg: 11, radius: 34, crater: 10, burn: 1, bursts: 4 },
   },
   {
     id: 'stormcaller', name: 'Thora', title: 'Storm Unicorn', rarity: 'legendary', role: 'Siege',
@@ -121,7 +121,7 @@ HEROES.push(
     { kind: 'boomerang', speed: 1500, gravity: 0.55, wind: 0.5, preview: 0.3, dmg: 75, charDmg: 66, radius: 42, crater: 16, returns: 640 }, { starter: true }),
   hero('bunny', 'Clover', 'Bomb Bunny', 'common', 'Siege',
     'A carrot bomb that goes off, hops on, and goes off again. Three bangs if it stays out of the walls.',
-    { kind: 'hopper', speed: 1380, gravity: 1.15, wind: 0.5, preview: 0.3, dmg: 48, charDmg: 41, radius: 50, crater: 18, hops: 2, lands: 2 }, { starter: true }),
+    { kind: 'hopper', speed: 1380, gravity: 1.15, wind: 0.5, preview: 0.3, dmg: 41, charDmg: 35, radius: 50, crater: 18, hops: 2, lands: 2 }, { starter: true }),
   hero('raccoon', 'Bandit', 'Firework Raccoon', 'common', 'Siege',
     'A firework that flies dead straight until the fuse burns out, drops hard, and throws off crackers that hop about and pop.',
     { kind: 'rocket', speed: 1000, gravity: 1.5, wind: 0.3, preview: 0.36, dmg: 35, charDmg: 27, radius: 56, crater: 30, fuel: 0.5, bursts: 6, lands: 2.5 }, { starter: true }),
@@ -157,7 +157,7 @@ HEROES.push(
     { kind: 'spore', speed: 1400, gravity: 0.95, wind: 0.8, preview: 0.32, dmg: 17, charDmg: 18, radius: 80, crater: 0, linger: 3, lands: 2.5 }),
   hero('stargazer', 'Oona', 'Comet Owl', 'legendary', 'Siege',
     'A little flare marks the place, then meteors pour down on everything either side of it.',
-    { kind: 'comet', speed: 1500, gravity: 1.0, wind: 0.5, preview: 0.32, dmg: 13, charDmg: 10, radius: 48, crater: 22, bursts: 6, burn: 1, lands: 3 }),
+    { kind: 'comet', speed: 1500, gravity: 1.0, wind: 0.5, preview: 0.32, dmg: 11, charDmg: 9, radius: 48, crater: 22, bursts: 6, burn: 1, lands: 3 }),
   hero('voidjelly', 'Nox', 'Void Jelly', 'legendary', 'Siege',
     'Opens a hole in the sky that grinds at everything near it, then collapses and drags the keep in.',
     { kind: 'vortex', speed: 1350, gravity: 0.7, wind: 0.4, preview: 0.34, dmg: 5, charDmg: 4, radius: 70, crater: 0, bursts: 4, lands: 6 }),
@@ -213,12 +213,12 @@ for (const def of HEROES) [def.kind, ...def.tags] = TAGS[def.id];
 // fire, acid, bounces and the rest. Measured by `node tests/balance.mjs`; run it after
 // changing any shot and copy its last line here.
 const RATING = {
-  cannoneer: [147, 34], bowyer: [126, 33], fox: [122, 51], joey: [132, 44], bunny: [96, 25], raccoon: [134, 13],
-  sharpshooter: [165, 32], bombardier: [118, 21], tinker: [150, 39], alchemist: [152, 38], druid: [116, 19], penguin: [100, 17],
-  beekeeper: [82, 15], puffer: [124, 15], squirrel: [173, 29], crab: [170, 23], bat: [84, 15], worm: [129, 31],
-  mason: [106, 19], pyromancer: [182, 9], frostweaver: [85, 10], gale: [127, 18], starcaller: [154, 42], ghost: [88, 86],
-  eel: [84, 37], turtle: [114, 19], beaver: [143, 48], myconid: [130, 53], drakekeeper: [139, 2], stormcaller: [138, 44],
-  phoenix: [193, 16], stargazer: [106, 2], voidjelly: [146, 16],
+  cannoneer: [147, 34], bowyer: [126, 33], fox: [122, 51], joey: [132, 44], bunny: [81, 18], raccoon: [134, 13],
+  sharpshooter: [165, 32], bombardier: [118, 21], tinker: [150, 39], alchemist: [152, 38], druid: [116, 19], penguin: [95, 14],
+  beekeeper: [74, 15], puffer: [124, 15], squirrel: [173, 29], crab: [170, 23], bat: [84, 15], worm: [129, 31],
+  mason: [117, 24], pyromancer: [182, 9], frostweaver: [85, 10], gale: [127, 18], starcaller: [154, 42], ghost: [88, 86],
+  eel: [84, 37], turtle: [114, 19], beaver: [143, 48], myconid: [130, 53], drakekeeper: [126, 1], stormcaller: [138, 44],
+  phoenix: [193, 16], stargazer: [101, 2], voidjelly: [146, 16],
 };
 export const RATING_LEVEL = 3;
 for (const def of HEROES) def.rating = RATING[def.id];
