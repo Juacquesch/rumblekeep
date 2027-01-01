@@ -61,6 +61,9 @@ test('a save survives a round trip unchanged', () => {
   progression.upgradePerk(p, 'powder');
   addCards(p, 'pyromancer', 9);
   p.stats.heroShots.bowyer = 4;
+  // Wheels bought and fitted must still be there next time.
+  for (const w of WHEELS.slice(1)) p.wheels.owned[w.id] = 3;
+  p.wheels.equipped = 'spiked';
   const again = repairProfile(JSON.parse(JSON.stringify(p)), now);
   assert.deepEqual(again, p);
 });

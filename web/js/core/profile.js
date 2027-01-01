@@ -149,8 +149,9 @@ export function repairProfile(raw, now = new Date()) {
   for (const id of Object.keys(p.cards)) {
     if (!HERO_BY_ID[id] || !Number.isFinite(p.cards[id])) delete p.cards[id];
   }
+  // Read from the save itself: the copy over the defaults only knows the wheels a new keep has.
   const owned = {};
-  for (const [id, lv] of Object.entries(p.wheels.owned || {})) {
+  for (const [id, lv] of Object.entries(raw?.wheels?.owned || {})) {
     if (WHEEL_BY_ID[id] && Number.isFinite(lv)) owned[id] = whole(lv, 1, MAX_WHEEL_LEVEL);
   }
   owned.oak = owned.oak || 1;

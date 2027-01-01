@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.13.1
+
+Fixes
+- Wheels you buy now stay bought. Every set but Oak was forgotten when the game started again, and the keep went back to Oak Wheels.
+
 ## 1.13.0
 
 New shots
