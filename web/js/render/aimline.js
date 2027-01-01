@@ -9,7 +9,7 @@ import { circle, INK } from './draw.js';
 const FONT = 'ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui';
 const NEAR = 4.8; // radius of the first dot
 const FAR = 2.4; // and of the last
-const BAND = 130; // how far the band reaches before it has faded out
+const BAND = 150; // how far the band reaches before it has faded out
 const GOLD = '#ffd23f';
 const GEAR_BLUE = '#8fdcff';
 
@@ -89,10 +89,10 @@ function band(ctx, { hero, angle, spread: half, dots: points }, scale) {
   trace(edges[0]);
   for (const [x, y] of [...edges[1]].reverse()) ctx.lineTo(x, y);
   ctx.closePath();
-  ctx.fillStyle = fade(half ? 0.22 : 0.14);
+  ctx.fillStyle = fade(half ? 0.3 : 0.18);
   ctx.fill();
   ctx.lineWidth = 1.4;
-  ctx.strokeStyle = fade(0.65);
+  ctx.strokeStyle = fade(0.75);
   for (const line of edges) {
     ctx.beginPath();
     trace(line);
