@@ -127,13 +127,13 @@ function words(ctx, text, x, y, size, color) {
   ctx.fillText(text, x, y);
 }
 
-/** Strength and angle, in small print, on the side the drag and the dots leave free. */
+/** Strength and angle, in small print, just past the keep: clear of it, the drag and the dots. */
 function figures(ctx, aim, W) {
-  const { hero, angle, power, facing, weak, matched, last } = aim;
+  const { hero, front, angle, power, facing, weak, matched, last } = aim;
   const down = elevationOf(angle, facing) < -5;
-  const x = clamp(hero.x + facing * 46, 48, W - 48);
+  const x = clamp(front + facing * 10, facing > 0 ? 8 : 92, facing > 0 ? W - 92 : W - 8);
   const y = hero.y + (down ? -40 : 28);
-  ctx.textAlign = 'center';
+  ctx.textAlign = facing > 0 ? 'left' : 'right';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   if (weak) {
@@ -145,7 +145,7 @@ function figures(ctx, aim, W) {
 }
 
 /**
- * aim: { hero, angle, power, facing, weak, matched, spread (null for one shot, else half
+ * aim: { hero, front, angle, power, facing, weak, matched, spread (null for one shot, else half
  * the scatter in radians), dots, ghost (dots of the last throw), gear (paths of the weapons), last, idle }, with
  * every point in screen pixels.
  */

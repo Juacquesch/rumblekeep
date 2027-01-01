@@ -115,7 +115,8 @@ export function showResults(state, ev, outcome, params) {
     ].filter(Boolean).join(' · ')),
     versus(state, ev.winner),
     tiles.length
-      ? h('div', { class: 'takings' }, tiles)
+      // Past one row, split them evenly rather than leaving one on its own.
+      ? h('div', { class: 'takings', style: tiles.length > 8 ? `max-width:${Math.ceil(tiles.length / 2) * 118}px` : '' }, tiles)
       : h('p', { class: 'hint' }, 'The battle ended too early for a payout.'),
     h('div', { class: 'progress' },
       progress('star', `Level ${p.level}`, `+${summary.xp} XP`, p.xp / xpToNext(p.level), `${p.xp} / ${xpToNext(p.level)} XP`, 'xp'),

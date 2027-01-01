@@ -1,6 +1,6 @@
 // Drag-back aiming, shared by real battles and the practice range.
 import { clamp } from '../core/config.js';
-import { heroPos } from '../core/castle.js';
+import { heroPos, halfSpan } from '../core/castle.js';
 import { previewPath, previewGear, shotSpec } from '../core/battle.js';
 import { worldToScreen } from '../render/scene.js';
 
@@ -43,9 +43,12 @@ const dotsOf = (scene, state, side, crew, aim, W, H) => previewPath(state, crew,
 
 /** What the scene needs to draw an aim being drawn, and the last shot under it. */
 export function aimOverlay(scene, state, side, crew, aim, W, H, { last = null, fury = false } = {}) {
+  const { castle } = state.sides[side];
   return {
     hero: heroScreen(scene, state, side, crew, W, H),
-    facing: state.sides[side].castle.facing,
+    facing: castle.facing,
+    // The edge of the keep that faces the enemy: the figures go just past it.
+    front: worldToScreen(scene.camera, W, H, castle.x + castle.facing * halfSpan(castle), castle.y).x,
     angle: aim.angle,
     power: aim.power,
     weak: aim.power < MIN_POWER,
