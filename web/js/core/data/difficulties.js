@@ -9,11 +9,11 @@
 export const DIFFICULTIES = [
   {
     id: 'squire', name: 'Squire', blurb: 'Still finding their range. Room to try a new hero.',
-    skill: 0.15, lag: 1, pay: 0.7, hand: { angle: 0.14, power: 0.11, settles: 0.8, blunder: 0.6 },
+    skill: 0.12, lag: 1, pay: 0.7, hand: { angle: 0.16, power: 0.14, settles: 0.82, blunder: 0.7 },
   },
   {
     id: 'knight', name: 'Knight', blurb: 'A fair fight. Misses often enough to punish.',
-    skill: 0.28, lag: 0.6, pay: 1, hand: { angle: 0.092, power: 0.075, settles: 0.72, blunder: 0.45 },
+    skill: 0.26, lag: 0.6, pay: 1, hand: { angle: 0.095, power: 0.078, settles: 0.72, blunder: 0.45 },
   },
   {
     id: 'warlord', name: 'Warlord', blurb: 'Rarely wastes a shot once they have your range.',
