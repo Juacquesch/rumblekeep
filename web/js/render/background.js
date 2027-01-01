@@ -2,6 +2,8 @@
 import { WORLD_W, GROUND_BASE } from '../core/config.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { circle, poly, shade, rgba, noise, star } from './draw.js';
+import { DECOR } from './decor.js';
+import { paintLandmarks } from './landmarks.js';
 import { drawSkyLife, drawLayerLife } from './life.js';
 
 const LAYER_H = 900;
@@ -16,11 +18,12 @@ function crest(x, baseY, amp, seed) {
 }
 
 function ridge(ctx, width, baseY, amp, seed, color, sharp) {
+  const rough = amp ? (sharp ? amp * 0.35 : 14) : 0; // open sea lies flat
   ctx.beginPath();
   ctx.moveTo(0, LAYER_H);
   const step = sharp ? 70 : 30;
   for (let x = 0; x <= width + step; x += step) {
-    const y = crest(x, baseY, amp, seed) - (noise(x / step, seed + 3) - 0.5) * (sharp ? amp * 0.35 : 14);
+    const y = crest(x, baseY, amp, seed) - (noise(x / step, seed + 3) - 0.5) * rough;
     ctx.lineTo(x, y);
   }
   ctx.lineTo(width, LAYER_H);
@@ -30,130 +33,14 @@ function ridge(ctx, width, baseY, amp, seed, color, sharp) {
   g.addColorStop(1, shade(color, -0.35));
   ctx.fillStyle = g;
   ctx.fill();
+  // A rim of light along the crest sets each range apart from the one behind it.
+  ctx.save();
+  ctx.clip();
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = rgba(shade(color, 0.45), 0.45);
+  ctx.stroke();
+  ctx.restore();
 }
-
-const DECOR = {
-  oak(ctx, x, y, s, color) {
-    ctx.fillStyle = shade(color, -0.35);
-    ctx.fillRect(x - 4 * s, y - 40 * s, 8 * s, 44 * s);
-    ctx.fillStyle = color;
-    for (const [dx, dy, r] of [[-18, -48, 20], [16, -50, 22], [0, -68, 26]]) {
-      circle(ctx, x + dx * s, y + dy * s, r * s);
-      ctx.fill();
-    }
-    ctx.fillStyle = shade(color, 0.18);
-    circle(ctx, x - 8 * s, y - 74 * s, 12 * s);
-    ctx.fill();
-  },
-  pine(ctx, x, y, s, color) {
-    for (let i = 0; i < 3; i++) {
-      const w = (30 - i * 7) * s;
-      const by = y - i * 24 * s;
-      ctx.fillStyle = shade(color, -0.12 + i * 0.05);
-      poly(ctx, [[x - w, by], [x, by - 42 * s], [x + w, by]]);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(240,250,255,0.85)';
-      poly(ctx, [[x - w * 0.4, by - 24 * s], [x, by - 42 * s], [x + w * 0.4, by - 24 * s], [x, by - 28 * s]]);
-      ctx.fill();
-    }
-  },
-  deadtree(ctx, x, y, s, color) {
-    ctx.strokeStyle = shade(color, -0.35);
-    ctx.lineCap = 'round';
-    const branch = (bx, by, len, a, w) => {
-      if (w < 1) return;
-      const ex = bx + Math.cos(a) * len;
-      const ey = by + Math.sin(a) * len;
-      ctx.lineWidth = w;
-      ctx.beginPath();
-      ctx.moveTo(bx, by);
-      ctx.lineTo(ex, ey);
-      ctx.stroke();
-      branch(ex, ey, len * 0.7, a - 0.65, w * 0.6);
-      branch(ex, ey, len * 0.65, a + 0.5, w * 0.6);
-    };
-    branch(x, y, 34 * s, -Math.PI / 2, 7 * s);
-  },
-  mushroom(ctx, x, y, s, color, seed) {
-    const cap = ['#e0567a', '#7ad8ff', '#c88bff', '#ffb257'][Math.floor(seed * 4)];
-    ctx.fillStyle = shade(color, 0.25);
-    ctx.fillRect(x - 7 * s, y - 60 * s, 14 * s, 62 * s);
-    const glow = ctx.createRadialGradient(x, y - 62 * s, 4, x, y - 62 * s, 70 * s);
-    glow.addColorStop(0, rgba(cap, 0.4));
-    glow.addColorStop(1, rgba(cap, 0));
-    ctx.fillStyle = glow;
-    circle(ctx, x, y - 62 * s, 70 * s);
-    ctx.fill();
-    ctx.fillStyle = shade(cap, -0.3);
-    ctx.beginPath();
-    ctx.ellipse(x, y - 60 * s, 38 * s, 26 * s, 0, Math.PI, 0);
-    ctx.fill();
-    ctx.fillStyle = rgba('#ffffff', 0.7);
-    for (const [dx, dy] of [[-18, -68], [6, -76], [20, -66]]) {
-      circle(ctx, x + dx * s, y + dy * s, 4 * s);
-      ctx.fill();
-    }
-  },
-  crystal(ctx, x, y, s, color, seed) {
-    const c = seed > 0.5 ? '#9d7bff' : '#d07bff';
-    for (const [dx, h, w, lean] of [[-14, 50, 10, -8], [0, 84, 14, 2], [16, 42, 9, 10]]) {
-      ctx.fillStyle = rgba(c, 0.75);
-      poly(ctx, [[x + (dx - w) * s, y], [x + (dx + lean - w) * s, y - h * s * 0.8], [x + (dx + lean) * s, y - h * s], [x + (dx + lean + w) * s, y - h * s * 0.8], [x + (dx + w) * s, y]]);
-      ctx.fill();
-      ctx.fillStyle = rgba('#ffffff', 0.25);
-      poly(ctx, [[x + (dx - w * 0.4) * s, y], [x + (dx + lean - w * 0.4) * s, y - h * s * 0.8], [x + (dx + lean) * s, y - h * s], [x + dx * s, y]]);
-      ctx.fill();
-    }
-  },
-  bonsai(ctx, x, y, s, color) {
-    ctx.strokeStyle = '#8b6a52';
-    ctx.lineWidth = 7 * s;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x - 18 * s, y - 30 * s, x + 6 * s, y - 56 * s);
-    ctx.stroke();
-    ctx.fillStyle = color;
-    for (const [dx, dy, rx] of [[6, -62, 34], [-24, -40, 20], [30, -46, 18]]) {
-      ctx.beginPath();
-      ctx.ellipse(x + dx * s, y + dy * s, rx * s, rx * 0.48 * s, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  },
-  ruins(ctx, x, y, s, color, seed) {
-    ctx.fillStyle = color;
-    if (seed > 0.66) {
-      poly(ctx, [[x - 70 * s, y + 6], [x, y - 92 * s], [x + 70 * s, y + 6]]);
-      ctx.fill();
-      ctx.fillStyle = shade(color, -0.15);
-      poly(ctx, [[x, y - 92 * s], [x + 70 * s, y + 6], [x + 14 * s, y + 6]]);
-      ctx.fill();
-      return;
-    }
-    for (const dx of [-24, 16]) {
-      const h = (50 + seed * 60 + dx) * s;
-      ctx.fillRect(x + dx * s, y - h, 14 * s, h);
-      ctx.fillRect(x + (dx - 5) * s, y - h - 7 * s, 24 * s, 8 * s);
-    }
-    if (seed > 0.33) ctx.fillRect(x - 30 * s, y - 86 * s, 68 * s, 9 * s);
-  },
-  willow(ctx, x, y, s, color) {
-    ctx.fillStyle = shade(color, -0.3);
-    poly(ctx, [[x - 8 * s, y], [x - 4 * s, y - 66 * s], [x + 5 * s, y - 66 * s], [x + 9 * s, y]]);
-    ctx.fill();
-    ctx.fillStyle = color;
-    circle(ctx, x, y - 72 * s, 28 * s);
-    ctx.fill();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 3 * s;
-    for (let i = -5; i <= 5; i++) {
-      ctx.beginPath();
-      ctx.moveTo(x + i * 6 * s, y - 78 * s);
-      ctx.quadraticCurveTo(x + i * 10 * s, y - 60 * s, x + i * 9 * s, y - (18 + Math.abs(i) * 4) * s);
-      ctx.stroke();
-    }
-  },
-};
 
 function makeLayer(width, paint) {
   const canvas = document.createElement('canvas');
@@ -165,11 +52,12 @@ function makeLayer(width, paint) {
 
 export function createBackground(biomeId, seed) {
   const biome = BIOME_BY_ID[biomeId];
-  const sharp = ['frost', 'ember', 'depths'].includes(biomeId);
   const layers = [];
   const specs = [
-    { f: 0.12, base: 640, amp: 300, color: shade(biome.far, 0.12), decor: 0, sharp },
-    { f: 0.24, base: 700, amp: 210, color: biome.far, decor: 0, sharp },
+    biome.sea
+      ? { f: 0.12, base: 570, amp: 0, color: biome.sea, decor: 0, sharp: false }
+      : { f: 0.12, base: 640, amp: 245, color: shade(biome.far, 0.12), decor: 0, sharp: !!biome.sharp },
+    { f: 0.24, base: 700, amp: 170, color: biome.far, decor: 0, sharp: !!biome.sharp },
     { f: 0.42, base: 740, amp: 130, color: biome.mid, decor: 34, sharp: false },
   ];
   specs.forEach((spec, i) => {
@@ -200,7 +88,22 @@ export function createBackground(biomeId, seed) {
         }
         return;
       }
+      // The middle of the world on this layer, and the height of its ridge there.
+      const middle = MARGIN + (WORLD_W / 2) * spec.f;
+      const ground = (x) => crest(x, spec.base, spec.amp, hills);
+      paintLandmarks(ctx, biome, i, 'behind', { centre: middle, ground });
       ridge(ctx, width, spec.base, spec.amp, hills, spec.color, spec.sharp);
+      paintLandmarks(ctx, biome, i, 'before', { centre: middle, ground });
+      if (i === 1 && biomeId !== 'depths') {
+        // Far-off growth, small and pale, so that the middle distance is not bare.
+        ctx.globalAlpha = 0.5;
+        for (let n = 0; n < 60; n++) {
+          if (noise(n, seed + 20) < 0.4) continue;
+          const x = (n + noise(n, seed + 21)) * (width / 60);
+          DECOR[biome.decor](ctx, x, ground(x) + 22 + noise(n, seed + 22) * 30, 0.28 + noise(n, seed + 23) * 0.2, shade(spec.color, -0.18), noise(n, seed + 24));
+        }
+        ctx.globalAlpha = 1;
+      }
       if (biomeId === 'frost' && i < 2) {
         ctx.globalCompositeOperation = 'source-atop';
         const g = ctx.createLinearGradient(0, spec.base - spec.amp, 0, spec.base - spec.amp * 0.4);
@@ -238,8 +141,8 @@ function sky(ctx, bg, W, H, t) {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
-  const night = ['frost', 'glowcap', 'depths', 'mire'].includes(biome.id);
-  if (night) {
+  const { night } = biome;
+  if (night && biome.id !== 'thunder') {
     for (let i = 0; i < 110; i++) {
       ctx.globalAlpha = 0.35 + 0.45 * Math.abs(Math.sin(t * 0.8 + i));
       ctx.fillStyle = '#fff';
@@ -249,7 +152,7 @@ function sky(ctx, bg, W, H, t) {
   }
   const sx = W * 0.78;
   const sy = H * 0.17;
-  const color = night ? '#eef4ff' : biome.id === 'ember' ? '#ffb04a' : '#fff4b8';
+  const color = night ? '#eef4ff' : biome.id === 'ember' ? '#ffb04a' : biome.id === 'rustleaf' ? '#ffcf7a' : '#fff4b8';
   const glow = ctx.createRadialGradient(sx, sy, 10, sx, sy, 150);
   glow.addColorStop(0, rgba(color, 0.55));
   glow.addColorStop(1, rgba(color, 0));
@@ -321,14 +224,20 @@ export function drawBackground(ctx, bg, camera, W, H, t, dt, wind = 0) {
     for (const c of bg.clouds) {
       c.x += (c.v + wind * 0.3) * dt; // clouds show which way the wind blows
       const x = ((c.x - camera.x * 0.06) % 2600 + 2600) % 2600 * (W / 2200) - 140;
-      ctx.fillStyle = bg.biome.id === 'ember' ? 'rgba(60,30,35,0.55)' : 'rgba(255,255,255,0.5)';
-      // One path, one fill, so the puffs do not darken where they overlap.
-      ctx.beginPath();
-      for (const [dx, dy, r] of [[0, 0, 30], [34, 6, 22], [-32, 8, 20], [10, -14, 22]]) {
-        ctx.moveTo(x + (dx + r) * c.s, c.y + dy * c.s);
-        ctx.arc(x + dx * c.s, c.y + dy * c.s, r * c.s, 0, Math.PI * 2);
+      const dark = bg.biome.id === 'ember' || bg.biome.id === 'thunder';
+      // A shaded belly first, then the lit top a little higher. Each is one path and one
+      // fill, so the puffs do not darken where they overlap.
+      for (const [lift, grow, color] of dark
+        ? [[0, 1, 'rgba(45,30,48,0.55)'], [-6, 0.84, 'rgba(90,70,90,0.35)']]
+        : [[0, 1, 'rgba(190,205,240,0.38)'], [-6, 0.84, 'rgba(255,255,255,0.55)']]) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        for (const [dx, dy, r] of [[0, 0, 30], [34, 6, 22], [-32, 8, 20], [10, -14, 22]]) {
+          ctx.moveTo(x + (dx + r * grow) * c.s, c.y + (dy + lift) * c.s);
+          ctx.arc(x + dx * c.s, c.y + (dy + lift) * c.s, r * grow * c.s, 0, Math.PI * 2);
+        }
+        ctx.fill();
       }
-      ctx.fill();
     }
   }
 
@@ -360,13 +269,17 @@ export function drawBackground(ctx, bg, camera, W, H, t, dt, wind = 0) {
   });
 }
 
+/** How fast each kind of weather drifts down the screen. */
+const FALL = { snow: 34, leaves: 26, petals: 26, autumn: 30, sprinkles: 22, spray: 3, rain: 620, sand: 4 };
+
 export function drawAmbient(ctx, bg, camera, W, H, t, wind) {
   const kind = bg.biome.ambient;
   const drift = wind * 0.12;
   for (const m of bg.motes) {
     const rising = kind === 'embers' || kind === 'spores' || kind === 'sparkles';
-    const fall = kind === 'snow' ? 34 : kind === 'leaves' || kind === 'petals' ? 26 : rising ? -18 : 4;
-    const x = ((m.x * W + t * (drift + Math.sin(m.p) * 8) - camera.x * 0.5 * camera.zoom) % W + W) % W;
+    const fall = FALL[kind] ?? (rising ? -18 : 4);
+    const push = kind === 'rain' ? drift * 6 + 60 : kind === 'spray' ? drift * 3 : drift;
+    const x = ((m.x * W + t * (push + Math.sin(m.p) * 8) - camera.x * 0.5 * camera.zoom) % W + W) % W;
     const y = ((m.y * H + t * fall * m.s + Math.sin(t + m.p) * 9) % H + H) % H;
     ctx.save();
     ctx.translate(x, y);
@@ -397,9 +310,27 @@ export function drawAmbient(ctx, bg, camera, W, H, t, wind) {
         ctx.fillStyle = 'rgba(255,230,170,0.45)';
         ctx.fillRect(0, 0, 9 * m.s, 1.5);
         break;
+      case 'rain':
+        ctx.strokeStyle = 'rgba(190,215,255,0.38)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(3 + wind * 0.03, 16 * m.s);
+        ctx.stroke();
+        break;
+      case 'spray':
+        ctx.fillStyle = `rgba(235,252,255,${0.2 + 0.4 * Math.abs(Math.sin(t + m.p))})`;
+        circle(ctx, 0, 0, 1.7 * m.s);
+        ctx.fill();
+        break;
+      case 'sprinkles':
+        ctx.rotate(t * m.s * 0.7 + m.p);
+        ctx.fillStyle = ['#ff6f91', '#ffd166', '#6fd6c8', '#a98bff', '#ffffff'][Math.floor(m.p * 10) % 5];
+        ctx.fillRect(-4 * m.s, -1.3, 8 * m.s, 2.6);
+        break;
       default:
         ctx.rotate(t * m.s + m.p);
-        ctx.fillStyle = kind === 'petals' ? 'rgba(255,190,215,0.85)' : 'rgba(120,200,80,0.8)';
+        ctx.fillStyle = kind === 'petals' ? 'rgba(255,190,215,0.85)' : kind === 'autumn' ? ['#e8862f', '#c23b32', '#e5b23a'][Math.floor(m.p * 10) % 3] : 'rgba(120,200,80,0.8)';
         ctx.beginPath();
         ctx.ellipse(0, 0, 5 * m.s, 2.4 * m.s, 0, 0, Math.PI * 2);
         ctx.fill();

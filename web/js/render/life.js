@@ -110,6 +110,31 @@ function shootingStar(ctx, W, H, t) {
   ctx.stroke();
 }
 
+/** Now and then the moor lights up, and a fork of lightning shows why. */
+function storm(ctx, W, H, t) {
+  const every = 7.3;
+  const k = t % every;
+  if (k > 0.5) return;
+  const seed = Math.floor(t / every);
+  const flicker = k < 0.08 ? 1 : k < 0.14 ? 0.2 : k < 0.22 ? 0.75 : Math.max(0, (0.5 - k) * 1.4);
+  ctx.fillStyle = `rgba(190, 205, 255, ${0.24 * flicker})`;
+  ctx.fillRect(0, 0, W, H);
+  if (k > 0.22) return;
+  let x = W * (0.12 + noise(seed, 5) * 0.76);
+  let y = 0;
+  ctx.strokeStyle = `rgba(235, 240, 255, ${flicker})`;
+  ctx.lineWidth = 3;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  for (let i = 0; i < 9; i++) {
+    x += (noise(seed, 20 + i) - 0.5) * 70;
+    y += H * 0.048;
+    ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
 /** Drawn over the sky and behind every layer of scenery, in screen pixels. */
 export function drawSkyLife(ctx, biomeId, W, H, t) {
   ctx.save();
@@ -135,6 +160,26 @@ export function drawSkyLife(ctx, biomeId, W, H, t) {
       break;
     case 'ember':
       flock(ctx, W, H, t, { color: 'rgba(20,5,10,0.7)', height: 0.22, every: 21, size: 1.1 });
+      break;
+    case 'blossom':
+      sunRays(ctx, W, H, t, '#ffe9f0');
+      flock(ctx, W, H, t, { color: 'rgba(255,255,255,0.8)', height: 0.16, every: 24, size: 0.9 });
+      break;
+    case 'rustleaf':
+      sunRays(ctx, W, H, t * 0.7, '#ffd9a0');
+      flock(ctx, W, H, t, { color: 'rgba(60,30,30,0.65)', height: 0.17, every: 17, size: 1.2 });
+      break;
+    case 'sugarloaf':
+      sunRays(ctx, W, H, t * 1.3, '#ffffff');
+      break;
+    case 'coral':
+      sunRays(ctx, W, H, t, '#fff4d0');
+      flock(ctx, W, H, t, { color: 'rgba(255,255,255,0.9)', height: 0.2, every: 15, size: 1 });
+      flock(ctx, W, H, t + 9, { color: 'rgba(240,250,255,0.75)', height: 0.36, every: 22, size: 0.6 });
+      break;
+    case 'thunder':
+      storm(ctx, W, H, t);
+      flock(ctx, W, H, t, { color: 'rgba(8,10,18,0.85)', height: 0.24, every: 16, size: 0.9 });
       break;
     case 'depths':
       // Light falling through cracks in the cavern roof.
@@ -229,6 +274,19 @@ function wizardTower(ctx, x, y, t) {
   ctx.fillStyle = '#fff3b0';
   star(ctx, x + 2, y - 214, 8 + Math.sin(t * 3) * 2, 4, 0.3);
   ctx.fill();
+}
+
+/** The lighthouse lamp sweeping round. */
+function beacon(ctx, x, y, t) {
+  const swing = Math.sin(t * 0.7);
+  const reach = 260 * swing;
+  const g = ctx.createLinearGradient(x, y, x + reach, y);
+  g.addColorStop(0, `rgba(255, 240, 180, ${0.45 * Math.abs(swing)})`);
+  g.addColorStop(1, 'rgba(255, 240, 180, 0)');
+  ctx.fillStyle = g;
+  poly(ctx, [[x, y - 5], [x + reach, y - 34], [x + reach, y + 30], [x, y + 5]]);
+  ctx.fill();
+  glow(ctx, x, y, 30, '#fff0b0', 0.6);
 }
 
 /** A great obelisk whose capstone floats free and turns. */
@@ -339,6 +397,18 @@ export function drawLayerLife(ctx, biomeId, layer, { centre, ground, t, wind }) 
       break;
     case 'depths':
       if (layer === 1) hangingCrystals(ctx, centre, t);
+      break;
+    case 'coral':
+      if (layer === 1) beacon(ctx, centre + 270, ground(centre + 270) - 165, t);
+      break;
+    case 'blossom':
+      if (layer === 2) wisps(ctx, centre, 700, t, '#ffd59a', 7); // paper lanterns
+      break;
+    case 'rustleaf':
+      if (layer === 2) mist(ctx, centre, t, 700, '#ffd9b0');
+      break;
+    case 'sugarloaf':
+      if (layer === 2) wisps(ctx, centre, 690, t, '#ffffff', 9);
       break;
     default:
       break;

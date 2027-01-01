@@ -1,5 +1,6 @@
-// Eight fantasy worlds. `friction` multiplies the fuel cost of driving, `slick` marks
-// surfaces that sled runners love, `liquid` is what fills the low ground.
+// The fantasy worlds. `friction` multiplies the fuel cost of driving, `slick` marks
+// surfaces that sled runners love, `liquid` is what fills the low ground. `night` puts a
+// moon and stars in the sky, `sharp` gives the far hills jagged crests.
 export const BIOMES = [
   {
     id: 'vale', name: 'Verdant Vale', blurb: 'Sunlit meadows under ancient oaks.',
@@ -14,7 +15,7 @@ export const BIOMES = [
     sky: ['#0d1b3f', '#24518a', '#8cc7de'], far: '#8fb4d6', mid: '#6b8fb8',
     ground: { top: '#f4fbff', topDark: '#bcdcef', soil: '#8298b5', deep: '#4d5f80', speck: '#dbeefa' },
     liquid: { type: 'water', color: '#3a6fa8', foam: '#e8f7ff' },
-    decor: 'pine', ambient: 'snow', friction: 0.85, slick: true, gravity: 1, windMax: 110,
+    night: true, sharp: true, decor: 'pine', ambient: 'snow', friction: 0.85, slick: true, gravity: 1, windMax: 110,
     shapes: { mountain: 3, jagged: 2, rolling: 2, chasm: 2 }, rocks: [0, 1], bouncers: 0, crystals: 0,
   },
   {
@@ -22,7 +23,7 @@ export const BIOMES = [
     sky: ['#1c0b14', '#6e1f24', '#f0813a'], far: '#5a2330', mid: '#3b1a22',
     ground: { top: '#5b4a4a', topDark: '#3b2e31', soil: '#47303a', deep: '#2a1a22', speck: '#ff8a3d' },
     liquid: { type: 'lava', color: '#ff6a1f', foam: '#ffd66b' },
-    decor: 'deadtree', ambient: 'embers', friction: 1.1, slick: false, gravity: 1, windMax: 80,
+    sharp: true, decor: 'deadtree', ambient: 'embers', friction: 1.1, slick: false, gravity: 1, windMax: 80,
     shapes: { chasm: 3, jagged: 3, stairs: 2, mountain: 1 }, rocks: [0, 2], bouncers: 0, crystals: 0,
   },
   {
@@ -30,7 +31,7 @@ export const BIOMES = [
     sky: ['#14082b', '#3a1d5e', '#7b4a93'], far: '#3b2a63', mid: '#2b1d4a',
     ground: { top: '#41d6a8', topDark: '#1f9d86', soil: '#55386a', deep: '#2f1f47', speck: '#8ff5d2' },
     liquid: { type: 'water', color: '#3b2f9e', foam: '#a6f5ff' },
-    decor: 'mushroom', ambient: 'spores', friction: 1, slick: false, gravity: 0.95, windMax: 60,
+    night: true, decor: 'mushroom', ambient: 'spores', friction: 1, slick: false, gravity: 0.95, windMax: 60,
     shapes: { rolling: 3, valley: 3, stairs: 2, plateaus: 1 }, rocks: [0, 0], bouncers: 3, crystals: 0,
   },
   {
@@ -38,7 +39,7 @@ export const BIOMES = [
     sky: ['#0a0716', '#1d1640', '#40306b'], far: '#2c2255', mid: '#1f1840',
     ground: { top: '#a98ad8', topDark: '#7b5cb0', soil: '#46386a', deep: '#261e3e', speck: '#e3c8ff' },
     liquid: { type: 'water', color: '#5b3fb5', foam: '#d9c6ff' },
-    decor: 'crystal', ambient: 'sparkles', friction: 1, slick: false, gravity: 1, windMax: 30,
+    night: true, sharp: true, decor: 'crystal', ambient: 'sparkles', friction: 1, slick: false, gravity: 1, windMax: 30,
     shapes: { valley: 2, jagged: 2, plateaus: 2, chasm: 2 }, rocks: [1, 2], bouncers: 0, crystals: 2,
   },
   {
@@ -62,8 +63,48 @@ export const BIOMES = [
     sky: ['#07131f', '#14384a', '#3f7568'], far: '#1f4a4a', mid: '#173833',
     ground: { top: '#6f8f3d', topDark: '#4b6a2c', soil: '#4c3f2c', deep: '#2b241a', speck: '#a7bd66' },
     liquid: { type: 'swamp', color: '#3f6b3a', foam: '#9fc26b' },
-    decor: 'willow', ambient: 'fireflies', friction: 1.35, slick: false, gravity: 1, windMax: 50,
+    night: true, decor: 'willow', ambient: 'fireflies', friction: 1.35, slick: false, gravity: 1, windMax: 50,
     shapes: { flat: 2, rolling: 3, valley: 2, chasm: 1 }, rocks: [0, 1], bouncers: 1, crystals: 0,
+  },
+  {
+    id: 'blossom', name: 'Blossomfall Terraces', blurb: 'Cherry trees and pagodas above a river of koi.',
+    sky: ['#6f7fd6', '#f3a6c0', '#ffe3c9'], far: '#b48fc2', mid: '#8d7aa8',
+    ground: { top: '#9bd46a', topDark: '#6aa84a', soil: '#9c6f63', deep: '#5f4150', speck: '#f7c9d9' },
+    liquid: { type: 'water', color: '#4fa3c4', foam: '#ffe3ee' },
+    decor: 'sakura', ambient: 'petals', friction: 1, slick: false, gravity: 1, windMax: 70,
+    shapes: { stairs: 3, plateaus: 2, rolling: 2, valley: 1 }, rocks: [0, 1], bouncers: 0, crystals: 0,
+  },
+  {
+    id: 'rustleaf', name: 'Rustleaf Hollow', blurb: 'A golden evening, red woods and heavy mud.',
+    sky: ['#3f5a9a', '#e98d5c', '#ffd59a'], far: '#a8685c', mid: '#7d4a3f',
+    ground: { top: '#c9a23f', topDark: '#9a7526', soil: '#7a4a33', deep: '#46291f', speck: '#e8a04a' },
+    liquid: { type: 'water', color: '#4d6f8f', foam: '#f4d9b0' },
+    decor: 'maple', ambient: 'autumn', friction: 1.15, slick: false, gravity: 1, windMax: 100,
+    shapes: { rolling: 4, valley: 2, mountain: 1, flat: 1 }, rocks: [0, 1], bouncers: 0, crystals: 0,
+  },
+  {
+    id: 'sugarloaf', name: 'Sugarloaf Fields', blurb: 'Lollipop woods and gumdrops that bounce, by a chocolate river.',
+    sky: ['#8fc7ff', '#ffc4e1', '#fff1d6'], far: '#f3a9c9', mid: '#c98ad6',
+    ground: { top: '#ff9ac4', topDark: '#e86fa4', soil: '#d99a5b', deep: '#9a6137', speck: '#fff2b8' },
+    liquid: { type: 'chocolate', color: '#6b3b26', foam: '#b9784f' },
+    decor: 'lollipop', ambient: 'sprinkles', friction: 1.05, slick: false, gravity: 0.92, windMax: 60,
+    shapes: { rolling: 4, plateaus: 2, valley: 2 }, rocks: [0, 1], bouncers: 2, crystals: 0,
+  },
+  {
+    id: 'coral', name: 'Coral Cove', blurb: 'Palms, a lighthouse and a strong sea breeze.',
+    sky: ['#2f86d0', '#7fd0e8', '#ffe7bd'], far: '#6fb7c4', mid: '#3f9a8f', sea: '#2a93bd',
+    ground: { top: '#ffe3a1', topDark: '#e6bd6b', soil: '#c98f63', deep: '#8a5a48', speck: '#fff4d2' },
+    liquid: { type: 'sea', color: '#1693b8', foam: '#e6fbff' },
+    decor: 'palm', ambient: 'spray', friction: 1.2, slick: true, gravity: 1, windMax: 140,
+    shapes: { chasm: 2, rolling: 2, valley: 2, plateaus: 2 }, rocks: [0, 1], bouncers: 0, crystals: 0,
+  },
+  {
+    id: 'thunder', name: 'Stormfell Moor', blurb: 'Standing stones under a restless sky.',
+    sky: ['#121726', '#35415c', '#7b8599'], far: '#3d4a66', mid: '#2c3a46',
+    ground: { top: '#7a8a5a', topDark: '#55643f', soil: '#514a45', deep: '#2b2930', speck: '#a9b08a' },
+    liquid: { type: 'water', color: '#2d4a63', foam: '#b8cbe0' },
+    night: true, sharp: true, decor: 'stones', ambient: 'rain', friction: 1.1, slick: false, gravity: 1, windMax: 170,
+    shapes: { jagged: 2, mountain: 2, rolling: 2, stairs: 1 }, rocks: [1, 2], bouncers: 0, crystals: 0,
   },
 ];
 

@@ -189,7 +189,7 @@ register('battle', (root, params) => {
   const setup = mode === 'creator' ? app.bench.setup : null;
   // Settled as the battle starts. The test bench always plays against a sharp one.
   const difficulty = setup ? 'warlord' : app.profile.difficulty;
-  const { skill, hand } = DIFFICULTY_BY_ID[difficulty];
+  const { skill, hand: aiHand } = DIFFICULTY_BY_ID[difficulty];
   startMusic(state.biomeId);
   app.inBattle = true;
 
@@ -748,7 +748,7 @@ register('battle', (root, params) => {
       if (res.moved) play('drive');
       if (!res.moved || Math.abs(ai.left) < 1) {
         ai.stage = 'plan';
-        ai.run = planShot(state, { skill, hand, rng: app.rng, t: state.ringT + 1.8 });
+        ai.run = planShot(state, { skill, hand: aiHand, rng: app.rng, t: state.ringT + 1.8 });
       }
     } else if (ai.stage === 'plan') {
       const start = performance.now();

@@ -53,6 +53,11 @@ export const SONGS = {
   skyreach: { mood: 'sunny', key: 65, bpm: 94, hook: 0 },
   dunes: { mood: 'sunny', key: 58, bpm: 84, hook: 2 },
   mire: { mood: 'dusk', key: 60, bpm: 82, hook: 1 },
+  blossom: { mood: 'sunny', key: 67, bpm: 82, hook: 2 },
+  rustleaf: { mood: 'dusk', key: 59, bpm: 90, hook: 0 },
+  sugarloaf: { mood: 'sunny', key: 64, bpm: 100, hook: 1 },
+  coral: { mood: 'sunny', key: 55, bpm: 88, hook: 0 },
+  thunder: { mood: 'dusk', key: 53, bpm: 98, hook: 2 },
 };
 
 export const hertz = (midi) => 440 * 2 ** ((midi - 69) / 12);

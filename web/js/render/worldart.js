@@ -53,8 +53,14 @@ export function drawTerrain(ctx, state, view) {
     }
   }
 
+  strata(ctx, state, biome, x0, x1, at);
+
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
+  trace(30);
+  ctx.lineWidth = 22;
+  ctx.strokeStyle = 'rgba(30, 14, 30, 0.16)';
+  ctx.stroke();
   trace(12);
   ctx.lineWidth = 16;
   ctx.strokeStyle = g.topDark;
@@ -62,6 +68,10 @@ export function drawTerrain(ctx, state, view) {
   trace(4);
   ctx.lineWidth = 12;
   ctx.strokeStyle = g.top;
+  ctx.stroke();
+  trace(1);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
   ctx.stroke();
   trace(-2);
   ctx.lineWidth = 3;
@@ -79,6 +89,9 @@ export function drawTerrain(ctx, state, view) {
       case 'vale':
       case 'skyreach':
       case 'mire':
+      case 'blossom':
+      case 'rustleaf':
+      case 'thunder':
         ctx.strokeStyle = g.topDark;
         ctx.lineWidth = 2.4;
         ctx.beginPath();
@@ -90,7 +103,28 @@ export function drawTerrain(ctx, state, view) {
         ctx.stroke();
         if (n > 0.86) {
           circle(ctx, gx + sway, y - 14, 3.4);
-          inked(ctx, noise(x, 80) > 0.5 ? '#ffe066' : '#ff9ec4', 1.4);
+          inked(ctx, FLOWERS[biome.id]?.[noise(x, 80) > 0.5 ? 0 : 1] || (noise(x, 80) > 0.5 ? '#ffe066' : '#ff9ec4'), 1.4);
+        }
+        break;
+      case 'sugarloaf':
+        if (n > 0.8) {
+          // A gumdrop stuck in the icing.
+          ctx.beginPath();
+          ctx.arc(gx, y, 5 + n * 3, Math.PI, 0);
+          inked(ctx, ['#6fd6c8', '#a98bff', '#ffd166'][Math.floor(noise(x, 82) * 3)], 1.6);
+        } else {
+          ctx.fillStyle = ['#fff6ee', '#6fd6c8', '#ffd166'][Math.floor(noise(x, 83) * 3)];
+          ctx.fillRect(gx - 4, y + 1 + n * 4, 8, 2.6);
+        }
+        break;
+      case 'coral':
+        if (n > 0.84) {
+          star(ctx, gx, y - 3, 6.5, 5, 0.45);
+          inked(ctx, noise(x, 84) > 0.5 ? '#ff8a6a' : '#ff6f91', 1.4);
+        } else if (n > 0.7) {
+          ctx.beginPath();
+          ctx.arc(gx, y, 5, Math.PI, 0);
+          inked(ctx, '#fff4e4', 1.4);
         }
         break;
       case 'frost':
@@ -117,6 +151,109 @@ export function drawTerrain(ctx, state, view) {
   }
 }
 
+/** Flowers that suit their world. */
+const FLOWERS = { blossom: ['#ffd3e4', '#ffffff'], rustleaf: ['#ffb02e', '#e2572c'], thunder: ['#b98ae0', '#d7b7f0'], mire: ['#d6ff78', '#e9f5ff'] };
+
+/** What lies in the soil, at fixed depths, so that a crater lays it bare. */
+function strata(ctx, state, biome, x0, x1, at) {
+  const g = biome.ground;
+  ctx.lineCap = 'round';
+  // Bands of darker and lighter earth.
+  for (const [depth, color, width] of [[1070, 'rgba(255, 236, 214, 0.07)', 14], [1140, 'rgba(20, 8, 24, 0.16)', 20], [1225, 'rgba(255, 236, 214, 0.05)', 11]]) {
+    ctx.beginPath();
+    let drawing = false;
+    for (let x = x0; x <= x1; x += 24) {
+      const y = depth + Math.sin(x * 0.011 + depth) * 13 + noise(x / 24, depth) * 8;
+      if (y < at(x) + 30) {
+        drawing = false;
+        continue;
+      }
+      if (drawing) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+      drawing = true;
+    }
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+  // Each world buries something of its own.
+  for (let x = Math.floor(x0 / 150) * 150; x <= x1; x += 150) {
+    const n = noise(x, 91);
+    if (n < 0.35) continue;
+    const bx = x + noise(x, 92) * 110;
+    const top = at(bx);
+    const by = top + 44 + noise(x, 93) * 120;
+    switch (biome.id) {
+      case 'vale': case 'rustleaf': case 'blossom': case 'mire':
+        // Roots reaching down from the turf.
+        ctx.strokeStyle = 'rgba(60, 34, 30, 0.45)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(bx, top + 16);
+        ctx.quadraticCurveTo(bx - 14 + n * 28, top + 40, bx + 6, top + 62 + n * 20);
+        ctx.moveTo(bx, top + 30);
+        ctx.quadraticCurveTo(bx + 16, top + 38, bx + 22, top + 56);
+        ctx.stroke();
+        break;
+      case 'dunes': case 'coral':
+        // Bones and shells.
+        ctx.strokeStyle = 'rgba(255, 246, 222, 0.55)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        if (n > 0.66) {
+          for (let i = 0; i < 5; i++) {
+            ctx.moveTo(bx + i * 7, by);
+            ctx.quadraticCurveTo(bx + i * 7 + 5, by + 9, bx + i * 7, by + 18 - i * 2);
+          }
+          ctx.moveTo(bx - 6, by);
+          ctx.lineTo(bx + 36, by);
+        } else {
+          for (let i = 0; i < 5; i++) {
+            ctx.moveTo(bx, by + 10);
+            ctx.lineTo(bx - 12 + i * 6, by);
+          }
+        }
+        ctx.stroke();
+        break;
+      case 'ember':
+        // Seams of fire in the rock.
+        ctx.strokeStyle = rgba('#ff8a2a', 0.35 + 0.25 * Math.sin(state.ringT * 2 + x));
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + 14, by + 10 + n * 8);
+        ctx.lineTo(bx + 20, by + 28);
+        ctx.lineTo(bx + 34, by + 34);
+        ctx.stroke();
+        break;
+      case 'frost': case 'depths': case 'glowcap': {
+        const ice = biome.id === 'frost' ? '#d8f3ff' : biome.id === 'glowcap' ? '#7ff0cf' : '#d2a8ff';
+        for (const [dx, h, w] of [[0, 26, 7], [11, 16, 5], [-9, 14, 5]]) {
+          poly(ctx, [[bx + dx - w, by + 26], [bx + dx, by + 26 - h], [bx + dx + w, by + 26]]);
+          ctx.fillStyle = rgba(ice, 0.5);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'sugarloaf':
+        // Layers of sponge and great chocolate buttons.
+        circle(ctx, bx, by, 9 + n * 7);
+        ctx.fillStyle = 'rgba(94, 50, 30, 0.75)';
+        ctx.fill();
+        circle(ctx, bx - 3, by - 3, 3);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.fill();
+        break;
+      default:
+        // A boulder.
+        ctx.beginPath();
+        ctx.ellipse(bx, by, 17 + n * 9, 11 + n * 5, n, 0, Math.PI * 2);
+        ctx.fillStyle = rgba(g.speck, 0.28);
+        ctx.fill();
+    }
+  }
+}
+
 export function drawLiquid(ctx, state, view) {
   const { liquid } = BIOME_BY_ID[state.biomeId];
   const y = state.liquidY;
@@ -131,13 +268,36 @@ export function drawLiquid(ctx, state, view) {
     ctx.lineTo(x1, Math.max(WORLD_H + 500, view.bottom));
     ctx.lineTo(x0, Math.max(WORLD_H + 500, view.bottom));
     ctx.closePath();
-    ctx.fillStyle = rgba(liquid.color, liquid.type === 'cloud' ? 0.8 : k ? 0.85 : 0.62);
+    const thick = liquid.type === 'chocolate';
+    ctx.fillStyle = rgba(liquid.color, liquid.type === 'cloud' ? 0.8 : thick ? 0.96 : k ? 0.85 : 0.62);
     ctx.fill();
     ctx.strokeStyle = rgba(liquid.foam, 0.8);
     ctx.lineWidth = 3;
     ctx.beginPath();
     for (let x = x0; x <= x1; x += 16) ctx.lineTo(x, wave(x, k));
     ctx.stroke();
+  }
+  if (liquid.type !== 'cloud') {
+    // Light glinting off the surface, or off the gloss of the chocolate.
+    ctx.strokeStyle = rgba(liquid.foam, liquid.type === 'sea' ? 0.75 : 0.45);
+    ctx.lineWidth = liquid.type === 'chocolate' ? 5 : 2.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let x = Math.floor(x0 / 70) * 70; x < x1; x += 70) {
+      const drift = x + ((view.t * 14 + noise(x, 6) * 70) % 70);
+      const deep = 22 + noise(x, 7) * 46;
+      const long = (6 + noise(x, 8) * 18) * (0.5 + 0.5 * Math.sin(view.t * 2 + x));
+      ctx.moveTo(drift - long, y + deep);
+      ctx.lineTo(drift + long, y + deep);
+    }
+    ctx.stroke();
+  }
+  if (liquid.type === 'lava') {
+    const heat = ctx.createLinearGradient(0, y - 90, 0, y);
+    heat.addColorStop(0, rgba(liquid.color, 0));
+    heat.addColorStop(1, rgba(liquid.color, 0.32));
+    ctx.fillStyle = heat;
+    ctx.fillRect(x0, y - 90, x1 - x0, 90);
   }
   if (liquid.type === 'lava' || liquid.type === 'swamp') {
     ctx.fillStyle = rgba(liquid.foam, 0.75);
