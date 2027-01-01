@@ -17,7 +17,9 @@ New shots
 - Pinch's anchor stops at the top of its arc and plunges through the roof.
 
 Balance
-- Every hero's damage has been measured and reset so that none runs away with a match. Several are weaker than before (the fire heroes, the beam, Mushroom Witch) and several stronger (Penguin, Comet Owl, Bomb Bunny, Beekeeper).
+- Every hero has been measured against the others over thousands of computer matches and reset, so that fewer run away with a match or fall behind.
+- Clearly stronger than before: Pinch, Mortimer, Zephyr, Hemlock, Mirela and Ivy.
+- Clearly softer: Kaz, Yrsa, Wren, Ignatius and Oona.
 - Hero cards now show what one good shot really does, fire and acid included, and their diagrams fly the real path.
 
 Fixes

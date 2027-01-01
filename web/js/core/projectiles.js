@@ -48,7 +48,7 @@ const BEAM_TICK = 0.05; // how often it bites
 const BEAM_SAMPLE = 6;
 const BEAM_REACH = 2600;
 // What a full beam does when shooter and target are evenly matched.
-const BEAM_HEAT = 1.1; // of one room's health, all of it into the one room
+const BEAM_HEAT = 1.05; // of one room's health, all of it into the one room
 const BEAM_HERO = 0.9; // of a hero's health, for one standing in its way the whole time
 const BEAM_SCORCH = 0.7; // of the same heat again, creeping into the rooms above and below
 
