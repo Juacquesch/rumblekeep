@@ -9,7 +9,7 @@ export const BROKERS = [
 ];
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 7; // first character picks the relay
-export const PROTOCOL = 12;
+export const PROTOCOL = 13;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();

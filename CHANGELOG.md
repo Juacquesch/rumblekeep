@@ -1,5 +1,30 @@
 # Release notes
 
+## 1.14.0
+
+Aiming
+- A quiet string of dots shows the start of the flight: the harder you pull, the further apart they lie. The ring round the hero and the catapult are gone.
+- A faint band shows a volley. It opens out when the shots scatter; two lines run alongside the dots when they all take the same path.
+- Your last throw stays as hollow dots, and yours turn gold when you match it.
+- Wren now sends eight motes one after another down a single path.
+
+The computer
+- Four levels to choose from: Squire, Knight, Warlord and Legend. Harder rivals pay more (0.7x, 1x, 1.5x and 2.2x).
+
+Worlds
+- Five new ones: Blossomfall Terraces, Rustleaf Hollow, Sugarloaf Fields, Coral Cove and Stormfell Moor.
+- All thirteen have landmarks, more depth in the distance and richer ground.
+
+The battlefield
+- Craters slide in until a keep can drive out of them, and a spot can only be blasted so deep.
+- A ring nobody uses flickers and is gone after two rounds, and there are never more than three.
+- A castle weapon's countdown sits in a round gauge over the drive buttons.
+
+Smoother
+- The computer thinks in small steps, so the screen no longer stalls on its turn.
+- Lighter on the Mac in the menus.
+
+Online play needs this version on both Macs.
 ## 1.13.1
 
 Fixes
