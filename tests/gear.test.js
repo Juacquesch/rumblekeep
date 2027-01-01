@@ -1,9 +1,9 @@
 // The contraptions under the keep: what they shoot, and what the quieter ones change.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createBattle, resolveAll, skip } from '../web/js/core/battle.js';
+import { createBattle, resolveAll, skip, fire, previewGear } from '../web/js/core/battle.js';
 import { damageCell, damageHero } from '../web/js/core/damage.js';
-import { turnsToShot } from '../web/js/core/gear.js';
+import { turnsToShot, launchGear } from '../web/js/core/gear.js';
 import { block } from '../web/js/core/shape.js';
 import { BIOMES } from '../web/js/core/data/biomes.js';
 import { validState, packState } from '../web/js/net/snapshot.js';
@@ -35,52 +35,85 @@ function skipTo(st, turn) {
 
 const health = (castle) => castle.cells.reduce((n, c) => n + c.hp, 0) + 0;
 
-test('a crossbow shoots a real bolt on every third turn, and it lands', () => {
+/** Looses only what is loaded, at this many degrees above level, without the hero's own throw. */
+function weapons(st, elevation) {
+  const sim = structuredClone(st);
+  Object.assign(sim, { phase: 'resolve', resolveKind: 'shot', resolveTime: 0, simulate: true });
+  sim.shot = { side: 0, crew: 0, damage: 0, kills: 0, rooms: {}, boons: [] };
+  const events = [];
+  launchGear(sim, 0, -(elevation * Math.PI) / 180, events);
+  resolveAll(sim, events);
+  return { sim, events };
+}
+
+/** The first aim, from flat to steep, at which the weapons hurt the other keep. */
+function aimThatLands(st) {
+  for (let e = 10; e <= 78; e += 2) {
+    const shot = weapons(st, e);
+    if (health(shot.sim.sides[1].castle) < health(st.sides[1].castle)) return shot;
+  }
+  return null;
+}
+
+test('a crossbow loads on every third turn and waits for the throw', () => {
+  const st = duel(keep({ ballista: 3 }), keep());
+  const events = skipTo(st, 3);
+  assert.ok(events.some((e) => e.type === 'gearready' && e.id === 'ballista'), 'loaded on turn three');
+  assert.ok(!events.some((e) => e.type === 'gearshot'), 'and holds it');
+  assert.equal(st.phase, 'aim');
+  assert.deepEqual(st.sides[0].loaded, ['ballista']);
+  assert.ok(validState(packState(st)));
+  assert.ok(fire(st, { crew: 0, angle: -0.8, power: 0.9 }).ok);
+  assert.deepEqual(st.sides[0].loaded, []);
+  const flown = [];
+  resolveAll(st, flown);
+  assert.equal(flown.filter((e) => e.type === 'gearshot' && e.id === 'ballista').length, 1);
+});
+
+test('a weapon that was not used stays loaded', () => {
+  const st = duel(keep({ ballista: 1 }), keep());
+  skipTo(st, 4);
+  assert.deepEqual(st.sides[0].loaded, ['ballista']);
+});
+
+test('the bolt follows the aim, and always has the strength to reach', () => {
   for (const biome of BIOMES) {
     let landed = 0;
     for (let seed = 1; seed <= 6; seed++) {
       const st = duel(keep({ ballista: 3 }), keep(), seed, biome.id);
-      const events = skipTo(st, 3);
-      assert.ok(events.some((e) => e.type === 'gearshot' && e.id === 'ballista'), 'loosed on turn three');
-      assert.equal(st.phase, 'resolve');
-      assert.equal(st.resolveKind, 'gear');
-      assert.equal(st.projectiles[0].kind, 'siegebolt');
-      assert.ok(validState(packState(st)), 'a friend can be shown it in the air');
-      const before = health(st.sides[1].castle);
-      const turn = st.sides[0].turns;
-      resolveAll(st);
-      assert.equal(st.phase, 'aim');
-      assert.equal(st.active, 0, 'it costs no turn');
-      assert.equal(st.sides[0].turns, turn);
-      if (health(st.sides[1].castle) < before) landed++;
+      skipTo(st, 3);
+      const [low, high] = [-0.5, -1].map((angle) => previewGear(st, angle)[0].points.at(-1));
+      assert.ok(high.y < low.y, 'a steeper aim sends it higher');
+      if (aimThatLands(st)) landed++;
     }
-    assert.ok(landed >= 4, `${biome.id}: only ${landed} of 6 bolts hit`);
+    assert.ok(landed >= 5, `${biome.id}: an aim that lands in only ${landed} of 6 sieges`);
   }
 });
 
-test('the mortar waits for the fourth turn and bursts over more than one room', () => {
+test('the mortar loads on the fourth turn and bursts over more than one room', () => {
   const st = duel(keep({ mortar: 5 }), keep());
-  assert.ok(!skipTo(st, 3).some((e) => e.type === 'gearshot'));
+  assert.ok(!skipTo(st, 3).some((e) => e.type === 'gearready'));
   resolveAll(st);
-  const events = skipTo(st, 4);
-  assert.ok(events.some((e) => e.type === 'gearshot' && e.id === 'mortar'));
-  const before = health(st.sides[1].castle);
-  const hits = [];
-  resolveAll(st, hits);
-  assert.ok(health(st.sides[1].castle) < before);
-  assert.ok(hits.filter((e) => e.type === 'damage' && e.target === 'room').length >= 2);
+  assert.ok(skipTo(st, 4).some((e) => e.type === 'gearready' && e.id === 'mortar'));
+  const aims = [...Array(35).keys()].map((i) => weapons(st, 10 + i * 2));
+  assert.ok(aims.every((shot) => shot.events.some((e) => e.type === 'gearshot' && e.id === 'mortar')));
+  const most = Math.max(...aims.map((shot) => shot.events.filter((e) => e.type === 'damage' && e.target === 'room').length));
+  assert.ok(most >= 2, `the best aim broke into only ${most} room(s)`);
 });
 
 test('a ward swallows a bolt like any other shot', () => {
   const st = duel(keep({ ballista: 1 }), keep({ ward: 1 }));
   skipTo(st, 3);
-  const events = [];
-  resolveAll(st, events);
-  assert.ok(events.some((e) => e.type === 'ward'));
-  assert.equal(st.sides[1].castle.ward, 0);
+  let swallowed = null;
+  for (let e = 10; e <= 78 && !swallowed; e += 2) {
+    const shot = weapons(st, e);
+    if (shot.events.some((ev) => ev.type === 'ward')) swallowed = shot;
+  }
+  assert.ok(swallowed);
+  assert.equal(swallowed.sim.sides[1].castle.ward, 0);
 });
 
-test('turnsToShot counts down to the turn a gear looses', () => {
+test('turnsToShot counts down to the turn a gear loads', () => {
   assert.deepEqual([1, 2, 3, 4].map((t) => turnsToShot('ballista', t)), [2, 1, 0, 2]);
   assert.deepEqual([3, 4, 5].map((t) => turnsToShot('mortar', t)), [1, 0, 3]);
 });

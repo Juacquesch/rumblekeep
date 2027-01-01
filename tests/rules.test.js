@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { MAX_ROUNDS, MIN_GAP, MAX_GAP, BEDROCK_Y, FURY_MAX } from '../web/js/core/config.js';
 import { carve, mound, pit, heightAt, TERRAIN_COLS } from '../web/js/core/terrain.js';
 import {
-  sanitizeLoadout, buildCastle, toWorld, toLocal, castleHealth, heroPos, driveCastle, cellCentre,
+  sanitizeLoadout, buildCastle, toWorld, toLocal, castleHealth, heroPos, driveCastle, cellCentre, halfSpan,
 } from '../web/js/core/castle.js';
-import { createBattle, fire, skip, resolveAll, step, drive, forfeit, previewPath, practiceAgain } from '../web/js/core/battle.js';
+import { createBattle, favouriteCrew, fire, skip, resolveAll, step, drive, forfeit, previewPath, practiceAgain } from '../web/js/core/battle.js';
 import { damageCell, damageHero, explode, mendCell } from '../web/js/core/damage.js';
-import { repairCastle } from '../web/js/core/projectiles.js';
+import { repairCastle, makeProjectile } from '../web/js/core/projectiles.js';
 import { generateMap } from '../web/js/core/mapgen.js';
 import { BIOMES, BIOME_BY_ID } from '../web/js/core/data/biomes.js';
 import { ringAt, syncSigils, standsOn } from '../web/js/core/rings.js';
@@ -15,6 +15,7 @@ import { brokenCount, missingPieces, isBroken, isCut, reshape } from '../web/js/
 import { makeRng, range } from '../web/js/core/rng.js';
 import { FIELDS } from '../web/js/core/data/fields.js';
 import { HEROES, KINDS } from '../web/js/core/data/heroes.js';
+import { validState, packState } from '../web/js/net/snapshot.js';
 import { block, isLegal } from '../web/js/core/shape.js';
 
 const loadout = (extra = {}) => ({
@@ -247,21 +248,84 @@ test('a ring works for the whole volley and is gone afterwards', () => {
   assert.ok(!st.fields.some((f) => f.id === 999), 'used rings disappear');
 });
 
-test('a shot takes one buff, however many rings it flies through', () => {
+/** A still shot through rings stacked on one spot; returns the state as the last ring is met. */
+function throughAll(types) {
   const st = battle();
   st.h.fill(1000);
   st.wind = 0;
   st.obstacles = [];
   st.balloons = [];
-  const first = ringInTheWay(st, 'power');
+  const first = ringInTheWay(st, types[0]);
   const hero = heroPos(st.sides[0].castle, st.sides[0].crew[0]);
-  // A second gift right on top of the first, so that any shot through one is through both.
-  st.fields = [first, { ...first, id: 998, type: 'giant' }];
+  st.fields = types.map((type, i) => ({ ...first, id: 900 + i, type }));
   assert.ok(fire(st, { crew: 0, angle: Math.atan2(first.y - hero.y, first.x - hero.x), power: 1 }).ok);
   const events = [];
+  while (st.phase === 'resolve' && events.filter((e) => e.type === 'ring').length < types.length) step(st, events);
+  return st;
+}
+
+test('a shot keeps every ring it flies through', () => {
+  const plain = throughAll(['multiply2']).projectiles[0].dmg;
+  const stacked = throughAll(['power', 'multiply2', 'multiply2']);
+  assert.equal(stacked.projectiles.length, 4, 'two, then each in two again');
+  for (const p of stacked.projectiles) assert.ok(Math.abs(p.dmg - plain * 1.5) < 1e-9, 'and all of them are mighty');
+  const giant = throughAll(['giant', 'power']).projectiles[0];
+  assert.ok(Math.abs(giant.dmg - plain * 1.8) < 1e-9);
+});
+
+test('a ring marked ALL blesses every shot of the throw, whichever one went through it', () => {
+  const st = throughAll(['multiply3']);
+  const [one, two, three] = st.projectiles;
+  const plain = one.dmg;
+  // A Might Ring in the path of one of the three alone.
+  st.fields = [{ id: 999, type: 'power', x: two.x, y: two.y, ax: 0, ay: 0, seed: 1, beat: 1, until: 99, spent: false }];
+  Object.assign(one, { x: two.x - 400 });
+  Object.assign(three, { x: two.x + 400 });
+  step(st, []);
+  for (const p of st.projectiles) assert.ok(Math.abs(p.dmg - plain * 1.5) < 1e-9, `${p.dmg} of ${plain * 1.5}`);
+});
+
+test('one shot can win the whole throw two ALL rings, and the state stays fit to send', () => {
+  const st = throughAll(['multiply3']);
+  const two = st.projectiles[1];
+  const ring = (id, type) => ({ id, type, x: two.x, y: two.y, ax: 0, ay: 0, seed: 1, beat: 1, until: 99, spent: false });
+  st.fields = [ring(998, 'power'), ring(999, 'blaze')];
+  step(st, []);
+  for (const p of st.projectiles) {
+    assert.deepEqual([...p.rings].filter((id) => id >= 998).sort(), [998, 999]);
+    assert.ok(p.kindled, 'alight');
+  }
+  assert.ok(validState(packState(st)));
+});
+
+test('a springy shot bounces once off the ground before it lands', () => {
+  const st = throughAll(['bounce']);
+  Object.assign(st.projectiles[0], { vx: 240, vy: 0 }); // dropped well short of the other keep
+  const events = [];
   while (st.phase === 'resolve') step(st, events);
-  assert.equal(events.filter((e) => e.type === 'ring').length, 1);
-  assert.deepEqual(st.fields.filter((f) => f.id >= 998).map((f) => f.id), [998], 'the other ring is still there');
+  assert.equal(events.filter((e) => e.type === 'bounce' && e.kind === 'ground').length, 1);
+});
+
+test('a cluster shot scatters bomblets, and a storm shot calls lightning', () => {
+  const st = throughAll(['cluster', 'thunder']);
+  const events = [];
+  let most = 0;
+  while (st.phase === 'resolve') {
+    step(st, events);
+    most = Math.max(most, st.projectiles.length);
+  }
+  assert.equal(most, 3);
+  assert.ok(events.some((e) => e.type === 'lightning'));
+});
+
+test('every kind of ring can be flown through and the shot still ends', () => {
+  for (const type of Object.keys(FIELDS)) {
+    const st = throughAll([type]);
+    const events = [];
+    resolveAll(st, events);
+    assert.notEqual(st.phase, 'resolve', type);
+    assert.ok(validState(packState(st)), type);
+  }
 });
 
 test('rings move, and a shot meets them where they were when it was let go', () => {
@@ -294,7 +358,7 @@ test('the sky holds rings in patches of their own and never more than one cloud'
   for (let seed = 1; seed <= 60; seed++) {
     const st = battle(seed);
     const free = st.fields.filter((f) => f.side === undefined);
-    assert.ok(free.length >= 2 && free.length <= 3);
+    assert.ok(free.length >= 2 && free.length <= 4);
     assert.equal(free.filter((f) => !FIELDS[f.type].good).length, 1, `seed ${seed}`);
     for (const a of free) {
       for (const b of free) {
@@ -678,4 +742,58 @@ test('every hero has a kind and tags that match what their shot does', () => {
     }
     if (def.shot.repair || def.shot.heal || def.shot.shield) assert.equal(def.kind, 'healer', def.id);
   }
+});
+
+test('a shot that comes down short of a keep only digs the ground', () => {
+  const st = battle();
+  st.h.fill(1000);
+  st.obstacles = [];
+  st.balloons = [];
+  st.fields = [];
+  st.wind = 0;
+  const { castle } = st.sides[1];
+  const edge = castle.x - halfSpan(castle);
+  const health = castleHealth(castle);
+  const crew = st.sides[1].crew.map((h) => h.hp);
+  st.phase = 'resolve';
+  st.shot = { side: 0, crew: 0, damage: 0, kills: 0, rooms: {}, boons: [] };
+  // A fat bomb coming straight down, its blast far wider than the gap.
+  const spec = { kind: 'ball', gravity: 1, wind: 0, dmg: 80, charDmg: 80, radius: 90, crater: 0 };
+  st.projectiles = [makeProjectile(st, 0, spec, edge - 30, 900, Math.PI / 2, 300)];
+  const events = [];
+  resolveAll(st, events);
+  assert.ok(events.some((e) => e.type === 'explosion'), 'it went off');
+  assert.equal(castleHealth(st.sides[1].castle), health);
+  assert.deepEqual(st.sides[1].crew.map((h) => h.hp), crew);
+});
+
+test('the hull and the wheels are part of the keep', () => {
+  const st = battle();
+  st.h.fill(1000);
+  st.obstacles = [];
+  st.balloons = [];
+  st.fields = [];
+  st.wind = 0;
+  const { castle } = st.sides[1];
+  Object.assign(castle, { y: 1000, tilt: 0 }); // stand it on the flattened ground
+  const health = castleHealth(castle);
+  st.phase = 'resolve';
+  st.shot = { side: 0, crew: 0, damage: 0, kills: 0, rooms: {}, boons: [] };
+  const spec = { kind: 'ball', gravity: 0, wind: 0, dmg: 60, charDmg: 60, radius: 50, crater: 0 };
+  st.projectiles = [makeProjectile(st, 0, spec, castle.x - halfSpan(castle) - 80, castle.y - 15, 0, 400)];
+  resolveAll(st);
+  assert.ok(castleHealth(st.sides[1].castle) < health, 'a shot into the wheels tells');
+});
+
+test('a battle starts on the hero you throw with most, by lot between equals', () => {
+  const st = battle(); // cannoneer, bowyer, mason
+  assert.equal(favouriteCrew(st, 0, { bowyer: 9, cannoneer: 2, someoneElse: 50 }), 1);
+  const tie = { bowyer: 4, mason: 4 };
+  assert.equal(favouriteCrew(st, 0, tie, () => 0), 1);
+  assert.equal(favouriteCrew(st, 0, tie, () => 0.99), 2);
+  assert.equal(favouriteCrew(st, 0, {}, () => 0.5), 1, 'nobody used yet: any of them');
+  st.sides[0].crew[1].stun = 1;
+  assert.equal(favouriteCrew(st, 0, { bowyer: 9, cannoneer: 2 }), 0, 'not one who is frozen');
+  for (const h of st.sides[0].crew) h.alive = false;
+  assert.equal(favouriteCrew(st, 0, {}), -1);
 });

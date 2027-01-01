@@ -138,7 +138,7 @@ register('season', (root) => {
     const reached = tier <= p.season.wins;
     const claimed = p.season.claimed.includes(tier);
     const next = tier === p.season.wins + 1;
-    return h('div', { class: `tier${reached ? ' reached' : ''}${next ? ' next' : ''}${tier % 5 === 0 ? ' big' : ''}${tier === SEASON_TIERS ? ' finale' : ''}` },
+    return h('div', { class: `tier${reached ? ' reached' : ''}${next ? ' next' : ''}${tier % 5 === 0 ? ' big' : ''}${tier === SEASON_TIERS ? ' grand' : ''}` },
       h('div', { class: 'node' }, h('b', null, String(tier))),
       h('div', { class: 'reward' }, rewardChips(tierReward(p, tier))),
       claimed ? h('span', { class: 'maxed' }, icon('check', 22), 'Collected')

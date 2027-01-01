@@ -7,9 +7,9 @@ import { createFinale } from './finale.js';
 import { percent } from './verdictwords.js';
 import { guestLoadout } from '../core/guest.js';
 import { leaveRoom } from './screens/online.js';
-import { DT, MAX_ROUNDS, FURY_MAX, clamp } from '../core/config.js';
+import { DT, MAX_ROUNDS, SUDDEN_DEATH_ROUND, FURY_MAX, clamp } from '../core/config.js';
 import {
-  createBattle, step, fire, skip, drive, forfeit, suddenDeath, OMENS,
+  createBattle, step, fire, skip, drive, forfeit, suddenDeath, OMENS, usableHeroes, favouriteCrew,
 } from '../core/battle.js';
 import { syncSigils } from '../core/rings.js';
 import { planShot, planDrive, aiLoadout, aiSkill, aiNextSeed } from '../core/ai.js';
@@ -17,6 +17,7 @@ import { castleHealth } from '../core/castle.js';
 import { standing, noHealing, throwsLeft } from '../core/verdict.js';
 import { MODE_BY_ID, CROWNS } from '../core/data/modes.js';
 import { MIN_POWER, aimPixels, heroScreen as heroOnScreen, pull, aimOverlay, idleOverlay, shadowOverlay } from './slingshot.js';
+import { shotMeter } from './shotmeter.js';
 import { HERO_BY_ID, RARITIES, KINDS } from '../core/data/heroes.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { BANNER_BY_ID } from '../core/data/cosmetics.js';
@@ -25,7 +26,7 @@ import { recordMatch } from '../core/progression.js';
 import { createScene, drawScene, overview, focus, screenToWorld, worldToScreen, zoomLimits } from '../render/scene.js';
 import { drawEmblem } from '../render/castleart.js';
 import { handleEvent, trail, floatText } from '../render/effects.js';
-import { play, playEvent, startMusic } from '../audio/sound.js';
+import { play, playEvent, startMusic, setTension } from '../audio/sound.js';
 import { packState, applyState } from '../net/snapshot.js';
 import { toLoadout } from '../core/bench.js';
 import { benchTools, keepNumbers } from './creator/match.js';
@@ -191,6 +192,7 @@ register('battle', (root, params) => {
 
   const c = {
     selected: [0, 0],
+    lastThrown: [null, null], // who each keep last threw with
     aim: null, // { angle, power }
     lastAim: [null, null],
     release: null, // the catapult snapping back after a shot
@@ -289,9 +291,10 @@ register('battle', (root, params) => {
 
   const banner = h('div', { class: 'banner' });
   const coach = h('div', { class: 'coach' });
+  const meter = shotMeter();
   const hud = h('div', { class: 'hud' },
     h('div', { class: 'hud-top' }, fighters[0].el, medallion, fighters[1].el),
-    banner, coach,
+    meter.el, banner, coach,
     h('div', { class: 'hud-bottom' }, drivePad, hand, actions));
   root.append(hud);
 
@@ -320,13 +323,20 @@ register('battle', (root, params) => {
     if (setup?.fury) state.sides[state.active].fury = FURY_MAX;
   }
 
-  function selectUsable(side) {
-    const crew = state.sides[side].crew;
-    const now = crew[c.selected[side]];
-    if (now && now.alive && now.stun <= 0) return;
-    const next = crew.findIndex((m) => m.alive && m.stun <= 0);
+  /** Starts a keep on the hero you use most, of those standing in it. */
+  function selectFavourite(side) {
+    const next = favouriteCrew(state, side, app.profile.stats.heroShots);
     if (next >= 0) c.selected[side] = next;
   }
+
+  /** A new turn goes back to whoever threw last; failing that, to someone who can. */
+  function selectUsable(side) {
+    const ready = usableHeroes(state, side);
+    if (ready.includes(c.lastThrown[side])) c.selected[side] = c.lastThrown[side];
+    else if (!ready.includes(c.selected[side])) selectFavourite(side);
+  }
+  selectFavourite(0);
+  selectFavourite(1);
 
   let bannerTimers = [];
   let finale = null; // runs from the last throw to the results
@@ -392,6 +402,8 @@ register('battle', (root, params) => {
     const name = state.sides[side].name;
     const sub = setup ? `Round ${state.round}` : `Round ${state.round} of ${MAX_ROUNDS}`;
     const left = throwsLeft(state, MAX_ROUNDS);
+    setTension(!state.rules?.endless && (left <= 3 || state.round >= SUDDEN_DEATH_ROUND
+      || state.sides.some((s) => castleHealth(s.castle) < 0.35)));
     if (left <= 3 && !state.rules?.endless && !c.finished) {
       countDown(left);
     } else if (mode === 'local' || setup) {
@@ -413,7 +425,8 @@ register('battle', (root, params) => {
       }
       handleEvent(scene.fx, ev, state);
       playEvent(ev);
-      if (ev.type === 'fire' && state.shot) {
+      if (ev.type === 'fire' && state.shot && controlsSide(state.shot.side)) {
+        // Only your own catapult is ever shown: theirs would give their aim away.
         const { side, crew, angle, power } = state.shot;
         c.release = { side, crew, angle, power, age: 0 };
       }
@@ -512,6 +525,7 @@ register('battle', (root, params) => {
       play('deny');
       return;
     }
+    c.lastThrown[side] = move.crew;
     if (net) net.send({ t: 'fire', action: move, pre });
     if (c.hintStep < 2) c.hintStep += 1;
     else if (c.hintStep < 99) c.hintStep = 99;
@@ -1105,31 +1119,25 @@ register('battle', (root, params) => {
     const { W, H } = viewport();
     if (c.release) {
       const { side, crew, angle, power, age } = c.release;
-      view.release = { hero: heroScreen(side, crew), angle, power, pixels: aimPixels(W), age };
+      view.release = { hero: heroScreen(side, crew), angle, power, age };
     }
-    if (c.finished || state.phase !== 'aim') return;
-    const side = state.active;
-    const m = hero();
-    if (!m?.alive) return;
-    const at = heroScreen(side, c.selected[side]);
-    const facing = state.sides[side].castle.facing;
-    if (!myTurn()) {
-      // The computer draws its catapult back too, so that its shot can be seen coming.
-      const move = c.ai?.stage === 'aim' && c.ai.action;
-      if (move) {
-        const drawn = clamp(1 - c.ai.t / 0.55, 0, 1);
-        view.aim = { ...aimOverlay(scene, state, side, move.crew, { angle: move.angle, power: move.power * drawn }, W, H), path: null, idle: true };
-      }
+    const m = state.phase === 'aim' && !c.finished ? hero() : null;
+    // Only ever your own: the other side's aim stays a secret until the shot is away.
+    if (!m?.alive || !myTurn()) {
+      meter.update(null);
       return;
     }
+    const side = state.active;
+    const at = heroScreen(side, c.selected[side]);
     const last = c.lastAim[side];
     const fury = !!c.fury;
-    if (last) view.ghost = shadowOverlay(at, last, facing, W, !c.aim);
+    meter.update({ state, side, aim: c.aim, last });
+    if (last) view.ghost = shadowOverlay(at, last);
     if (c.aim) {
       view.aim = aimOverlay(scene, state, side, c.selected[side], c.aim, W, H, { last, fury });
     } else {
       view.aim = idleOverlay(scene, state, side, c.selected[side], W, H, { last, fury });
-      if (c.hintStep === 0 && !c.pointer) view.lesson = { hero: at, facing, t: c.clock };
+      if (c.hintStep === 0 && !c.pointer) view.lesson = { hero: at, facing: state.sides[side].castle.facing, t: c.clock };
     }
   }
 

@@ -3,7 +3,7 @@
 import { DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, FURY_MAX, clamp } from './config.js';
 import { makeRng, next, range, int, chance, pick, gauss } from './rng.js';
 import { heightAt } from './terrain.js';
-import { toLocal, heroPos, castleWidth, gridWidth, halfSpan, castleHeight, castleHealth, MAX_CASTLE_LEVEL } from './castle.js';
+import { toLocal, heroPos, castleWidth, gridWidth, halfSpan, castleHeight, castleHealth, hullRoom, MAX_CASTLE_LEVEL } from './castle.js';
 import { buildSpots, block, crewLimit, beamLimit, MIN_ROOMS, MAX_ROOMS } from './shape.js';
 import { FIELDS } from './data/fields.js';
 import { distanceToCell } from './damage.js';
@@ -34,7 +34,8 @@ function traceShot(state, side, spec, origin, angle, speed) {
     if (ball.burrow) {
       if (!burrowStep(state, ball, side, spec.tunnel)) continue;
       ball.y = heightAt(state.h, ball.x) - 22;
-      return end('terrain');
+      const under = state.sides.some(({ castle }, s) => s !== side && Math.abs(ball.x - castle.x) <= castleWidth(castle) / 2);
+      return end(under ? 'room' : 'terrain');
     }
     if (ball.rolling) {
       if (!rollStep(state.h, ball)) return end('terrain');
@@ -74,6 +75,8 @@ function traceShot(state, side, spec, origin, angle, speed) {
       }
       if (solidAt(castle, castle.cells[index], local)) return { ...end('room'), col, row, rows: castle.rows };
       if (touching) return end('hero');
+      const low = hullRoom(castle, local, 5);
+      if (low >= 0) return { ...end('room'), col: low, row: 0, rows: castle.rows };
     }
     for (const o of state.obstacles) {
       const dx = (x - o.x) / (o.rx + 5);
@@ -129,6 +132,8 @@ function blastWorth(state, side, spec, hit, skill) {
   const me = state.sides[side].castle;
   const foe = state.sides[enemy];
   const radius = Math.max(14, spec.radius);
+  // Short of the keep it does them no harm, however close.
+  const lands = hit.type === 'room' || hit.type === 'hero';
   let score = 0;
   let nearest = Infinity;
   const doomed = new Set();
@@ -136,7 +141,7 @@ function blastWorth(state, side, spec, hit, skill) {
     if (cell.hp <= 0) continue;
     const d = distanceToCell(foe.castle, cell, hit.x, hit.y);
     nearest = Math.min(nearest, d);
-    if (d > radius) continue;
+    if (!lands || d > radius) continue;
     const dealt = Math.min(cell.hp, spec.dmg * (1 - 0.6 * (d / radius)));
     score += dealt;
     // Softening the ground floor is worth extra to anyone who knows what stands on it.
@@ -155,7 +160,7 @@ function blastWorth(state, side, spec, hit, skill) {
     const p = heroPos(foe.castle, hero);
     const d = Math.max(0, Math.hypot(p.x - hit.x, p.y - hit.y) - CHAR_R);
     nearest = Math.min(nearest, d);
-    if (d > radius) continue;
+    if (!lands || d > radius) continue;
     // A ghost gets inside, where the walls are no help to anyone.
     const shelter = spec.kind === 'phantom' && hit.type === 'hero' ? 0 : cover(foe.castle.cells[hero.cell]);
     const dmg = spec.charDmg * (1 - 0.6 * (d / radius)) * (1 - 0.78 * shelter);
@@ -205,12 +210,12 @@ function estimate(state, side, spec, hit, skill) {
   }
   // What follows the first strike.
   const follow = {
-    drill: hit.type === 'terrain' && off < span + 30 ? 90 : 0,
+    drill: hit.type === 'terrain' && off < span + 30 ? 35 : 0, // a pit to drop them into
     storm: off < span ? spec.dmg * 1.6 : 0,
     starfall: off < span + 20 ? spec.dmg * spec.bursts * 0.8 : 0,
     hive: off < span + 90 ? spec.charDmg * spec.bursts * 0.6 : 0,
     comet: off < span + 160 ? spec.dmg * spec.bursts * 0.4 : 0,
-    vortex: off < span + 60 ? spec.dmg * spec.bursts * 1.6 : 0,
+    vortex: hit.type !== 'terrain' && off < span + 60 ? spec.dmg * spec.bursts * 1.6 : 0,
     chain: off < span + 60 ? spec.dmg * spec.bursts * 0.6 : 0,
     puffer: off < span + 40 ? spec.dmg * 0.8 : 0,
     spore: off < span + 50 ? spec.charDmg * spec.linger * 0.8 : 0,

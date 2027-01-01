@@ -3,14 +3,14 @@ import {
   GRAVITY, DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, MAX_PROJECTILES,
   MAX_GAP, clamp,
 } from './config.js';
-import { toLocal, toWorld, heroPos, cellCentre, castleWidth, gridWidth, castleHeight, halfSpan, minGap } from './castle.js';
+import { toLocal, toWorld, heroPos, cellCentre, castleWidth, gridWidth, castleHeight, halfSpan, minGap, hullRoom } from './castle.js';
 import {
   explode, damageCell, damageHero, eachInBlast, popBalloons, settleCastle, mendCell,
 } from './damage.js';
 import { heightAt, mound, pit, carve } from './terrain.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL, heroPower } from './data/heroes.js';
-import { fieldRadius } from './data/fields.js';
-import { ringAt, secondHelping } from './rings.js';
+import { FIELDS, fieldRadius } from './data/fields.js';
+import { ringAt } from './rings.js';
 import { MAX_WALL, cover, isBroken, isCut, pieceAt } from './walls.js';
 import { canStand } from './structure.js';
 import { flightOf, fly, startBurrow, burrowStep } from './flight.js';
@@ -25,6 +25,14 @@ const BEE_LIFE = 2.6;
 const COMET_SPREAD = 420; // how wide the meteors fall
 const ARC_REACH = 200;
 const SAW_PACE = 0.17; // seconds a saw spends on each room
+const SEEK_TURN = 1.1; // radians a second a hunting shot can swing, for each Hunter Ring
+const SEEK_SIGHT = 520;
+const SPRING = 0.68; // how much speed a springy shot keeps off the ground
+const LEECH_SHARE = 0.33;
+/** A beam is a straight line that lands nowhere: these rings are left for someone else. */
+const NOT_FOR_BEAMS = new Set(['bounce', 'seek', 'leech']);
+/** What the small pieces that come off a shot do not carry away with them. */
+const PLAIN_PIECE = { cluster: 0, thunder: 0, springs: 0, seek: 0, leech: 0, chill: false, kindled: false };
 
 const BEAM_SECONDS = 0.8; // how long a beam holds at full draw
 const BEAM_TICK = 0.05; // how often it bites
@@ -81,6 +89,7 @@ export function makeProjectile(state, side, spec, x, y, angle, speed) {
     linger: spec.linger || 0,
     shield: spec.shield || 0,
     haunt: 0, // how far a ghost has drifted through a keep
+    ...PLAIN_PIECE, // what rings can add
     fury: !!spec.fury,
     size: spec.fury ? 1.35 : 1,
     rings: [],
@@ -128,9 +137,10 @@ const copy = (state, p) => ({
   ...(p.legs ? { legs: p.legs.map((leg) => ({ ...leg })), hurt: [], felled: [...p.felled], bored: [...p.bored] } : {}),
 });
 
-function applyRing(state, p, ring, events) {
+/** What a ring does to one shot. */
+export function enchant(state, p, type) {
   const deg = Math.PI / 180;
-  switch (ring.type) {
+  switch (type) {
     case 'multiply2': {
       const child = copy(state, p);
       rotate(child, 4 * deg);
@@ -164,6 +174,25 @@ function applyRing(state, p, ring, events) {
       break;
     case 'blaze':
       p.burn = Math.max(p.burn, 2);
+      p.kindled = true;
+      break;
+    case 'leech':
+      p.leech += LEECH_SHARE;
+      break;
+    case 'bounce':
+      p.springs++;
+      break;
+    case 'seek':
+      p.seek++;
+      break;
+    case 'cluster':
+      p.cluster++;
+      break;
+    case 'frost':
+      p.chill = true;
+      break;
+    case 'thunder':
+      p.thunder++;
       break;
     case 'weaken':
       p.dmg *= 0.5;
@@ -180,9 +209,33 @@ function applyRing(state, p, ring, events) {
     case 'mirror':
       p.vx = -p.vx;
       break;
+    case 'tar':
+      p.vx *= 0.68;
+      p.vy *= 0.68;
+      break;
+    case 'shrink':
+      p.radius *= 0.6;
+      p.crater *= 0.5;
+      p.size *= 0.65;
+      break;
     default:
-      return;
+      break;
   }
+}
+
+/** A shot has met a ring. Some rings bless every shot of the throw, not only this one. */
+function applyRing(state, p, ring, events) {
+  if (!FIELDS[ring.type]) return;
+  if (FIELDS[ring.type].all) {
+    for (const other of [...state.projectiles]) {
+      if (other === p || other.dead || other.side !== p.side || other.rings.includes(ring.id)) continue;
+      other.rings.push(ring.id);
+      enchant(state, other, ring.type);
+    }
+    // A castle weapon may not have left yet: it is told what it missed.
+    state.shot?.boons.push({ id: ring.id, type: ring.type });
+  }
+  enchant(state, p, ring.type);
   if (p.side === 0 || p.side === 1) state.sides[p.side].tally.fields++;
   events.push({ type: 'ring', ring: ring.type, x: ring.x, y: ring.y });
 }
@@ -257,10 +310,54 @@ const nearCastle = (castle, x, y, margin) => {
 function blastOf(p) {
   return {
     radius: p.radius, dmg: p.dmg, charDmg: p.charDmg, crater: p.crater, source: p.side, kind: p.kind,
+    keeps: !!p.struck, // only a shot that hit a keep hurts one
   };
 }
 
+/** A shot has landed: its own trick first, then whatever the rings gave it. */
 function impact(state, p, hit, events) {
+  const tally = p.leech && (p.side === 0 || p.side === 1) ? state.sides[p.side].tally : null;
+  const before = tally ? tally.dmgDealt : 0;
+  p.struck = hit.type === 'room' || hit.type === 'hero';
+  land(state, p, hit, events);
+  aftermath(state, p, events, p);
+  if (tally) drain(state, p.side, (tally.dmgDealt - before) * p.leech, { x: p.x, y: p.y }, events);
+}
+
+/** Bomblets, lightning, fire and frost, from wherever the shot ended up. */
+function aftermath(state, p, events, at) {
+  if (p.struck && (p.kindled || p.chill)) {
+    statusInBlast(state, { side: p.side, burn: p.kindled ? 2 : 0, corrode: 0, freeze: p.chill ? 1 : 0 },
+      at.x, at.y, Math.max(46, p.radius), events);
+  }
+  if (p.thunder) {
+    state.delayed.push({ t: 0.28, type: 'lightning', x: at.x, side: p.side, dmg: p.dmg * 0.4 * p.thunder, charDmg: p.charDmg * 0.35 * p.thunder });
+  }
+  if (p.cluster) scatter(state, p, at);
+}
+
+/** A Cluster Ring's bomblets hop up from just short of where the shot struck. */
+function scatter(state, p, at) {
+  const count = 1 + 2 * p.cluster;
+  const speed = Math.hypot(p.vx, p.vy) || 1;
+  const x = at.x - (p.vx / speed) * 16;
+  const y = at.y - (p.vy / speed) * 16;
+  for (let i = 0; i < count; i++) {
+    const bit = copy(state, p);
+    Object.assign(bit, {
+      ...PLAIN_PIECE,
+      kind: 'bomb', dead: false, age: 0, size: 0.6, bounces: 0, pierce: 0, life: 0,
+      rolling: false, burrow: false, climb: null, leftOwn: true,
+      x, y, vx: (i - (count - 1) / 2) * 105, vy: -330 - (i % 2) * 70,
+      gravity: 1, windMult: 0, fuel: 0, pull: 0,
+      dmg: p.dmg * 0.28, charDmg: p.charDmg * 0.3, radius: 28, crater: 8,
+      rings: state.fields.map((ring) => ring.id),
+    });
+    addChild(state, bit);
+  }
+}
+
+function land(state, p, hit, events) {
   p.dead = true;
   const { x, y } = p;
   const own = (p.side === 0 || p.side === 1) ? state.sides[p.side].castle : null;
@@ -370,7 +467,7 @@ function impact(state, p, hit, events) {
       for (let i = 0; i < p.bursts; i++) {
         state.delayed.push({
           t: 0.18 + i * 0.16, type: 'vortex', side: p.side, x, y,
-          dmg: p.dmg, charDmg: p.charDmg, radius: p.radius, last: i === p.bursts - 1,
+          dmg: p.dmg, charDmg: p.charDmg, radius: p.radius, last: i === p.bursts - 1, keeps: p.struck,
         });
       }
       return;
@@ -454,7 +551,7 @@ function impact(state, p, hit, events) {
     }
     default: {
       explode(state, x, y, blastOf(p), events);
-      statusInBlast(state, p, x, y, p.radius, events);
+      if (p.struck) statusInBlast(state, p, x, y, p.radius, events);
     }
   }
 }
@@ -498,6 +595,7 @@ function flingSpikes(state, p, hit, events) {
     const a = (i / p.bursts) * Math.PI * 2 + 0.2;
     const spike = copy(state, p);
     Object.assign(spike, {
+      ...PLAIN_PIECE,
       kind: 'spike', dead: false, age: 0, life: 0.3, size: 0.7, bursts: 0, leftOwn: true,
       x: p.x + Math.cos(a) * 10, y: p.y + Math.sin(a) * 10, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560,
       gravity: 0.5, windMult: 0, dmg: p.dmg * 0.4, charDmg: p.charDmg * 0.6, radius: 10, crater: 0,
@@ -527,7 +625,8 @@ export function tickHazards(state, side, events) {
     if (z.type === 'acorn') {
       if (z.side !== side) continue;
       const at = hazardAt(state, z);
-      explode(state, at.x, at.y, { radius: z.radius, dmg: z.dmg, charDmg: z.charDmg, crater: z.crater, source: z.side, kind: 'acorn' }, events);
+      // Only one that stuck to a keep goes off against it.
+      explode(state, at.x, at.y, { radius: z.radius, dmg: z.dmg, charDmg: z.charDmg, crater: z.crater, source: z.side, kind: 'acorn', keeps: z.host !== undefined }, events);
     } else {
       eachInBlast(state, z.x, z.y, z.radius,
         (s, i) => damageCell(state, s, i, z.dmg * 0.3, z.side, events),
@@ -746,6 +845,12 @@ function hitCastles(state, p, events) {
       else impact(state, p, { type: 'hero', side, index: touched }, events);
       return true;
     }
+    const low = hullRoom(castle, local, pad);
+    if (low >= 0 && !p.skip.includes(`${side}:${low}`)) {
+      if (p.kind === 'saw') startClimb(state, p, side, low);
+      else impact(state, p, { type: 'room', side, index: low }, events);
+      return true;
+    }
   }
   return false;
 }
@@ -767,13 +872,13 @@ function aimBeam(state, p, events) {
     if (x < -250 || x > WORLD_W + 250 || y > WORLD_H || y < -500) break;
     if (x >= 0 && x <= WORLD_W && y >= heightAt(state.h, x)) break;
     for (const ring of rings) {
-      if (p.rings.includes(ring.id) || (ring.side !== undefined && ring.side !== p.side) || secondHelping(state, ring)) continue;
+      if (p.rings.includes(ring.id) || (ring.side !== undefined && ring.side !== p.side) || NOT_FOR_BEAMS.has(ring.type)) continue;
       const at = ringAt(state, ring, clock);
       if (Math.hypot(x - at.x, y - at.y) > fieldRadius(ring.type) + 3 * p.size) continue;
       p.rings.push(ring.id);
       ring.spent = true;
       const before = state.projectiles.length;
-      applyRing(state, p, { type: ring.type, ...at }, events);
+      applyRing(state, p, { id: ring.id, type: ring.type, ...at }, events);
       if (ring.type === 'swift') p.life *= 1.3;
       if (ring.type === 'heavy') p.life *= 0.6;
       // Any new halves set off from the ring, and so does this one if it was turned.
@@ -943,6 +1048,8 @@ function stepBeam(state, p, events) {
   if (p.age >= p.life) {
     p.dead = true;
     for (const event of p.hurt) events.push(event);
+    p.struck = p.end?.on === 'wall' || p.end?.on === 'hero';
+    if (p.end) aftermath(state, p, events, p.end);
   }
 }
 
@@ -993,6 +1100,7 @@ function releaseBees(state, p, events) {
     const a = -Math.PI / 2 + (i - (p.bursts - 1) / 2) * 0.55;
     const bee = copy(state, p);
     Object.assign(bee, {
+      ...PLAIN_PIECE,
       kind: 'bee', dead: false, age: 0, size: 0.6, bursts: 0, prey: prey.length ? prey[i % Math.min(prey.length, 3)].id : '',
       x: p.x + back * 14, y: p.y - 8, vx: Math.cos(a) * BEE_SPEED, vy: Math.sin(a) * BEE_SPEED,
     });
@@ -1076,6 +1184,8 @@ function stepWorm(state, p, events) {
   if (!up) return;
   p.dead = true;
   events.push({ type: 'erupt', x: p.x, y: ground });
+  // Coming up underneath a keep is a hit; wearing out in open ground is not.
+  p.struck = state.sides.some(({ castle }, side) => side !== p.side && Math.abs(p.x - castle.x) <= castleWidth(castle) / 2);
   explode(state, p.x, ground - 22, blastOf(p), events);
 }
 
@@ -1099,6 +1209,27 @@ function swoop(state, p) {
   rotate(p, clamp(Math.atan2(Math.sin(want - have), Math.cos(want - have)), -4 * DT, 4 * DT));
 }
 
+/** A Hunter Ring's shot leans towards whoever it can reach. */
+function hunt(state, p) {
+  const { castle, crew } = state.sides[1 - p.side];
+  let prey = null;
+  let best = SEEK_SIGHT;
+  for (const hero of crew) {
+    if (!hero.alive) continue;
+    const at = heroPos(castle, hero);
+    const d = Math.hypot(at.x - p.x, at.y - p.y);
+    if (d < best) {
+      best = d;
+      prey = at;
+    }
+  }
+  if (!prey) return;
+  const want = Math.atan2(prey.y - p.y, prey.x - p.x);
+  const have = Math.atan2(p.vy, p.vx);
+  const turn = SEEK_TURN * p.seek * DT;
+  rotate(p, clamp(Math.atan2(Math.sin(want - have), Math.cos(want - have)), -turn, turn));
+}
+
 /** A meteor called down by the owl. */
 function dropComet(state, d) {
   const toward = d.side === 0 ? 1 : -1;
@@ -1112,11 +1243,11 @@ function dropComet(state, d) {
 }
 
 function vortexPulse(state, d, events) {
-  eachInBlast(state, d.x, d.y, d.radius,
+  eachInBlast(state, d.x, d.y, d.keeps ? d.radius : -1,
     (s, i) => damageCell(state, s, i, d.dmg, d.side, events, d),
     (s, i, dist, shelter) => damageHero(state, s, i, d.charDmg * (1 - 0.5 * shelter), d.side, events));
   if (!d.last) return;
-  explode(state, d.x, d.y, { radius: d.radius * 0.6, dmg: d.dmg * 2.5, charDmg: d.charDmg * 2, crater: 20, source: d.side, kind: 'vortex' }, events);
+  explode(state, d.x, d.y, { radius: d.radius * 0.6, dmg: d.dmg * 2.5, charDmg: d.charDmg * 2, crater: 20, source: d.side, kind: 'vortex', keeps: d.keeps }, events);
   // The collapse drags a keep in after it.
   if (d.side !== 0 && d.side !== 1) return;
   const foe = 1 - d.side;
@@ -1124,9 +1255,21 @@ function vortexPulse(state, d, events) {
   if (Math.abs(c.x - d.x) < d.radius + castleWidth(c) / 2) shoveCastle(state, foe, clamp(d.x - c.x, -45, 45) * give(c), d.side, events);
 }
 
+/** A castle weapon follows its thrower, with whatever the whole throw has been blessed by. */
+function launch(state, d, events) {
+  const p = makeProjectile(state, d.side, d.spec, d.x, d.y, d.angle, d.speed);
+  if (!addChild(state, p)) return;
+  for (const boon of state.shot?.boons || []) {
+    p.rings.push(boon.id);
+    enchant(state, p, boon.type);
+  }
+  events.push({ type: 'gearshot', side: d.side, id: d.id, x: d.x, y: d.y });
+}
+
 /** Whatever was due a little after a shot landed. */
 export function stepDelayed(state, d, events) {
-  if (d.type === 'lightning') lightningStrike(state, d, events);
+  if (d.type === 'launch') launch(state, d, events);
+  else if (d.type === 'lightning') lightningStrike(state, d, events);
   else if (d.type === 'wish') dropStar(state, d);
   else if (d.type === 'comet') dropComet(state, d);
   else if (d.type === 'vortex') vortexPulse(state, d, events);
@@ -1181,6 +1324,7 @@ export function stepProjectile(state, p, events) {
   }
   fly(state, p);
   if (p.kind === 'bats' && p.age > 0.2 && (p.side === 0 || p.side === 1)) swoop(state, p);
+  if (p.seek && p.age > 0.2) hunt(state, p);
 
   if (p.kind === 'egg' && p.vy >= 0 && p.age > 0.2) {
     p.dead = true;
@@ -1203,13 +1347,13 @@ export function stepProjectile(state, p, events) {
   }
 
   // Only players' shots use rings, and a ring raised by a sigil only serves its own side.
-  for (const ring of (p.side === 0 || p.side === 1) && !p.gear ? state.fields : []) {
-    if (p.rings.includes(ring.id) || (ring.side !== undefined && ring.side !== p.side) || secondHelping(state, ring)) continue;
+  for (const ring of p.side === 0 || p.side === 1 ? state.fields : []) {
+    if (p.rings.includes(ring.id) || (ring.side !== undefined && ring.side !== p.side)) continue;
     const at = ringAt(state, ring, state.ringT + state.resolveTime);
     if (Math.hypot(p.x - at.x, p.y - at.y) <= fieldRadius(ring.type) + 3 * p.size) {
       p.rings.push(ring.id);
       ring.spent = true; // the rest of this volley may still use it; then it is gone
-      applyRing(state, p, { type: ring.type, ...at }, events);
+      applyRing(state, p, { id: ring.id, type: ring.type, ...at }, events);
     }
   }
 
@@ -1241,6 +1385,15 @@ export function stepProjectile(state, p, events) {
     return;
   }
   if (p.y >= ground && p.x >= 0 && p.x <= WORLD_W) {
+    if (p.springs > 0) {
+      const slope = (heightAt(state.h, p.x + 8) - heightAt(state.h, p.x - 8)) / 16;
+      p.y = ground - 2;
+      if (bounceOff(p, slope, -1, SPRING)) {
+        p.springs--;
+        events.push({ type: 'bounce', x: p.x, y: p.y, kind: 'ground' });
+        return;
+      }
+    }
     if (p.kind === 'bomb' && p.bounces > 0) {
       const slope = (heightAt(state.h, p.x + 8) - heightAt(state.h, p.x - 8)) / 16;
       p.y = ground - 2;
@@ -1252,7 +1405,7 @@ export function stepProjectile(state, p, events) {
     }
     if (p.kind === 'hopper' && p.hops > 0) {
       p.hops--;
-      explode(state, p.x, ground - 4, blastOf(p), events);
+      explode(state, p.x, ground - 4, { ...blastOf(p), keeps: false }, events);
       p.y = ground - 6;
       p.vy = -Math.max(430, Math.abs(p.vy) * 0.55);
       p.vx *= 0.82;

@@ -4,13 +4,13 @@ import {
   winReward, RESULT_SHARE, xpToNext, MAX_PLAYER_LEVEL, rankFor, rankReward, CURRENCIES,
 } from './economy.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
-import { WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
-import { PERK_BY_ID, STAFF, STAFF_DISCOUNT, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
+import { WHEELS, WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
+import { PERKS, PERK_BY_ID, STAFF, STAFF_DISCOUNT, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
 import {
   MAX_CASTLE_LEVEL, fitBeams, fitPerks, fitCrew as seatCrew,
 } from './castle.js';
 import {
-  MIN_ROOMS, BEAM_ROOMS, roomAt, baseOf, canBuild, canDemolish, crewLimit, beamLimit,
+  MIN_ROOMS, BEAM_ROOMS, roomAt, baseOf, canBuild, canDemolish, crewLimit, beamLimit, buildSpots,
 } from './shape.js';
 import { MAX_FOUNDATIONS } from './config.js';
 import { MAX_WALL } from './walls.js';
@@ -161,6 +161,32 @@ export function layFoundation(beams, spot, owned, rooms) {
 }
 
 export const placeFoundation = (p, col, row) => layFoundation(p.castle.beams, { col, row }, p.castle.foundations, p.castle.rooms);
+
+/**
+ * How many things in the castle workshop can be paid for right now, tab by tab. Each wall
+ * to fortify counts, each wheel set, perk and worker to buy or improve, and one for a new
+ * room (however many places it could go).
+ */
+export function workshopOffers(p) {
+  const { rooms, foundations, beams } = p.castle;
+  const pays = (price) => canAfford(p, price);
+  const perks = (side) => PERKS.filter((x) => x.side === side
+    && (p.perks[x.id] || 0) < MAX_PERK_LEVEL && pays(priceOf.perk(p, x.id))).length;
+  const newRoom = buildSpots(rooms).some((s) => pays(priceOf.room(p, s.r === 0)));
+  const freeGap = foundationSpots(rooms).some((s) => !beams.some((b) => b.col === s.col && b.row === s.row));
+  return {
+    keep: rooms.filter((x) => x.w < MAX_WALL && pays(priceOf.wall(p, x.c, x.r))).length + (newRoom ? 1 : 0),
+    foundations: foundations < Math.min(MAX_FOUNDATIONS, beamLimit(rooms.length)) && freeGap && pays(priceOf.foundation(p)) ? 1 : 0,
+    wheels: WHEELS.filter((w) => {
+      const level = p.wheels.owned[w.id];
+      if (!level) return pays(priceOf.wheelBuy(p, w.id));
+      return level < MAX_WHEEL_LEVEL && pays(priceOf.wheelUp(p, w.id));
+    }).length,
+    offense: perks('offense'),
+    defense: perks('defense'),
+    staff: STAFF.filter((s) => p.staff[s.id] < MAX_STAFF_LEVEL && pays(priceOf.staff(p, s.id))).length,
+  };
+}
 
 export function upgradePerk(p, id) {
   const perk = PERK_BY_ID[id];

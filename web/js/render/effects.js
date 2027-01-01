@@ -2,7 +2,7 @@
 import { PERK_BY_ID } from '../core/data/perks.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { CELL_W, CELL_H } from '../core/config.js';
-import { cellRect, toWorld } from '../core/castle.js';
+import { cellRect, toWorld, mountPos } from '../core/castle.js';
 import { heightAt } from '../core/terrain.js';
 import { PIECES } from '../core/walls.js';
 import { FIELDS } from '../core/data/fields.js';
@@ -245,7 +245,7 @@ export function handleEvent(fx, ev, state) {
     case 'ring': {
       const def = FIELDS[ev.ring];
       add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.45, size: 84, color: def.color });
-      floatText(fx, ev.x, ev.y - 30, def.label, def.color, 28);
+      floatText(fx, ev.x, ev.y - 30, def.all ? `${def.label} ALL` : def.label, def.color, 28);
       break;
     }
     case 'sever':
@@ -325,6 +325,12 @@ export function handleEvent(fx, ev, state) {
       burst(fx, 16, ev.x, ev.y, () => ({ type: 'debris', vx: rand(-140, 140), vy: rand(-240, -40), g: 800, life: rand(0.5, 1.1), color: '#8a5a34', size: rand(4, 9) }));
       fx.shake = Math.max(fx.shake, 10);
       break;
+    case 'gearready': {
+      const { castle } = state.sides[ev.side];
+      const mount = castle.mounts.find((m) => m.id === ev.id);
+      if (mount) floatText(fx, mountPos(castle, mount).x, mountPos(castle, mount).y - 30, 'Loaded', '#9fe3ff', 18);
+      break;
+    }
     case 'gear':
       gearActs(state.sides[ev.side].castle, ev.id);
       break;

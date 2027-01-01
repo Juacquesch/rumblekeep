@@ -2,7 +2,7 @@
 import { WORLD_W, BASE_H, CELL_H, clamp, lerp } from '../core/config.js';
 import { castleHealth, halfSpan } from '../core/castle.js';
 import { createBackground, drawBackground, drawAmbient } from './background.js';
-import { drawTerrain, drawLiquid, drawObstacles, drawSigils, drawFields, drawBalloons, drawHazards, drawProjectile } from './worldart.js';
+import { drawTerrain, drawLiquid, drawObstacles, drawSigils, drawSigilTokens, drawFields, drawBalloons, drawHazards, drawProjectile } from './worldart.js';
 import { drawCastle, drawHeroBars } from './castleart.js';
 import { createEffects, updateEffects, drawEffects, shed } from './effects.js';
 import { INK, pill, trailing } from './draw.js';
@@ -209,6 +209,8 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
     ctx.restore();
   });
   drawLiquid(ctx, state, bounds);
+  // Over the keeps, so that a sigil beside one can still be read.
+  if (!view.tidy) drawSigilTokens(ctx, state, bounds);
   drawFields(ctx, state, bounds);
   if (!view.tidy) drawBalloons(ctx, state, bounds);
   drawHazards(ctx, state, t);
@@ -224,11 +226,12 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
 
   drawAmbient(ctx, bg, camera, W, H, t, state.wind);
   if (view.plates) drawPlates(ctx, state, camera, W, H, view.plates.active);
-  if (view.ghost) drawShadow(ctx, view.ghost, view.ghost.label);
+  if (view.ghost) drawShadow(ctx, view.ghost);
   if (view.release) drawRelease(ctx, view.release, t);
   if (view.aim) {
-    const path = view.aim.path?.map((p) => worldToScreen(camera, W, H, p.x, p.y));
-    drawCatapult(ctx, { ...view.aim, path }, W, t);
+    const onScreen = (points) => points.map((p) => worldToScreen(camera, W, H, p.x, p.y));
+    const path = view.aim.path && onScreen(view.aim.path);
+    drawCatapult(ctx, { ...view.aim, path, gear: view.aim.gear?.map(onScreen) }, W, t);
   }
   if (view.lesson) drawLesson(ctx, view.lesson);
 

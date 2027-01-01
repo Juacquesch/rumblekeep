@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createBattle, skip, resolveAll, shotSpec, previewPath } from '../web/js/core/battle.js';
+import { createBattle, skip, fire, resolveAll, shotSpec, previewPath } from '../web/js/core/battle.js';
 import { damageHero, damageCell } from '../web/js/core/damage.js';
 import { heightAt, carve, fill, TERRAIN_COLS } from '../web/js/core/terrain.js';
 import { PERKS } from '../web/js/core/data/perks.js';
@@ -28,6 +28,12 @@ const turns = (st, n) => {
   }
 };
 
+/** A throw straight up, which comes down on nobody: only the gear can do harm. */
+const lob = (st) => {
+  assert.ok(fire(st, { crew: 0, angle: -Math.PI / 2, power: 0.15 }).ok);
+  resolveAll(st);
+};
+
 test('each spot has its own choice of gear, with a name and a side', () => {
   assert.equal(PERKS.filter((p) => p.side === 'offense').length, 9);
   assert.equal(PERKS.filter((p) => p.side === 'defense').length, 11);
@@ -51,7 +57,9 @@ test('the sapper digs under the enemy every third turn', () => {
   const st = battle({ sapper: 5 });
   const before = [...st.h];
   const health = castleHealth(st.sides[1].castle);
-  turns(st, GEAR_WORKS.sapper.every + 1);
+  turns(st, GEAR_WORKS.sapper.every);
+  assert.equal(castleHealth(st.sides[1].castle), health, 'nothing happens until the throw');
+  lob(st);
   const dug = st.h.some((y, i) => y > before[i] + 5);
   assert.ok(dug, 'the ground should have dropped');
   assert.ok(castleHealth(st.sides[1].castle) < health);
@@ -61,9 +69,10 @@ test('the sapper digs under the enemy every third turn', () => {
 test('the storm rod strikes the enemy from above', () => {
   const st = battle({ stormrod: 3 });
   const health = castleHealth(st.sides[1].castle);
-  turns(st, GEAR_WORKS.stormrod.every + 1);
+  turns(st, GEAR_WORKS.stormrod.every);
+  assert.equal(castleHealth(st.sides[1].castle), health);
+  lob(st);
   assert.ok(castleHealth(st.sides[1].castle) < health);
-  assert.equal(castleHealth(st.sides[0].castle), 1);
 });
 
 test('the earth cart fills a hole under its own keep', () => {

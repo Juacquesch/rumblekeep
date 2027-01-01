@@ -382,6 +382,7 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 26p
 .tab { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 15px; padding: 7px 18px; border: 0; border-radius: 13px; background: transparent; cursor: pointer; color: var(--muted); }
 .tab:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
 .tab.on { background: linear-gradient(#ffe063, #ff9d14); color: #fff; text-shadow: var(--outline); box-shadow: 0 3px 0 #b35a05; }
+.tab .tally { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; font: 900 12px/20px var(--font); font-style: normal; text-align: center; color: #fff; text-shadow: none; background: linear-gradient(#ff7a66, #e0332a); box-shadow: 0 0 0 1.5px var(--ink); }
 
 .stage { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; }
 .stage::before { content: ""; position: absolute; inset: 8% 6% 20%; background: radial-gradient(closest-side, rgba(140, 190, 255, 0.38), transparent); }
@@ -531,10 +532,10 @@ input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 26p
 .tier .chip .icon { width: 44px; height: 44px; }
 .tier .chip canvas { width: 54px !important; height: 54px !important; }
 /* The last step: the hero in front, everything else in a slim line under them. */
-.tier.finale .reward { gap: 7px; }
-.tier.finale .chip:not(.champion) { flex-direction: row; padding: 4px 10px; font-size: 12.5px; }
-.tier.finale .chip:not(.champion) .icon, .tier.finale .chip:not(.champion) canvas { width: 24px !important; height: 24px !important; }
-.tier.finale .chip.champion canvas { width: 68px !important; height: 68px !important; }
+.tier.grand .reward { gap: 7px; }
+.tier.grand .chip:not(.champion) { flex-direction: row; padding: 4px 10px; font-size: 12.5px; }
+.tier.grand .chip:not(.champion) .icon, .tier.grand .chip:not(.champion) canvas { width: 24px !important; height: 24px !important; }
+.tier.grand .chip.champion canvas { width: 68px !important; height: 68px !important; }
 
 /* ---------- Profile ---------- */
 .hero-head { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
@@ -571,6 +572,24 @@ th { font-size: 12px; color: var(--muted); }
    outrank "#ui > *" above. */
 #ui > .hud { position: absolute; inset: 0; pointer-events: none; }
 .hud-top { display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 12px; gap: 10px; }
+/* Your throw, read out in a spot that never moves: under your own banner. */
+.shot-meter { position: absolute; top: 112px; left: 12px; width: 220px; padding: 8px 13px 9px; display: flex; flex-direction: column; gap: 6px; border-radius: 16px; background: rgba(18, 13, 46, 0.9); border: 2.5px solid var(--ink); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.16) inset; pointer-events: none; }
+.shot-meter.right { left: auto; right: 12px; }
+.shot-meter.matched { border-color: var(--gold); }
+.shot-meter .reading { display: grid; grid-template-columns: 1fr 1fr; }
+.shot-meter .reading span { display: flex; flex-direction: column; }
+.shot-meter .reading span:last-child { align-items: flex-end; }
+.shot-meter small { font-size: 9px; font-weight: 900; letter-spacing: 1px; color: var(--muted); }
+.shot-meter .reading b { font-size: 25px; font-weight: 900; line-height: 1.05; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.shot-meter.resting .reading b { color: #b9b4e8; }
+.shot-meter .power-bar { position: relative; height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); }
+.shot-meter .power-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; }
+.shot-meter.resting .power-bar i { opacity: 0.45; }
+.shot-meter .power-bar u { position: absolute; top: -3px; width: 3px; height: 13px; margin-left: -1.5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px var(--ink); }
+.shot-meter p { margin: 0; font-size: 11.5px; font-weight: 800; color: #b9b4e8; text-align: center; }
+.shot-meter.matched p:not(.weapon) { color: var(--gold); }
+.shot-meter p.weapon { border-top: 1px solid rgba(255, 255, 255, 0.14); padding-top: 5px; font-size: 11px; }
+.shot-meter p.weapon.ready { color: #8fdcff; }
 .fighter { display: flex; gap: 10px; align-items: flex-start; width: 340px; }
 .fighter.right { flex-direction: row-reverse; text-align: right; }
 .crest { width: 52px; height: 58px; flex: none; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.45)); }
@@ -752,6 +771,8 @@ th { font-size: 12px; color: var(--muted); }
 .modal.range { width: auto; max-width: 96vw; }
 .range-view { display: block; border-radius: 16px; border: 2.5px solid var(--ink); cursor: crosshair; touch-action: none; margin: 0 auto; }
 .range-report { margin: 8px 0 0; min-height: 1.4em; }
+.range-stage { position: relative; width: max-content; margin: 0 auto; }
+.range-stage .shot-meter { top: 10px; left: 10px; }
 .modal-body { min-height: 0; overflow: auto; }
 .modal-body > p { text-align: center; }
 

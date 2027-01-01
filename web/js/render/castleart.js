@@ -8,6 +8,7 @@ import { wallMaterial, cover, isBroken, isCut, brokenCount, PIECES } from '../co
 import { rr, circle, poly, inked, shade, noise, star, flame, trailing, INK } from './draw.js';
 import { drawHero } from './heroart.js';
 import { drawGear, gearAge } from './gearart.js';
+import { frostKeep, frozenSolid } from './frost.js';
 
 // Timber, stone, iron, steel, mithril, adamant.
 export const MATERIAL_COLORS = ['#b97f47', '#b4ab9d', '#6f7482', '#a9bcd4', '#86d0c2', '#584690'];
@@ -429,6 +430,8 @@ function hull(ctx, half) {
 }
 
 /** Where the axles sit: one at each end, and in pairs on a long keep, clear of the two spots. */
+const wheelRadius = (id) => (id === 'mammoth' ? 20 : 17);
+
 function axles(base) {
   const half = (base * CELL_W) / 2;
   const end = base === 2 ? half - 1 : half - 7;
@@ -442,7 +445,7 @@ function undercarriage(ctx, castle, t) {
   const half = (castle.base * CELL_W) / 2;
   const { wheels } = castle;
   const id = wheels.id;
-  const r = id === 'mammoth' ? 20 : 17;
+  const r = wheelRadius(id);
   const angle = castle.travel / r;
   const xs = axles(castle.base);
   if (id === 'balloons') {
@@ -875,10 +878,7 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
       ctx.strokeRect(x + 2, y + 2, CELL_W - 4, CELL_H - 4);
     }
     hero_(ctx, castle, x, y, hero, i, opts);
-    if (hero.stun > 0) {
-      rr(ctx, x + 12 + (hero.nudge || 0), y + 6, CELL_W - 24, CELL_H - 10, 8);
-      inked(ctx, 'rgba(160,225,255,0.5)', 2, '#d8f4ff');
-    }
+    if (hero.stun > 0) frozenSolid(ctx, x + CELL_W / 2 + (hero.nudge || 0), y + CELL_H - 3, CELL_W - 18, CELL_H - 9, opts.t);
     if (hero.burn > 0) flame(ctx, x + CELL_W / 2 + (hero.nudge || 0), y + CELL_H - 6, 18, t, index);
   }
 
@@ -977,8 +977,8 @@ export function drawCastle(ctx, side, opts = {}) {
   }
 
   if (castle.frozen > 0) {
-    rr(ctx, -base - 14, -BASE_H - 4, base * 2 + 28, BASE_H + 6, 10);
-    inked(ctx, 'rgba(160,225,255,0.55)', 2, '#e3f7ff');
+    const r = wheelRadius(castle.wheels.id);
+    frostKeep(ctx, { half: base, xs: axles(castle.base), r, hover: castle.wheels.id === 'balloons', t });
   }
   if (castle.rooted > 0) {
     ctx.strokeStyle = '#3f9a35';

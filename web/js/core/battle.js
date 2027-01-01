@@ -4,7 +4,7 @@ import {
   DT, MAX_ROUNDS, SUDDEN_DEATH_ROUND, OMEN_ROUNDS, FURY_MAX, WORLD_W, CELL_W, clamp,
 } from './config.js';
 import { makeRng, next, range, int, chance, pick } from './rng.js';
-import { fireGear } from './gear.js';
+import { loadGear, launchGear, loadedGear, gearThrow, GEAR_SHOTS } from './gear.js';
 import { generateMap } from './mapgen.js';
 import { baseOf } from './shape.js';
 import { BIOME_BY_ID } from './data/biomes.js';
@@ -127,6 +127,7 @@ export function createBattle({ seed, biomeId, sides, first, rules, mode }) {
       crew: buildCrew(loadout, castle, i),
       fury: 0,
       turns: 0,
+      loaded: [], // castle weapons waiting for the next throw
       tally: newTally(),
     });
     state.sides[i].pool = poolOf(state.sides[i]);
@@ -289,12 +290,7 @@ function startTurn(state, events) {
   state.gravityMult = biome.gravity * (omenActive(state, 'lowmoon') ? 0.66 : 1);
   const wind = biome.windMax * (omenActive(state, 'gale') ? 1.9 : 1);
   state.wind = state.rules?.wind ?? Math.round(range(state.rng, -wind, wind));
-  // Gear shoots into the weather of this turn, alongside anything an omen has sent down.
-  if (fireGear(state, side, events) && state.phase !== 'resolve') {
-    state.phase = 'resolve';
-    state.resolveKind = 'gear';
-    state.resolveTime = 0;
-  }
+  loadGear(state, side, events);
   if (state.phase !== 'resolve') checkOver(state, events);
 }
 
@@ -329,6 +325,18 @@ const judge = (state, events) => end(state, standing(state).leader, 'rounds', ev
 export const usableHeroes = (state, side) => state.sides[side].crew
   .map((h, i) => (h.alive && h.stun <= 0 ? i : -1))
   .filter((i) => i >= 0);
+
+/**
+ * The hero to start a battle on: of those who can throw, the one thrown with most often
+ * (`uses` counts throws by hero type), settled by lot between equals. -1 if nobody can.
+ */
+export function favouriteCrew(state, side, uses, random = Math.random) {
+  const ready = usableHeroes(state, side);
+  const count = (i) => uses[state.sides[side].crew[i].type] || 0;
+  const most = Math.max(...ready.map(count));
+  const tied = ready.filter((i) => count(i) === most);
+  return tied.length ? tied[Math.floor(random() * tied.length)] : -1;
+}
 
 /** A weathercock takes some of the wind out of its keep's shots. */
 const windShare = (castle) => 1 - 0.15 * (castle.perks.vane || 0);
@@ -381,20 +389,16 @@ export function muzzle(state, side, member, angle) {
   return { x: p.x + Math.cos(angle) * 20, y: p.y - 4 + Math.sin(angle) * 20 };
 }
 
-/** Points along the first stretch of a shot, for the aim line. */
-export function previewPath(state, crewIndex, angle, power, side = state.active) {
-  const member = state.sides[side].crew[crewIndex];
-  if (!member) return [];
-  const castle = state.sides[side].castle;
-  const def = HERO_BY_ID[member.type].shot;
-  const spec = { ...def, wind: def.wind * windShare(castle) };
+/** How long a stretch of flight the aim line shows: smoke and fog shorten it. */
+function sight(state, side, seconds) {
+  const { perks } = state.sides[side].castle;
   const smoke = state.sides[1 - side].castle.perks.smoke || 0;
-  let seconds = spec.preview * (1 + 0.12 * (castle.perks.watchtower || 0)) * (1 - 0.12 * smoke);
-  if (omenActive(state, 'fog')) seconds *= 0.45;
-  // A beam reaches as far however hard it is drawn: the draw only holds it longer.
-  const speed = spec.speed * (spec.kind === 'beam' ? 1 : clamp(power, 0.15, 1));
-  const origin = muzzle(state, side, member, angle);
-  const p = flightOf(spec, origin.x, origin.y, angle, speed);
+  const clear = seconds * (1 + 0.12 * (perks.watchtower || 0)) * (1 - 0.12 * smoke);
+  return omenActive(state, 'fog') ? clear * 0.45 : clear;
+}
+
+/** Points along the first `seconds` of a flight, stopping at the ground. */
+function trace(state, p, seconds) {
   const points = [{ x: p.x, y: p.y }];
   const steps = Math.round(seconds / DT);
   for (let i = 1; i <= steps; i++) {
@@ -403,6 +407,30 @@ export function previewPath(state, crewIndex, angle, power, side = state.active)
     if (i % 4 === 0) points.push({ x: p.x, y: p.y });
   }
   return points;
+}
+
+/** Points along the first stretch of a shot, for the aim line. */
+export function previewPath(state, crewIndex, angle, power, side = state.active) {
+  const member = state.sides[side].crew[crewIndex];
+  if (!member) return [];
+  const castle = state.sides[side].castle;
+  const def = HERO_BY_ID[member.type].shot;
+  const spec = { ...def, wind: def.wind * windShare(castle) };
+  // A beam reaches as far however hard it is drawn: the draw only holds it longer.
+  const speed = spec.speed * (spec.kind === 'beam' ? 1 : clamp(power, 0.15, 1));
+  const origin = muzzle(state, side, member, angle);
+  return trace(state, flightOf(spec, origin.x, origin.y, angle, speed), sight(state, side, spec.preview));
+}
+
+const GEAR_SIGHT = 0.5; // seconds of a castle weapon's flight that are shown
+
+/** The same for each loaded weapon, which will follow the throw at this angle. */
+export function previewGear(state, angle, side = state.active) {
+  return loadedGear(state, side).filter((id) => GEAR_SHOTS[id]).map((id) => {
+    const { from, speed } = gearThrow(state, side, id);
+    const p = flightOf({ gravity: GEAR_SHOTS[id].gravity, wind: 0 }, from.x, from.y, angle, speed);
+    return { id, points: trace(state, p, sight(state, side, GEAR_SIGHT)) };
+  });
 }
 
 export function drive(state, distance) {
@@ -449,11 +477,12 @@ export function fire(state, action, events = []) {
   }
   me.tally.shots++;
   me.tally.heroShots[member.type] = (me.tally.heroShots[member.type] || 0) + 1;
-  state.shot = { side, crew: action.crew, angle: action.angle, power: action.power, damage: 0, kills: 0, rooms: {} };
+  state.shot = { side, crew: action.crew, angle: action.angle, power: action.power, damage: 0, kills: 0, rooms: {}, boons: [] };
   state.phase = 'resolve';
   state.resolveKind = 'shot';
   state.resolveTime = 0;
   events.push({ type: 'fire', side, x: origin.x, y: origin.y, hero: member.type, kind: spec.kind, fury });
+  launchGear(state, side, action.angle, events);
   return { ok: true };
 }
 
@@ -491,7 +520,7 @@ function finishResolution(state, events) {
   state.ringT += state.resolveTime;
   clearSpent(state);
   syncSigils(state, events);
-  if (state.resolveKind === 'omen' || state.resolveKind === 'gear') {
+  if (state.resolveKind === 'omen') {
     state.phase = 'aim';
     state.resolveKind = null;
     checkOver(state, events);

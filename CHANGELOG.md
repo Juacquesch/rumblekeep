@@ -1,5 +1,33 @@
 # Release notes
 
+## 1.12.0
+
+Aiming
+- A much smaller catapult. Power and angle sit in a fixed panel under your banner, with a small hint at the shot itself, so a steep or backwards angle no longer overlaps anything.
+- You no longer see the other side's catapult.
+- A new turn keeps the hero you last threw with. A battle starts on the one you use most.
+
+Rings
+- Perks stack: every ring your shot passes through counts.
+- Might, Blaze and the new Leech are marked ALL: one hit blesses every shot of that throw.
+- New rings: Leech (heals your crew), Boing (bounces), Seek (homes in), Burst (bomblets), Ice and Zap. New clouds: Tar (slows) and Tiny (shrinks).
+
+Castle weapons
+- Ballista, mortar, sapper mole and storm rod now go off with your own throw, on your angle, with their path shown in blue as you aim. Their range always reaches the other keep.
+
+Hits
+- A keep is only damaged when it is actually struck. A blast that lands short digs the ground and does no harm, though a keep can still drop into the hole.
+
+Sound and looks
+- New music: a laid-back loop with drums, bass and a hook, different in each world, with a driving beat for the closing throws.
+- A frozen keep now looks iced over: frost, snow, icicles and crystals round the wheels.
+
+Fixes
+- The last step of the season pass no longer spreads across the screen.
+- The Castle button shows how many things you can pay for in the workshop, tab by tab.
+
+Online play needs this version on both Macs.
+
 ## 1.11.0
 
 Aiming

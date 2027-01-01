@@ -11,7 +11,7 @@ import { WHEELS, WHEEL_BY_ID, wheelStats, MAX_WHEEL_LEVEL } from '../../core/dat
 import {
   priceOf, staffDiscount, buildRoom, demolishRoom, demolishBlock, refundOf, upgradeWall, upgradePerk, togglePerk,
   buyFoundation, placeFoundation, foundationSpots,
-  buyWheels, upgradeWheels, equipWheels, trainStaff,
+  buyWheels, upgradeWheels, equipWheels, trainStaff, workshopOffers,
 } from '../../core/progression.js';
 import { loadoutOf } from '../../core/profile.js';
 import { wallImage } from '../../render/castleart.js';
@@ -345,6 +345,7 @@ register('workshop', (root) => {
   const views = {
     keep: keepTab, foundations: foundationTab, wheels: wheelView, offense: (q) => perkView(q, 'offense'), defense: (q) => perkView(q, 'defense'), staff: staffTab,
   };
+  const offers = workshopOffers(p);
   root.append(
     header('Castle workshop'),
     h('nav', { class: 'seg' }, tabs.map(([id, label, art]) => h('button', {
@@ -354,7 +355,7 @@ register('workshop', (root) => {
         play('tab');
         rerender();
       },
-    }, icon(art, 22), label))),
+    }, icon(art, 22), label, offers[id] ? h('i', { class: 'tally', title: `${offers[id]} you can pay for` }, String(offers[id])) : null))),
     views[tab](p),
   );
 });

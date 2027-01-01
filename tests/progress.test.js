@@ -433,3 +433,26 @@ test('the Local PvP friend has your upgrades but their own name and crew', () =>
   again.guest.name = '  ';
   assert.equal(guestLoadout(again).name, 'Player 2');
 });
+
+test('the Castle button counts what can be paid for in the workshop', () => {
+  const broke = fresh();
+  broke.wallet = { coins: 0, wood: 0, stone: 0, diamonds: 0 };
+  assert.deepEqual(progression.workshopOffers(broke), { keep: 0, foundations: 0, wheels: 0, offense: 0, defense: 0, staff: 0 });
+
+  const p = rich();
+  const offers = progression.workshopOffers(p);
+  assert.equal(offers.keep, p.castle.rooms.length + 1, 'every wall, and one more room');
+  assert.equal(offers.offense + offers.defense, PERKS.length);
+  assert.equal(offers.staff, STAFF.length);
+  assert.equal(offers.wheels, WHEELS.length);
+  assert.equal(offers.foundations, 0, 'not before the keep is big enough for one');
+  while (p.castle.rooms.length < 6) {
+    const spot = buildSpots(p.castle.rooms)[0];
+    assert.ok(progression.buildRoom(p, spot.c, spot.r).ok);
+  }
+  assert.equal(progression.workshopOffers(p).foundations, 1);
+  // What it counts can really be bought.
+  assert.ok(progression.buyFoundation(p).ok);
+  for (const x of PERKS) assert.ok(progression.upgradePerk(p, x.id).ok, x.id);
+  for (const s of STAFF) assert.ok(progression.trainStaff(p, s.id).ok, s.id);
+});

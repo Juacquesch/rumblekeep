@@ -3,6 +3,8 @@
 // The palette is deliberately gentle. Only sine and triangle waves, soft attacks,
 // wooden taps and small bells, filtered noise for thumps and water, a little room
 // reverb, and a low-pass and compressor over everything so nothing bites.
+import { notesAt, stepSeconds, hertz, SONGS } from './score.js';
+
 let live = null; // the audio graph, once the player has clicked
 const volume = { sfx: 0.7, music: 0.35 };
 const lastPlayed = new Map();
@@ -16,6 +18,14 @@ function softNoise(ac, seconds = 2) {
     last = (last + 0.06 * (Math.random() * 2 - 1)) / 1.02;
     data[i] = Math.max(-1, Math.min(1, last * 5));
   }
+  return buffer;
+}
+
+/** Bright noise, for the shaker alone. */
+function hiss(ac, seconds = 1) {
+  const buffer = ac.createBuffer(1, Math.ceil(ac.sampleRate * seconds), ac.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   return buffer;
 }
 
@@ -62,7 +72,7 @@ function buildGraph(ac) {
   const music = gain(volume.music * 0.55, tame);
   const sfxSend = gain(volume.sfx, convolver);
   const musicSend = gain(volume.music * 0.55, convolver);
-  return { ac, sfx, music, sfxSend, musicSend, noise: softNoise(ac) };
+  return { ac, sfx, music, sfxSend, musicSend, noise: softNoise(ac), hiss: hiss(ac) };
 }
 
 export function setVolumes(sfx, music) {
@@ -107,10 +117,10 @@ function tone(g, { at = 0, freq, to, type = 'sine', len = 0.2, gain = 0.2, attac
 }
 
 /** A breath of filtered noise: thumps, rumbles, water and air. */
-function air(g, { at = 0, len = 0.3, gain = 0.2, from = 900, to = 120, type = 'lowpass', attack = 0.012, wet = 0 }) {
+function air(g, { at = 0, len = 0.3, gain = 0.2, from = 900, to = 120, type = 'lowpass', attack = 0.012, wet = 0, music = false, bright = false }) {
   const t = g.ac.currentTime + at;
   const src = g.ac.createBufferSource();
-  src.buffer = g.noise;
+  src.buffer = bright ? g.hiss : g.noise;
   const filter = g.ac.createBiquadFilter();
   filter.type = type;
   filter.frequency.setValueAtTime(from, t);
@@ -120,13 +130,13 @@ function air(g, { at = 0, len = 0.3, gain = 0.2, from = 900, to = 120, type = 'l
   amp.gain.exponentialRampToValueAtTime(gain, t + attack);
   amp.gain.exponentialRampToValueAtTime(0.0001, t + len);
   src.connect(filter).connect(amp);
-  amp.connect(g.sfx);
+  amp.connect(music ? g.music : g.sfx);
   if (wet) {
     const send = g.ac.createGain();
     send.gain.value = wet;
-    amp.connect(send).connect(g.sfxSend);
+    amp.connect(send).connect(music ? g.musicSend : g.sfxSend);
   }
-  src.start(t, Math.random() * 0.8);
+  src.start(t, Math.random() * (bright ? 0.5 : 0.8));
   src.stop(t + len + 0.02);
 }
 
@@ -396,21 +406,76 @@ export function playEvent(ev) {
   }
 }
 
-// ---- Music: slow warm chords with a sparse music-box line, different in each world. ----
+// ---- Music: the loops in score.js, played on a few soft instruments. ----
 
-const MOODS = {
-  menu: { root: 220, scale: [0, 2, 4, 7, 9], beat: 0.46 },
-  vale: { root: 261.6, scale: [0, 2, 4, 7, 9], beat: 0.46 },
-  frost: { root: 220, scale: [0, 2, 3, 7, 10], beat: 0.58 },
-  ember: { root: 146.8, scale: [0, 2, 3, 7, 8], beat: 0.44 },
-  glowcap: { root: 196, scale: [0, 3, 5, 7, 10], beat: 0.5 },
-  depths: { root: 164.8, scale: [0, 2, 3, 7, 8], beat: 0.6 },
-  skyreach: { root: 293.7, scale: [0, 2, 4, 7, 9], beat: 0.44 },
-  dunes: { root: 207.7, scale: [0, 2, 4, 5, 9], beat: 0.46 },
-  mire: { root: 174.6, scale: [0, 3, 5, 7, 10], beat: 0.56 },
+/** A held note that wavers a little, like someone whistling. */
+function whistle(g, freq, { at, len, gain }) {
+  const t = g.ac.currentTime + at;
+  const osc = g.ac.createOscillator();
+  const wobble = g.ac.createOscillator();
+  const depth = g.ac.createGain();
+  const amp = g.ac.createGain();
+  osc.frequency.setValueAtTime(freq * 0.985, t);
+  osc.frequency.exponentialRampToValueAtTime(freq, t + 0.07);
+  wobble.frequency.value = 5.2;
+  depth.gain.setValueAtTime(0, t);
+  depth.gain.linearRampToValueAtTime(freq * 0.007, t + Math.min(0.35, len));
+  wobble.connect(depth).connect(osc.frequency);
+  amp.gain.setValueAtTime(0.0001, t);
+  amp.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.05, len * 0.4));
+  amp.gain.setTargetAtTime(0.0001, t + len * 0.7, len * 0.12);
+  osc.connect(amp);
+  amp.connect(g.music);
+  const send = g.ac.createGain();
+  send.gain.value = 0.5;
+  amp.connect(send).connect(g.musicSend);
+  for (const node of [osc, wobble]) {
+    node.start(t);
+    node.stop(t + len + 0.25);
+  }
+}
+
+const VOICES = {
+  // An electric piano: a round note, a shade of the same slightly out, and a tine.
+  keys: (g, f, { at, len, gain }) => {
+    tone(g, { at, freq: f, len: len + 0.15, gain, attack: 0.014, wet: 0.35, music: true });
+    tone(g, { at, freq: f * 1.004, type: 'triangle', len, gain: gain * 0.4, attack: 0.02, music: true });
+    tone(g, { at, freq: f * 2, len: Math.min(0.22, len), gain: gain * 0.28, attack: 0.005, music: true });
+  },
+  pad: (g, f, { at, len, gain }) => tone(g, { at, freq: f, len, gain, attack: len * 0.4, wet: 0.6, music: true }),
+  bass: (g, f, { at, len, gain }) => {
+    tone(g, { at, freq: f, len: len + 0.06, gain, attack: 0.012, music: true });
+    tone(g, { at, freq: f * 2, type: 'triangle', len: len * 0.5, gain: gain * 0.22, attack: 0.008, music: true });
+  },
+  mallet: (g, f, { at, len, gain }) => bar(g, f, { at, gain, len: Math.max(0.3, len * 1.4), wet: 0.45, music: true }),
+  whistle: (g, f, e) => whistle(g, f, e),
+  pluck: (g, f, { at, len, gain }) => tone(g, { at, freq: f, type: 'triangle', len: Math.max(0.09, len * 0.8), gain, attack: 0.004, wet: 0.25, music: true }),
+  tom: (g, f, { at, gain }) => tone(g, { at, freq: f, to: f * 0.65, len: 0.2, gain, attack: 0.004, wet: 0.2, music: true }),
+  kick: (g, f, { at, gain }) => tone(g, { at, freq: 118, to: 44, len: 0.2, gain, attack: 0.004, music: true }),
+  rim: (g, f, { at, gain }) => {
+    air(g, { at, len: 0.11, gain: gain * 1.6, from: 1900, to: 1300, type: 'bandpass', attack: 0.003, wet: 0.3, music: true, bright: true });
+    tone(g, { at, freq: 430, to: 320, type: 'triangle', len: 0.05, gain: gain * 0.6, attack: 0.002, music: true });
+  },
+  shaker: (g, f, { at, gain }) => air(g, { at, len: 0.055, gain, from: 5200, to: 5600, type: 'highpass', attack: 0.012, music: true, bright: true }),
 };
 
+/** Sounds one sixteenth of a song, `at` seconds from now. */
+function playStep(g, name, index, at, tense) {
+  const step = stepSeconds(name);
+  for (const note of notesAt(name, index, tense)) {
+    VOICES[note.voice](g, note.midi === undefined ? 0 : hertz(note.midi), {
+      at: at + note.late * step, len: note.len * step, gain: note.gain,
+    });
+  }
+}
+
 let music = null;
+let tense = false;
+
+/** The closing throws of a match get a driving beat under the same tune. */
+export function setTension(on) {
+  tense = !!on;
+}
 
 export function stopMusic() {
   if (music) clearInterval(music.timer);
@@ -418,39 +483,27 @@ export function stopMusic() {
 }
 
 export function startMusic(name) {
-  if (music && music.name === name) return;
+  tense = false;
+  const song = SONGS[name] ? name : 'menu';
+  if (music && music.name === song) return;
   stopMusic();
-  const mood = MOODS[name] || MOODS.menu;
-  const note = (degree, octave = 0) => {
-    const len = mood.scale.length;
-    const d = ((degree % len) + len) % len;
-    return mood.root * 2 ** ((mood.scale[d] + 12 * (octave + Math.floor(degree / len))) / 12);
-  };
-  const state = { name, step: 0, next: 0, walk: 3 };
-  const roots = [0, -2, -1, -3];
+  const state = { name: song, step: 0, next: 0 };
   state.timer = setInterval(() => {
     const g = live;
     if (!g || g.ac.state !== 'running' || volume.music <= 0) return;
     if (state.next < g.ac.currentTime) state.next = g.ac.currentTime + 0.05;
     while (state.next < g.ac.currentTime + 0.5) {
-      const i = state.step++;
-      const at = state.next - g.ac.currentTime;
-      const root = roots[Math.floor(i / 8) % roots.length];
-      if (i % 8 === 0) {
-        // A chord that swells and fades across the whole bar, over a soft bass note.
-        const len = mood.beat * 9;
-        for (const [degree, level] of [[0, 0.085], [2, 0.06], [4, 0.05]]) {
-          tone(g, { at, freq: note(root + degree), len, gain: level, attack: len * 0.35, wet: 0.5, music: true });
-          tone(g, { at, freq: note(root + degree) * 1.004, type: 'triangle', len, gain: level * 0.3, attack: len * 0.4, music: true });
-        }
-        tone(g, { at, freq: note(root, -1), len: mood.beat * 7, gain: 0.14, attack: 0.3, music: true });
-      }
-      if (i % 2 === 0 && Math.random() < 0.55) {
-        state.walk = Math.max(0, Math.min(9, state.walk + Math.floor(Math.random() * 5) - 2));
-        bar(g, note(state.walk, 1), { at, gain: 0.055, len: mood.beat * 3, wet: 0.7, music: true });
-      }
-      state.next += mood.beat;
+      playStep(g, song, state.step++, state.next - g.ac.currentTime, tense);
+      state.next += stepSeconds(song);
     }
   }, 120);
   music = state;
+}
+
+/** Renders a stretch of a song without playing it: to listen back and to measure. */
+export async function renderMusic(name, seconds, { sampleRate = 44100, tension = false, from = 0 } = {}) {
+  const ac = new OfflineAudioContext(1, Math.ceil(seconds * sampleRate), sampleRate);
+  const g = buildGraph(ac);
+  for (let i = 0; i * stepSeconds(name) < seconds - 0.5; i++) playStep(g, name, from + i, i * stepSeconds(name) + 0.05, tension);
+  return (await ac.startRendering()).getChannelData(0);
 }

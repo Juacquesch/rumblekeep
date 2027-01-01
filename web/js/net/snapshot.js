@@ -38,6 +38,7 @@ export function validState(s) {
         && side.castle.cells.every((c) => c.wall >= 1 && c.wall <= MAX_WALL && c.broken >= 0 && c.broken <= 0xffff)
         && side.castle.mounts.length <= 8
         && side.castle.mounts.every((m) => !!PERK_BY_ID[m.id] && m.col >= 1 && m.col <= side.castle.base && m.hp >= 0 && m.max >= m.hp)
+        && Array.isArray(side.loaded) && side.loaded.every((id) => !!PERK_BY_ID[id])
         && side.crew.length <= MAX_CREW
         && side.crew.every((h) => !!HERO_BY_ID[h.type] && h.cell >= 0 && h.cell < side.castle.cells.length))
       && s.fields.every((f) => !!FIELDS[f.type] && f.beat > 0 && (f.side === undefined || f.side === 0 || f.side === 1))

@@ -7,7 +7,7 @@ import { ensureSeason, claimableTiers } from '../core/season.js';
 import { rankFor, xpToNext, CURRENCIES, CURRENCY_NAMES } from '../core/economy.js';
 import { play, setVolumes, startMusic } from '../audio/sound.js';
 import { HEROES, MAX_HERO_LEVEL } from '../core/data/heroes.js';
-import { priceOf } from '../core/progression.js';
+import { priceOf, workshopOffers } from '../core/progression.js';
 import { makeRng } from '../core/rng.js';
 
 export const app = {
@@ -227,6 +227,7 @@ export const badges = () => {
   }).length;
   return {
     heroes,
+    castle: Object.values(workshopOffers(p)).reduce((a, b) => a + b, 0),
     chests: Object.values(p.chests).reduce((a, b) => a + b, 0),
     quests: claimableCount(p),
     season: claimableTiers(p).length,

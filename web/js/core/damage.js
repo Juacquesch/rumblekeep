@@ -225,15 +225,17 @@ export function explode(state, x, y, blast, events) {
   const { radius, dmg, charDmg, crater = 0, source = -1, kind = 'ball' } = blast;
   events.push({ type: 'explosion', x, y, radius, kind });
   const falloff = (d) => 1 - 0.6 * (d / Math.max(1, radius));
+  // A shot that came down short of the keeps only digs: neither walls nor crews feel it.
+  const reach = blast.keeps === false ? -1 : radius;
   // Rooms first: a wall that breaks now leaves the hero behind it fully exposed.
   // The room a blast lands on takes its full force, the rooms around it less.
   const rooms = [];
-  eachInBlast(state, x, y, radius, (side, i, d) => rooms.push({ side, i, d }));
+  eachInBlast(state, x, y, reach, (side, i, d) => rooms.push({ side, i, d }));
   const struck = [0, 1].map((side) => rooms.filter((r) => r.side === side).reduce((a, b) => (a && a.d <= b.d ? a : b), null));
   for (const r of rooms) {
     damageCell(state, r.side, r.i, dmg * falloff(r.d) * (r === struck[r.side] ? 1 : SPLASH), source, events, { x, y });
   }
-  eachInBlast(state, x, y, radius, null, (side, i, d, shelter) => {
+  eachInBlast(state, x, y, reach, null, (side, i, d, shelter) => {
     // The less wall is left in front of someone, the more of the blast reaches them.
     damageHero(state, side, i, charDmg * falloff(d) * (1 - 0.78 * shelter), source, events);
   });

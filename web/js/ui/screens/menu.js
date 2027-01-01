@@ -40,7 +40,7 @@ register('menu', (root) => {
         h('button', { class: 'round-btn', title: 'How to play', 'aria-label': 'How to play', onclick: () => { play('click'); howToPlay(); } }, icon('help', 27)))),
     h('div', { class: 'lobby-logo' }, logo()),
     h('nav', { class: 'rail' },
-      rail('castle', 'Castle', 'workshop'),
+      rail('castle', 'Castle', 'workshop', counts.castle),
       rail('helm', 'Heroes', 'barracks', counts.heroes),
       rail('scroll', 'Quests', 'quests', counts.quests),
       rail('banner', 'Season', 'season', counts.season),

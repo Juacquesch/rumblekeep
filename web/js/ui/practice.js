@@ -10,6 +10,7 @@ import { createScene, drawScene, overview } from '../render/scene.js';
 import { handleEvent, trail } from '../render/effects.js';
 import { play, playEvent } from '../audio/sound.js';
 import { MIN_POWER, aimPixels, heroScreen, pull, aimOverlay, idleOverlay, shadowOverlay } from './slingshot.js';
+import { shotMeter } from './shotmeter.js';
 
 const GROUND = 1000;
 const APART = 760; // a middling gap between the two keeps
@@ -54,6 +55,7 @@ export function openRange(type) {
   canvas.height = Math.round(height * ratio);
   const ctx = canvas.getContext('2d');
   const report = h('p', { class: 'hint center range-report' }, 'Press near your hero, drag back, and let go. Shoot as often as you like.');
+  const meter = shotMeter();
 
   let state;
   let scene;
@@ -168,10 +170,12 @@ export function openRange(type) {
     const view = { cutaway: 0, selected: { side: 0, crew: 0 }, charge: aim?.power || 0, plates: { active: 0 }, shake: app.profile.settings.shake };
     const at = heroScreen(scene, state, 0, 0, width, height);
     if (release && (release.age += dt) > 0.5) release = null;
-    if (release) view.release = { hero: at, ...release, pixels: aimPixels(width) };
-    if (state.phase === 'aim' && state.sides[0].crew[0].alive) {
+    if (release) view.release = { hero: at, ...release };
+    const ready = state.phase === 'aim' && state.sides[0].crew[0].alive;
+    meter.update(ready ? { state, side: 0, aim, last: ghost } : null);
+    if (ready) {
       const set = { last: ghost, fury };
-      if (ghost) view.ghost = shadowOverlay(at, ghost, state.sides[0].castle.facing, width, !aim);
+      if (ghost) view.ghost = shadowOverlay(at, ghost);
       view.aim = aim
         ? aimOverlay(scene, state, 0, 0, aim, width, height, set)
         : idleOverlay(scene, state, 0, 0, width, height, set);
@@ -188,7 +192,7 @@ export function openRange(type) {
   } };
   const dialog = modal({
     title: `Test range: ${def.name} the ${def.title}`,
-    body: [canvas, report],
+    body: [h('div', { class: 'range-stage' }, canvas, meter.el), report],
     actions: [
       furyButton,
       { label: 'Rebuild', kind: 'plain', keep: true, run: () => { reset(); ghost = null; } },

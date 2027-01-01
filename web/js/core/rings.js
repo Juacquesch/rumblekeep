@@ -88,7 +88,7 @@ function makeRing(state, good, must) {
   };
 }
 
-/** Keeps two or three rings in the sky: something to aim for, and one cloud to dodge. */
+/** Keeps two to four rings in the sky: gifts to string together, and one cloud to dodge. */
 export function refreshRings(state) {
   state.fields = state.fields.filter((f) => f.side !== undefined || f.until > state.round);
   const free = () => state.fields.filter((f) => f.side === undefined);
@@ -98,12 +98,9 @@ export function refreshRings(state) {
     if (ring) state.fields.push(ring);
   };
   while (free().length < 2) add(true);
-  if (free().length < 3 && (state.round === 1 || chance(state.rng, 0.6))) add(false);
+  if (free().length < 3) add(false);
+  if (free().length < 4 && (state.round === 1 || chance(state.rng, 0.5))) add(false);
 }
-
-/** One buff to a volley: true if this ring is a gift and the volley already has another. */
-export const secondHelping = (state, ring) => FIELDS[ring.type].good
-  && state.fields.some((other) => other !== ring && other.spent && FIELDS[other.type].good);
 
 export const standsOn = (castle, x) => Math.abs(x - castle.x) <= castleWidth(castle) / 2 - COVER + 0.5;
 

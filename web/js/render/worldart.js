@@ -5,7 +5,7 @@ import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { FIELDS, fieldRadius } from '../core/data/fields.js';
 import { heightAt, TERRAIN_COLS } from '../core/terrain.js';
 import { ringAt, ringClock, standsOn } from '../core/rings.js';
-import { rr, circle, poly, inked, shade, rgba, noise, star, flame, INK } from './draw.js';
+import { rr, circle, poly, inked, pill, shade, rgba, noise, star, flame, INK } from './draw.js';
 
 const EDGE = 1400; // scenery continues past the playable edges
 
@@ -222,15 +222,13 @@ export function drawObstacles(ctx, state, view) {
 
 export function drawFields(ctx, state, view) {
   const clock = ringClock(state);
-  // Once a volley has its buff, the other gift rings are out of its reach.
-  const served = state.fields.some((f) => f.spent && FIELDS[f.type].good);
   for (const f of state.fields) {
     const def = FIELDS[f.type];
     const { x, y } = ringAt(state, f, clock);
     const radius = fieldRadius(f.type);
     ctx.save();
     // A ring that has been used fades while the rest of the volley is in the air.
-    if (f.spent || (served && def.good)) ctx.globalAlpha = 0.35;
+    if (f.spent) ctx.globalAlpha = 0.35;
     const glow = ctx.createRadialGradient(x, y, 8, x, y, radius * 1.7);
     glow.addColorStop(0, rgba(def.color, def.good ? 0.4 : 0.55));
     glow.addColorStop(1, rgba(def.color, 0));
@@ -262,7 +260,18 @@ export function drawFields(ctx, state, view) {
       circle(ctx, x, y, radius * 0.62);
       ctx.fill();
     }
-    label(ctx, def.label, x, y + 1, def.good ? 19 : 16);
+    label(ctx, def.label, x, y + 1, !def.good || def.label.length > 4 ? 14 : 19);
+    if (def.all) {
+      // A second rim and a tag: this one blesses every shot of the throw.
+      circle(ctx, x, y, radius + 9);
+      ctx.setLineDash([3, 9]);
+      ctx.lineDashOffset = view.t * 20;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = def.color;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      pill(ctx, 'ALL', x, y + radius + 5, '#ffffff', 11);
+    }
     ctx.restore();
   }
 }
@@ -298,13 +307,20 @@ export function drawSigils(ctx, state, view) {
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
-    if (taken) continue;
-    const by = y - 62 + Math.sin(view.t * 2.6 + s.id) * 6;
+  }
+}
+
+/** The token and owner's name above each sigil still to be reached. */
+export function drawSigilTokens(ctx, state, view) {
+  for (const s of state.pickups) {
+    if (standsOn(state.sides[s.side].castle, s.x)) continue;
+    const def = FIELDS[s.type];
+    const by = heightAt(state.h, s.x) - 62 + Math.sin(view.t * 2.6 + s.id) * 6;
     // A round token for a gift, a spiked one for a curse.
     if (def.good) circle(ctx, s.x, by, 23);
     else star(ctx, s.x, by, 30, 9, 0.74);
     inked(ctx, def.good ? def.color : '#5b3a86', 3);
-    label(ctx, def.label, s.x, by + 1, 16);
+    label(ctx, def.label, s.x, by + 1, def.label.length > 4 ? 12 : 16);
     // Whose it is: nobody else can use it.
     label(ctx, state.sides[s.side].name, s.x, by - 36, 13);
     poly(ctx, [[s.x - 9, by + 30], [s.x + 9, by + 30], [s.x, by + 42]]);

@@ -14,9 +14,9 @@ Needs macOS 13 or later, Apple silicon or Intel.
 
 | Do this | Like this |
 | --- | --- |
-| Aim and fire | Press on or near your hero, pull the catapult back, then let go. Power and angle show beside it, and your last throw stays as a shadow. A plain click does not fire |
+| Aim and fire | Press on or near your hero, drag back, then let go. Power, angle and your last throw read in a fixed panel under your banner. A plain click does not fire |
 | Cancel a shot | Right-click or Esc |
-| Pick a hero | Click them or their card, or press 1 to 9 and 0, or Tab |
+| Pick a hero | Click them or their card, or press 1 to 9 and 0, or Tab. A new turn keeps whoever you threw with; a battle starts on your most used |
 | Drive your keep | Arrow buttons, or A and D, before you shoot |
 | Look around | Drag the sky or ground (or right-drag) to pan, scroll or pinch to zoom, C shows both keeps |
 | Royal Fury | F, when the meter is full |
@@ -24,6 +24,8 @@ Needs macOS 13 or later, Apple silicon or Intel.
 | Pause | P or Esc |
 
 You win by knocking out every enemy hero or bringing their castle to 0%. The last three throws are counted down.
+
+A keep is only harmed by what actually strikes it: a shot that comes down short digs the ground and nothing more.
 
 ### Game modes
 
@@ -97,7 +99,8 @@ In the workshop, click a **+** to add a room and click a room to work on it.
 
 ### The twists
 
-- **Wandering rings and hazards** drift about between the keeps. Fly through one to split your shot, hit harder or go faster, or get hexed, weighed down or bounced back. A shot takes one buff at most, and a ring is gone once used.
+- **Wandering rings and hazards** drift about between the keeps. Every ring a shot flies through counts, so they stack: split it, split it again, then make it all mighty. Rings marked **ALL** (might, blaze, leech) bless every shot of that throw, castle weapons included. Others add a bounce, a homing nose, a burst of bomblets, frost or a lightning strike. Clouds hex, slow, shrink or bounce you back. A ring is gone once used.
+- **Castle weapons** (ballista, mortar, sapper mole, storm rod) load every few turns and go off with your own throw, on the same angle. A blue line shows where the loaded ones will fly.
 - **Ground sigils**: yours alone, and only for that turn. Drive onto it to raise its ring in front of your keep; the other side gets one on their turn.
 - **Walls break piece by piece.** A gap can show who is hiding behind it, and a shot through the gap hits them.
 - **Cave-ins.** Take out the rooms underneath, or cut through them, and the ones above come down, unless a solid room beside them can hold them. A wall with no way left from floor to ceiling is cut: its lower part stays, but it holds nothing up. Heroes caught in it are hurt and ride down with the rubble.
@@ -167,7 +170,8 @@ Where to look:
 | Computer opponent | `web/js/core/ai.js` |
 | Creator mode (the test bench) | `web/js/core/bench.js`, `web/js/ui/creator/` |
 | Looks | `web/js/render/`, `web/css/style.css` |
-| Sound and music | `web/js/audio/sound.js` |
+| Sound effects | `web/js/audio/sound.js` |
+| Music | `web/js/audio/score.js` |
 | Mac window, menus, updater | `mac/Sources/` |
 
 `node tests/sim.mjs 20` plays computer against computer, which is handy after balance changes.

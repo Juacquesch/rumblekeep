@@ -181,6 +181,18 @@ export const gridWidth = (castle) => castle.cols * CELL_W;
 export const castleHeight = (castle) => BASE_H + castle.rows * CELL_H;
 /** How far the keep reaches out to either side of its middle. */
 export const halfSpan = (castle) => castleWidth(castle) / 2 + (castle.overhang ? CELL_W : 0);
+const HULL_REACH = 10; // how far the deck and wheels stick out past the walls
+
+/**
+ * The ground-floor room a shot into the hull or the wheels counts against, or -1 if it
+ * is not on them (or nothing is left standing above that spot).
+ */
+export function hullRoom(castle, local, pad) {
+  if (local.y < -BASE_H || local.y > 2 || Math.abs(local.x) > castleWidth(castle) / 2 + HULL_REACH + pad) return -1;
+  const col = clamp(Math.floor((local.x + gridWidth(castle) / 2) / CELL_W), 1, castle.cols - 2);
+  return castle.cells[col].hp > 0 ? col : -1;
+}
+
 /** As near as two keeps may come, middle to middle. */
 export const minGap = (a, b) => Math.max(MIN_GAP, halfSpan(a) + halfSpan(b) + CLEAR_GROUND);
 
