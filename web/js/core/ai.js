@@ -326,10 +326,14 @@ export function* planShot(state, { skill, hand = DIFFICULTY_BY_ID[DEFAULT_DIFFIC
     const deg = Math.PI / 180;
     if (spec.kind === 'beam') {
       // Dead straight, so it is aimed finely, and downwards too, always at a full draw.
-      for (let e = -20; e <= 30; e += 0.75) tryAim(e * deg, 1, me.castle.facing);
+      for (let e = -20, n = 0; e <= 30; e += 0.75) {
+        tryAim(e * deg, 1, me.castle.facing);
+        if (++n % 8 === 0) yield;
+      }
     } else {
       for (let e = 6; e <= 78; e += 4) {
         for (let p = 0.42; p <= 1.001; p += 0.045) tryAim(e * deg, Math.min(1, p), me.castle.facing);
+        yield;
       }
     }
     if (support && (spec.kind === 'bubble' || (damaged && mendWorth(state, side) > 0))) {
@@ -338,6 +342,7 @@ export function* planShot(state, { skill, hand = DIFFICULTY_BY_ID[DEFAULT_DIFFIC
           tryAim(e * deg, p, me.castle.facing);
           tryAim(e * deg, p, -me.castle.facing);
         }
+        yield;
       }
     }
     found.sort((a, b) => b.rough - a.rough);
@@ -348,7 +353,6 @@ export function* planShot(state, { skill, hand = DIFFICULTY_BY_ID[DEFAULT_DIFFIC
       kept.push(f);
     }
     candidates.push(...kept);
-    yield;
   }
   if (!candidates.length) {
     return {
@@ -356,7 +360,6 @@ export function* planShot(state, { skill, hand = DIFFICULTY_BY_ID[DEFAULT_DIFFIC
     };
   }
 
-  let done = 0;
   for (const c of candidates) {
     const sim = structuredClone(state);
     sim.simulate = true;
@@ -366,7 +369,7 @@ export function* planShot(state, { skill, hand = DIFFICULTY_BY_ID[DEFAULT_DIFFIC
     // Acorns and spores act later, so the replay alone cannot see what they are worth.
     const later = sim.hazards.length > state.hazards.length;
     c.score = evaluate(before, sim, side, state, skill) + c.rough * (later ? 0.75 : 0.04);
-    if (++done % 4 === 0) yield;
+    yield;
   }
   candidates.sort((a, b) => b.score - a.score);
 
