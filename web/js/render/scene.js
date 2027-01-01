@@ -6,7 +6,7 @@ import { drawTerrain, drawLiquid, drawObstacles, drawSigils, drawSigilTokens, dr
 import { drawCastle, drawHeroBars } from './castleart.js';
 import { createEffects, updateEffects, drawEffects, shed } from './effects.js';
 import { INK, pill, trailing } from './draw.js';
-import { drawAim, drawShadow, drawRelease } from './aimring.js';
+import { drawAim } from './aimline.js';
 
 export function createScene(state) {
   const mid = (state.sides[0].castle.x + state.sides[1].castle.x) / 2;
@@ -220,19 +220,13 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
       selected: view.selected && view.selected.side === i ? view.selected.crew : -1,
     });
   });
-  for (const p of state.projectiles) if (!p.dead) drawProjectile(ctx, p, t);
+  for (const p of state.projectiles) if (!p.dead && !(p.hold > 0)) drawProjectile(ctx, p, t);
   drawEffects(ctx, fx, t);
   ctx.restore();
 
   drawAmbient(ctx, bg, camera, W, H, t, state.wind);
   if (view.plates) drawPlates(ctx, state, camera, W, H, view.plates.active);
-  if (view.ghost) drawShadow(ctx, view.ghost);
-  if (view.release) drawRelease(ctx, view.release, t);
-  if (view.aim) {
-    const onScreen = (points) => points.map((p) => worldToScreen(camera, W, H, p.x, p.y));
-    const path = view.aim.path && onScreen(view.aim.path);
-    drawAim(ctx, { ...view.aim, path, gear: view.aim.gear?.map(onScreen) }, W, t);
-  }
+  if (view.aim) drawAim(ctx, view.aim, W, camera.zoom);
   if (view.lesson) drawLesson(ctx, view.lesson);
 
   if (fx.flash > 0) {

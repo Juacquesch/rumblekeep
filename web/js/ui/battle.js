@@ -17,7 +17,7 @@ import { DIFFICULTY_BY_ID } from '../core/data/difficulties.js';
 import { castleHealth } from '../core/castle.js';
 import { standing, noHealing, throwsLeft } from '../core/verdict.js';
 import { MODE_BY_ID, CROWNS } from '../core/data/modes.js';
-import { MIN_POWER, aimPixels, heroScreen as heroOnScreen, pull, aimOverlay, idleOverlay, shadowOverlay } from './slingshot.js';
+import { MIN_POWER, aimPixels, heroScreen as heroOnScreen, pull, aimOverlay, idleOverlay } from './slingshot.js';
 import { weaponGauge } from './weapongauge.js';
 import { HERO_BY_ID, RARITIES, KINDS } from '../core/data/heroes.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
@@ -198,7 +198,6 @@ register('battle', (root, params) => {
     lastThrown: [null, null], // who each keep last threw with
     aim: null, // { angle, power }
     lastAim: [null, null],
-    release: null, // the sling snapping back after a shot
     pointer: null, // { mode: 'aim'|'pan', x, y }
     keyAim: null,
     driving: 0,
@@ -428,11 +427,6 @@ register('battle', (root, params) => {
       }
       handleEvent(scene.fx, ev, state);
       playEvent(ev);
-      if (ev.type === 'fire' && state.shot && controlsSide(state.shot.side)) {
-        // Only your own catapult is ever shown: theirs would give their aim away.
-        const { side, crew, angle, power } = state.shot;
-        c.release = { side, crew, angle, power, age: 0 };
-      }
       if (ev.type === 'turn' || ev.type === 'over') tools?.landed();
       if (ev.type === 'turn') {
         // Let the last blast be seen before the view moves on.
@@ -1119,26 +1113,22 @@ register('battle', (root, params) => {
 
   // ---- Frame loop ----
 
-  /** What the renderer needs to draw the aim, the ghost of the last shot and the first lesson. */
+  /** What the renderer needs to draw the aim, the last shot under it and the first lesson. */
   function aimView(view) {
     const { W, H } = viewport();
-    if (c.release) {
-      const { side, crew, angle, power, age } = c.release;
-      view.release = { hero: heroScreen(side, crew), angle, power, age };
-    }
     const m = state.phase === 'aim' && !c.finished ? hero() : null;
     // Only ever your own: the other side's aim stays a secret until the shot is away.
     if (!m?.alive || !myTurn()) return;
     const side = state.active;
-    const at = heroScreen(side, c.selected[side]);
     const last = c.lastAim[side];
     const fury = !!c.fury;
-    if (last) view.ghost = shadowOverlay(at, last);
     if (c.aim) {
       view.aim = aimOverlay(scene, state, side, c.selected[side], c.aim, W, H, { last, fury });
     } else {
       view.aim = idleOverlay(scene, state, side, c.selected[side], W, H, { last, fury });
-      if (c.hintStep === 0 && !c.pointer) view.lesson = { hero: at, facing: state.sides[side].castle.facing, t: c.clock };
+      if (c.hintStep === 0 && !c.pointer) {
+        view.lesson = { hero: heroScreen(side, c.selected[side]), facing: state.sides[side].castle.facing, t: c.clock };
+      }
     }
   }
 
@@ -1210,7 +1200,6 @@ register('battle', (root, params) => {
 
     advance(dt);
     if (!c.paused) c.slow = Math.max(0, c.slow - dt);
-    if (c.release && !c.paused && (c.release.age += dt) > 0.5) c.release = null;
 
     // Between shots the view follows the keeps as they drive, or as the window changes.
     if (state.phase === 'aim' && !c.userCamera && !c.finished && c.turnDelay <= 0 && c.pointer?.mode !== 'aim') showAll();
@@ -1218,7 +1207,7 @@ register('battle', (root, params) => {
 
     // The camera chases whatever is flying unless the player has taken over.
     // A beam is the exception: it joins the two keeps, so the view holds still and shows both.
-    const flying = state.projectiles.filter((p) => !p.dead && p.kind !== 'beam');
+    const flying = state.projectiles.filter((p) => !p.dead && !(p.hold > 0) && p.kind !== 'beam');
     if (state.phase === 'resolve' && flying.length && !c.userCamera && c.turnDelay <= 0) {
       const x = flying.reduce((a, p) => a + p.x, 0) / flying.length;
       const y = flying.reduce((a, p) => a + p.y, 0) / flying.length;

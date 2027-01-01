@@ -41,7 +41,7 @@ const NOT_FOR_BEAMS = new Set(['bounce', 'seek', 'leech']);
 /** What the small pieces that come off a shot do not carry away with them. */
 const PLAIN_PIECE = { cluster: 0, thunder: 0, springs: 0, seek: 0, leech: 0, chill: false, kindled: false };
 /** Nor do they fly or land the way their parent did: a piece is only a piece. */
-const PLAIN_CHILD = { ...PLAIN_PIECE, weave: 0, loop: 0, plunge: 0, crush: 0, bullseye: 0, drip: 0, wildfire: 0, reborn: 0 };
+const PLAIN_CHILD = { ...PLAIN_PIECE, loop: 0, plunge: 0, crush: 0, bullseye: 0, drip: 0, wildfire: 0, reborn: 0 };
 
 const BEAM_SECONDS = 0.8; // how long a beam holds at full draw
 const BEAM_TICK = 0.05; // how often it bites
@@ -1513,6 +1513,11 @@ function undermine(state, d, events) {
 
 
 export function stepProjectile(state, p, events) {
+  // Still waiting for its turn to leave.
+  if (p.hold > 0) {
+    p.hold -= DT;
+    return;
+  }
   if (p.kind === 'beam') {
     stepBeam(state, p, events);
     return;

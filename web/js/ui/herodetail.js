@@ -34,8 +34,8 @@ function flight(shot) {
   const at = (q) => [30 + (q.x - left) * scale, 164 + q.y * scale];
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
   ctx.fillRect(14, 168, 572, 4);
-  // A path that snakes or loops needs its dots closer together to be followed.
-  const dots = shot.loop || shot.weave ? 74 : 34;
+  // A looping path needs its dots closer together to be followed.
+  const dots = shot.loop ? 74 : 34;
   for (let i = 1; i <= dots; i++) {
     const q = points[Math.round((points.length - 1) * (i / dots))];
     const [x, y] = at(q);

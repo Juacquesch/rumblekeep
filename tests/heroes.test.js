@@ -144,12 +144,19 @@ function path(type, elevation, seconds, changes = {}) {
   return points;
 }
 
-test('pixie motes snake to either side of their arc without leaving it', () => {
-  const woven = path('bowyer', 30, 1);
-  const plain = path('bowyer', 30, 1, { weave: 0 });
-  const apart = woven.map((p, i) => Math.hypot(p.x - plain[i].x, p.y - plain[i].y));
-  assert.ok(Math.max(...apart) > 20);
-  assert.ok(Math.max(...apart) <= 2 * HERO_BY_ID.bowyer.shot.weave + 12);
+test('pixie motes leave one after another and all take the same path', () => {
+  const st = range('bowyer');
+  st.wind = 0;
+  fire(st, { crew: 0, angle: -0.8, power: 0.6 });
+  const motes = [...st.projectiles];
+  assert.equal(motes.length, HERO_BY_ID.bowyer.shot.count);
+  const paths = motes.map(() => []);
+  for (let i = 0; i < 40; i++) {
+    step(st, []);
+    motes.forEach((p, n) => { if (!(p.hold > 0) && !p.dead) paths[n].push([Math.round(p.x), Math.round(p.y)]); });
+  }
+  assert.ok(paths[0].length > paths.at(-1).length, 'the last sets off later');
+  assert.deepEqual(paths.at(-1), paths[0].slice(0, paths.at(-1).length), 'and flies where the first flew');
 });
 
 test('a whirlwind loops: for a moment it is going backwards', () => {

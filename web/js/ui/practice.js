@@ -9,7 +9,7 @@ import { loadoutOf } from '../core/profile.js';
 import { createScene, drawScene, overview } from '../render/scene.js';
 import { handleEvent, trail } from '../render/effects.js';
 import { play, playEvent } from '../audio/sound.js';
-import { MIN_POWER, aimPixels, heroScreen, pull, aimOverlay, idleOverlay, shadowOverlay } from './slingshot.js';
+import { MIN_POWER, aimPixels, pull, aimOverlay, idleOverlay } from './slingshot.js';
 
 const GROUND = 1000;
 const APART = 760; // a middling gap between the two keeps
@@ -60,7 +60,6 @@ export function openRange(type) {
   let aim = null;
   let press = null;
   let ghost = null;
-  let release = null;
   let fury = false;
   let rebuildIn = 0;
   let fuse = 0; // lets a stuck acorn be seen ticking before it goes off
@@ -105,7 +104,6 @@ export function openRange(type) {
     before = { ...state.sides[0].tally };
     if (fire(state, { crew: 0, ...aim, fury, t: state.ringT }, events).ok) {
       ghost = aim;
-      release = { ...aim, age: 0 };
       for (const ev of events) {
         handleEvent(scene.fx, ev, state);
         playEvent(ev);
@@ -170,13 +168,9 @@ export function openRange(type) {
     }
 
     const view = { cutaway: 0, selected: { side: 0, crew: 0 }, charge: aim?.power || 0, plates: { active: 0 }, shake: app.profile.settings.shake };
-    const at = heroScreen(scene, state, 0, 0, width, height);
-    if (release && (release.age += dt) > 0.5) release = null;
-    if (release) view.release = { hero: at, ...release };
     const ready = state.phase === 'aim' && state.sides[0].crew[0].alive;
     if (ready) {
       const set = { last: ghost, fury };
-      if (ghost) view.ghost = shadowOverlay(at, ghost);
       view.aim = aim
         ? aimOverlay(scene, state, 0, 0, aim, width, height, set)
         : idleOverlay(scene, state, 0, 0, width, height, set);

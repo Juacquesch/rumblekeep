@@ -118,7 +118,7 @@ export function wreck(fx, state, side) {
 }
 
 export function trail(fx, p) {
-  if (p.kind === 'beam' || p.kind === 'bee' || p.burrow || p.climb) return;
+  if (p.kind === 'beam' || p.kind === 'bee' || p.burrow || p.climb || p.hold > 0) return;
   add(fx, {
     type: 'puff', x: p.x, y: p.y, life: 0.42,
     size: (p.kind === 'pixie' ? 2.5 : 4.5) * p.size, color: TRAIL_COLORS[p.kind] || TRAIL_COLORS.ball,

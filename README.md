@@ -14,7 +14,7 @@ Needs macOS 13 or later, Apple silicon or Intel.
 
 | Do this | Like this |
 | --- | --- |
-| Aim and fire | Press on or near your hero, drag back, then let go. A ring around your hero fills with power and marks the angle, with your last throw left on it to match. A plain click does not fire |
+| Aim and fire | Press on or near your hero, drag back, then let go. Dots show the start of the flight: the harder you pull, the further apart they lie. Your last throw stays as hollow dots to match. A plain click does not fire |
 | Cancel a shot | Right-click or Esc |
 | Pick a hero | Click them or their card, or press 1 to 9 and 0, or Tab. A new turn keeps whoever you threw with; a battle starts on your most used |
 | Drive your keep | Arrow buttons, or A and D, before you shoot |
@@ -42,7 +42,7 @@ Pick one before a battle. They differ in who wins when both keeps still stand af
 | Hero | Creature | Rarity | Their shot |
 | --- | --- | --- | --- |
 | Brom | Ogre Cannoneer | common | A heavy iron ball that crashes through into the room below. |
-| Wren | Pixie | common | Five motes of pixie dust that snake around each other and slip through gaps. |
+| Wren | Pixie | common | Eight motes of pixie dust down one path: the first break in, the rest slip through. |
 | Sorrel | Fox Archer | common | A quick flat arrow. A dead hit on a hero is a bullseye. |
 | Joss | Boomerang Joey | common | A boomerang that swings back, so it can hit the back of a keep. |
 | Clover | Bomb Bunny | common | A carrot bomb that goes off, hops on and goes off again. |

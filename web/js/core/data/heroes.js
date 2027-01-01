@@ -8,7 +8,7 @@
 //   lands    how many full hits a good shot counts for (the computer's rough reckoning)
 //
 // Every hero's shot has a signature, in how it flies or in what it does afterwards:
-//   weave    pixels it snakes from side to side        loop   radius of the loops it flies
+//   stream   seconds between shots that follow one path  loop   radius of the loops it flies
 //   plunge   drops straight down from the top of its arc
 //   skips    times it glances off the ground            crush  share that carries on into the room below
 //   bullseye extra share of damage on a dead hit        drip   floors the acid eats down afterwards
@@ -28,8 +28,8 @@ export const HEROES = [
   },
   {
     id: 'bowyer', name: 'Wren', title: 'Pixie', rarity: 'common', starter: true, role: 'Marksman',
-    desc: 'Five motes of pixie dust that snake around each other as they fly, and slip through gaps to whoever hides behind.',
-    shot: { kind: 'pixie', count: 5, spread: 1.2, speed: 1650, gravity: 0.75, wind: 1.4, preview: 0.36, dmg: 16, charDmg: 19, radius: 18, crater: 9, weave: 30 },
+    desc: 'Eight motes of pixie dust, one after another down the very same path: the first break in, the rest slip through the gap.',
+    shot: { kind: 'pixie', count: 8, spread: 0, stream: 0.065, speed: 1650, gravity: 0.75, wind: 1.4, preview: 0.36, dmg: 9, charDmg: 11, radius: 18, crater: 9 },
   },
   {
     id: 'fox', name: 'Sorrel', title: 'Fox Archer', rarity: 'common', starter: true, role: 'Marksman',
@@ -190,7 +190,7 @@ const TAGS = {
   phoenix: ['walls', 'Reborn', 'Pierces'],
   stargazer: ['walls', 'From above', 'Burns'],
   voidjelly: ['walls', 'Pulls keeps'],
-  bowyer: ['hunter', 'Weaves', '5 shots'],
+  bowyer: ['hunter', 'Stream', '8 shots'],
   fox: ['hunter', 'Bullseye', 'Flat shot'],
   sharpshooter: ['hunter', 'Beam'],
   beekeeper: ['hunter', 'Swarm'],
@@ -213,7 +213,7 @@ for (const def of HEROES) [def.kind, ...def.tags] = TAGS[def.id];
 // fire, acid, bounces and the rest. Measured by `node tests/balance.mjs`; run it after
 // changing any shot and copy its last line here.
 const RATING = {
-  cannoneer: [147, 34], bowyer: [114, 26], fox: [122, 51], joey: [132, 44], bunny: [96, 25], raccoon: [134, 13],
+  cannoneer: [147, 34], bowyer: [126, 33], fox: [122, 51], joey: [132, 44], bunny: [96, 25], raccoon: [134, 13],
   sharpshooter: [165, 32], bombardier: [118, 21], tinker: [150, 39], alchemist: [152, 38], druid: [116, 19], penguin: [100, 17],
   beekeeper: [82, 15], puffer: [124, 15], squirrel: [173, 29], crab: [170, 23], bat: [84, 15], worm: [129, 31],
   mason: [106, 19], pyromancer: [182, 9], frostweaver: [85, 10], gale: [127, 18], starcaller: [154, 42], ghost: [88, 86],

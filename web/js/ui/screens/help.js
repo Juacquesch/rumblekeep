@@ -15,7 +15,7 @@ export function howToPlay() {
     wide: true,
     actions: [{ label: 'Got it', kind: 'gold' }],
     body: h('div', { class: 'help-grid' },
-      card('mouse', 'Aim', 'Press on or near your hero, drag back, let go. The ring fills with your strength and the arrow shows the angle; the white notch and hollow arrow are your last throw, and the ring turns gold when you match it. Right-click or Esc cancels.'),
+      card('mouse', 'Aim', 'Press on or near your hero, drag back, let go. The dots show the start of the flight: the harder you pull, the further apart they lie. Hollow dots are your last throw, and yours turn gold when you match it. A faint band means more than one shot: it opens out when they scatter. Right-click or Esc cancels.'),
       card('helm', 'Pick a hero', 'Click one inside your keep, or a card below. Only you see through your walls, and only on your turn.'),
       card('wheel', 'Drive first', 'Hold the arrows (or A and D) before you shoot. Steep craters stop weak wheels.'),
       card('eye', 'Look around', 'Drag the sky or ground to pan. Scroll or pinch to zoom. C shows both keeps.'),

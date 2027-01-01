@@ -9,6 +9,7 @@ import { createBattle, favouriteCrew, fire, skip, resolveAll, step, drive, forfe
 import { damageCell, damageHero, explode, mendCell } from '../web/js/core/damage.js';
 import { repairCastle, makeProjectile } from '../web/js/core/projectiles.js';
 import { generateMap } from '../web/js/core/mapgen.js';
+import { HERO_BY_ID } from '../web/js/core/data/heroes.js';
 import { BIOMES, BIOME_BY_ID } from '../web/js/core/data/biomes.js';
 import { ringAt, syncSigils, standsOn, RING_ROUNDS } from '../web/js/core/rings.js';
 import { brokenCount, missingPieces, isBroken, isCut, reshape } from '../web/js/core/walls.js';
@@ -193,7 +194,7 @@ test('forfeit and royal fury behave', () => {
   st.sides[0].fury = FURY_MAX;
   fire(st, { crew: 1, angle: -0.7, power: 0.7, fury: true });
   assert.equal(st.sides[0].fury, 0);
-  assert.equal(st.projectiles.length, 7);
+  assert.equal(st.projectiles.length, HERO_BY_ID.bowyer.shot.count + 2);
   forfeit(st, 0);
   assert.equal(st.result.winner, 1);
 });

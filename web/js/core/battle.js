@@ -427,18 +427,47 @@ function trace(state, p, seconds) {
   return points;
 }
 
-/** Points along the first stretch of a shot, for the aim line. */
+const DOT_NEAR = 14; // between two aim dots at the softest pull, in world pixels
+const DOT_FAR = 38; // and at the hardest
+const DOTS_A_SECOND = 30; // a hero's `preview` seconds buy this many dots
+
+/** Dots laid along a flight, `gap` apart, until there are `count` or it meets the ground. */
+function dotted(state, p, gap, count) {
+  const dots = [];
+  let next = gap / 2;
+  let gone = 0;
+  for (let i = 0; i < 4 / DT && dots.length < count; i++) {
+    const { x, y } = p;
+    fly(state, p);
+    if (p.y >= heightAt(state.h, p.x)) break;
+    const length = Math.hypot(p.x - x, p.y - y);
+    while (dots.length < count && next <= gone + length) {
+      const u = (next - gone) / length;
+      dots.push({ x: x + (p.x - x) * u, y: y + (p.y - y) * u });
+      next += gap;
+    }
+    gone += length;
+  }
+  return dots;
+}
+
+/**
+ * The aim line: dots along the start of the flight. How far apart they lie tells the
+ * strength of the pull; how many there are depends on the hero and on smoke and fog.
+ */
 export function previewPath(state, crewIndex, angle, power, side = state.active) {
   const member = state.sides[side].crew[crewIndex];
   if (!member) return [];
   const castle = state.sides[side].castle;
   const def = HERO_BY_ID[member.type].shot;
-  // The aim line follows the arc a weaving volley is spread about, not any one mote.
-  const spec = { ...def, wind: def.wind * windShare(castle), weave: 0 };
+  const spec = { ...def, wind: def.wind * windShare(castle) };
+  const draw = clamp(power, 0.15, 1);
   // A beam reaches as far however hard it is drawn: the draw only holds it longer.
-  const speed = spec.speed * (spec.kind === 'beam' ? 1 : clamp(power, 0.15, 1));
+  const speed = spec.speed * (spec.kind === 'beam' ? 1 : draw);
   const origin = muzzle(state, side, member, angle);
-  return trace(state, flightOf(spec, origin.x, origin.y, angle, speed), sight(state, side, spec.preview));
+  const gap = DOT_NEAR + ((draw - 0.15) / 0.85) * (DOT_FAR - DOT_NEAR);
+  const count = Math.max(3, Math.round(sight(state, side, spec.preview) * DOTS_A_SECOND));
+  return dotted(state, flightOf(spec, origin.x, origin.y, angle, speed), gap, count);
 }
 
 const GEAR_SIGHT = 0.5; // seconds of a castle weapon's flight that are shown
@@ -488,7 +517,7 @@ export function fire(state, action, events = []) {
   for (let i = 0; i < spec.count; i++) {
     const angle = action.angle + (i - (spec.count - 1) / 2) * spread;
     const p = makeProjectile(state, side, spec, origin.x, origin.y, angle, spec.speed * power);
-    p.phase = (i / spec.count) * Math.PI * 2; // a weaving volley snakes around itself
+    p.hold = i * (spec.stream || 0); // a stream leaves one after another
     state.projectiles.push(p);
   }
   member.revealed = true;
