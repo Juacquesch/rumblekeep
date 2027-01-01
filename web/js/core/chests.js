@@ -14,8 +14,8 @@ export const CHEST_TYPES = {
 export const CHEST_ORDER = ['wooden', 'silver', 'golden', 'royal'];
 
 /** At most one chest per match; a loss halves every chance. */
-export function rollChestDrop(rng, result) {
-  const factor = result === 'win' ? 1 : 0.5;
+export function rollChestDrop(rng, result, pay = 1) {
+  const factor = (result === 'win' ? 1 : 0.5) * pay;
   let roll = next(rng);
   for (const type of [...CHEST_ORDER].reverse()) {
     const odds = CHEST_TYPES[type].drop * factor;

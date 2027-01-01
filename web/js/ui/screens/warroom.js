@@ -1,14 +1,13 @@
 // Before battle: place heroes in the keep, pick a world, see what is at stake.
-import { h, icon, rewardChips } from '../dom.js';
+import { h, icon } from '../dom.js';
 import { app, show, register, header, rerender, save } from '../app.js';
 import { wallName } from '../../core/walls.js';
 import { WHEEL_BY_ID } from '../../core/data/wheels.js';
 import { PERK_BY_ID } from '../../core/data/perks.js';
 import { setCrew, placeFoundation } from '../../core/progression.js';
-import { winReward } from '../../core/economy.js';
 import { loadoutOf } from '../../core/profile.js';
 import { gearIcon } from '../gearicon.js';
-import { aiSkill } from '../../core/ai.js';
+import { difficultyPicker } from '../difficultypicker.js';
 import { play } from '../../audio/sound.js';
 import { keepEditor, editorSize, worldPicker, chosenWorld, letGo } from '../keep.js';
 import { heroDetail } from '../herodetail.js';
@@ -36,8 +35,6 @@ register('warroom', (root, params) => {
     recruitedOnly: true,
   }, editorSize({ right: 308, chrome: 320 }));
   const wheels = WHEEL_BY_ID[p.wheels.equipped];
-  const skill = aiSkill(p.level, p.rankPoints);
-  const stars = Math.max(1, Math.min(5, 1 + Math.floor(skill * 5)));
 
   root.append(
     header('War room'),
@@ -53,10 +50,7 @@ register('warroom', (root, params) => {
           h('button', { class: 'btn small plain', onclick: () => { app.params = {}; play('click'); rerender(); } }, icon('back', 18), 'The rival'),
           heroDetail(p, chosen, { keep: editor.tools })) : h('div', { class: 'scroll' },
           h('h2', null, 'The rival'),
-          h('div', { class: 'rival' },
-            h('div', { class: 'row' }, h('b', null, 'Strength'), h('span', { class: 'stars' }, Array.from({ length: 5 }, (_, i) => h('span', { class: i < stars ? '' : 'off' }, icon('star', 19))))),
-            h('b', { style: 'font-size:12.5px' }, 'Win and take home'),
-            h('div', { class: 'chips' }, rewardChips(winReward(p.level)))),
+          difficultyPicker(p.difficulty, p.level, (id) => { p.difficulty = id; save(); }),
           h('h2', { style: 'margin-top:14px' }, 'Game mode'),
           modePicker(p.siegeMode, (id) => { p.siegeMode = id; save(); }),
           h('h2', { style: 'margin-top:14px' }, 'World'),

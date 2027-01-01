@@ -952,6 +952,7 @@ th { font-size: 12px; color: var(--muted); }
 .seg button.on { background: linear-gradient(#ffe063, #ff9d14); color: #fff; text-shadow: var(--outline); }
 .seg.wide { width: 100%; flex: none; }
 .seg.wide button { padding: 6px 2px; }
+.seg.four button { font-size: 12px; }
 .mode-picker { display: flex; flex-direction: column; gap: 6px; flex: none; }
 .mode-line { margin: 0; font-size: 12px; line-height: 1.35; font-weight: 700; color: var(--muted); }
 .mode-picker .seg { align-self: stretch; }

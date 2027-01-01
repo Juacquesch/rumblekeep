@@ -12,7 +12,8 @@ import {
   createBattle, step, fire, skip, drive, forfeit, suddenDeath, OMENS, usableHeroes, favouriteCrew,
 } from '../core/battle.js';
 import { syncSigils } from '../core/rings.js';
-import { planShot, planDrive, aiLoadout, aiSkill, aiNextSeed } from '../core/ai.js';
+import { planShot, planDrive, aiLoadout, aiNextSeed } from '../core/ai.js';
+import { DIFFICULTY_BY_ID } from '../core/data/difficulties.js';
 import { castleHealth } from '../core/castle.js';
 import { standing, noHealing, throwsLeft } from '../core/verdict.js';
 import { MODE_BY_ID, CROWNS } from '../core/data/modes.js';
@@ -68,7 +69,7 @@ function newMatch(params) {
     });
   }
   const mine = loadoutOf(p);
-  const foe = params.mode === 'ai' ? aiLoadout(playerSummary(p), app.rng) : guestLoadout(p);
+  const foe = params.mode === 'ai' ? aiLoadout(playerSummary(p), app.rng, p.difficulty) : guestLoadout(p);
   const biomeId = params.biomeId;
   return createBattle({
     seed: aiNextSeed(app.rng),
@@ -186,7 +187,9 @@ register('battle', (root, params) => {
   const settings = app.profile.settings;
   // Set for a test battle only. Who plays the other keep can be changed as it goes.
   const setup = mode === 'creator' ? app.bench.setup : null;
-  const skill = setup ? 0.85 : aiSkill(app.profile.level, app.profile.rankPoints);
+  // Settled as the battle starts. The test bench always plays against a sharp one.
+  const difficulty = setup ? 'warlord' : app.profile.difficulty;
+  const { skill, hand } = DIFFICULTY_BY_ID[difficulty];
   startMusic(state.biomeId);
   app.inBattle = true;
 
@@ -497,6 +500,7 @@ register('battle', (root, params) => {
         flawless: me.crew.every((m) => m.alive),
         opponent: state.sides[1 - mySide].name,
         biome: state.biomeId,
+        difficulty,
       };
       // Booked at once so closing the game cannot undo a result.
       const beforeXp = { level: app.profile.level, xp: app.profile.xp };
@@ -744,7 +748,7 @@ register('battle', (root, params) => {
       if (res.moved) play('drive');
       if (!res.moved || Math.abs(ai.left) < 1) {
         ai.stage = 'plan';
-        ai.run = planShot(state, { skill, rng: app.rng, t: state.ringT + 1.8 });
+        ai.run = planShot(state, { skill, hand, rng: app.rng, t: state.ringT + 1.8 });
       }
     } else if (ai.stage === 'plan') {
       const start = performance.now();

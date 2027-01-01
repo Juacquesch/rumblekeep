@@ -1,5 +1,5 @@
 // The computer opponent. It searches many aims with a cheap trace, replays the best
-// ones on a copy of the battle, then adds human-sized aiming error based on skill.
+// ones on a copy of the battle, then adds the aiming error of the difficulty chosen.
 import { DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, FURY_MAX, clamp } from './config.js';
 import { makeRng, next, range, int, chance, pick, gauss } from './rng.js';
 import { heightAt } from './terrain.js';
@@ -15,8 +15,7 @@ import { fire, resolveAll, shotSpec, muzzle, usableHeroes, drive } from './battl
 import { noHealing } from './verdict.js';
 import { HEROES, HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
 import { PERKS } from './data/perks.js';
-
-export const aiSkill = (level, rankPoints = 0) => clamp(0.16 + 0.033 * (level - 1) + rankPoints / 16000, 0.16, 0.93);
+import { DIFFICULTY_BY_ID, DEFAULT_DIFFICULTY } from './data/difficulties.js';
 
 /**
  * Flies a shot without changing anything, to see where it would strike. A hopper
@@ -294,9 +293,10 @@ const elevationToAngle = (facing, elevation) => (facing > 0 ? -elevation : -Math
 
 /**
  * Generator so the UI can spread the search over several frames. `t` is the ring clock
- * at which the shot will be let go. Returns { crew, angle, power, fury, t } or null.
+ * at which the shot will be let go. `skill` and `hand` are a difficulty's (see
+ * data/difficulties.js). Returns { crew, angle, power, fury, t } or null.
  */
-export function* planShot(state, { skill, rng, t = state.ringT }) {
+export function* planShot(state, { skill, hand = DIFFICULTY_BY_ID[DEFAULT_DIFFICULTY].hand, rng, t = state.ringT }) {
   const side = state.active;
   const me = state.sides[side];
   let usable = usableHeroes(state, side);
@@ -371,16 +371,16 @@ export function* planShot(state, { skill, rng, t = state.ringT }) {
   candidates.sort((a, b) => b.score - a.score);
 
   let choice = candidates[0];
-  if (chance(rng, (1 - skill) * 0.45)) choice = pick(rng, candidates.slice(0, 7));
+  if (chance(rng, hand.blunder)) choice = pick(rng, candidates.slice(0, 10));
 
-  // Error shrinks with skill and as the AI finds its range over the match.
-  const ranging = Math.max(0.45, 1 - 0.07 * (me.turns - 1));
+  // The error shrinks as the computer finds its range over the match; smoke brings it back.
+  const ranging = Math.max(hand.settles, 1 - 0.07 * (me.turns - 1));
   const smoke = state.sides[1 - side].castle.perks.smoke || 0;
-  const sloppiness = Math.pow(1 - skill, 1.25) * ranging * (1 + 0.18 * smoke) + 0.035 * smoke;
+  const unsteady = (spread) => spread * ranging * (1 + 0.18 * smoke) + 0.004 + 0.003 * smoke;
   return {
     crew: choice.crew,
-    angle: choice.angle + gauss(rng) * (0.115 * sloppiness + 0.004),
-    power: clamp(choice.power + gauss(rng) * (0.075 * sloppiness + 0.003), 0.15, 1),
+    angle: choice.angle + gauss(rng) * unsteady(hand.angle),
+    power: clamp(choice.power + gauss(rng) * unsteady(hand.power), 0.15, 1),
     fury: useFury,
     t,
   };
@@ -441,7 +441,7 @@ const attacks = (hero) => hero.role === 'Siege' || hero.role === 'Marksman';
  * A team to match yours: as many heroes, and for each of yours one just as rare, in the
  * same line of work where there is one, and never better trained.
  */
-function matchCrew(mates, skill, rng) {
+function matchCrew(mates, lag, rng) {
   const chosen = [];
   return mates.map((mate) => {
     const model = HERO_BY_ID[mate.type] || HEROES[0];
@@ -450,8 +450,8 @@ function matchCrew(mates, skill, rng) {
     const hero = pick(rng, alike.length ? alike : peers.length ? peers : [model]);
     chosen.push(hero.id);
     // A greener opponent's heroes may lag a level behind.
-    const lag = chance(rng, Math.max(0, 0.6 - skill)) ? 1 : 0;
-    return { type: hero.id, level: clamp(Math.round(mate.level || 1) - lag, 1, MAX_HERO_LEVEL) };
+    const behind = chance(rng, lag) ? 1 : 0;
+    return { type: hero.id, level: clamp(Math.round(mate.level || 1) - behind, 1, MAX_HERO_LEVEL) };
   });
 }
 
@@ -474,9 +474,9 @@ export function randomShape(count, rng) {
 }
 
 /** Builds an opponent that keeps pace with the player. */
-export function aiLoadout(player, rng) {
+export function aiLoadout(player, rng, difficulty = DEFAULT_DIFFICULTY) {
   const level = player.level || 1;
-  const skill = aiSkill(level, player.rankPoints);
+  const { skill, lag } = DIFFICULTY_BY_ID[difficulty];
   const mates = player.crew?.length ? player.crew : STARTERS;
   const want = clamp(player.rooms || MIN_ROOMS, MIN_ROOMS, MAX_ROOMS);
   // Sometimes a keep a room or two behind, but never one too small for a full team.
@@ -489,7 +489,7 @@ export function aiLoadout(player, rng) {
   const castleLevel = clamp((player.castleLevel || 1) - (want - rooms.length), 1, MAX_CASTLE_LEVEL);
 
   const slots = rooms.map((room) => ({ col: room.c, row: room.r }));
-  const crew = matchCrew(mates.slice(0, crewLimit(rooms.length)), skill, rng)
+  const crew = matchCrew(mates.slice(0, crewLimit(rooms.length)), lag, rng)
     .map((member) => ({ ...member, ...slots.splice(int(rng, 0, slots.length - 1), 1)[0] }));
 
   // Foundations keep pace with the player's, and are never more.

@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_ROUNDS, WORLD_W } from '../web/js/core/config.js';
 import { createBattle, fire, skip, resolveAll, drive, usableHeroes } from '../web/js/core/battle.js';
-import { planShotNow, planDrive, applyDrive, aiLoadout, aiSkill } from '../web/js/core/ai.js';
+import { planShotNow, planDrive, applyDrive, aiLoadout } from '../web/js/core/ai.js';
+import { DIFFICULTIES } from '../web/js/core/data/difficulties.js';
 import { makeRng, int, range, chance, pick } from '../web/js/core/rng.js';
 import { BIOMES } from '../web/js/core/data/biomes.js';
 import { HEROES } from '../web/js/core/data/heroes.js';
@@ -80,20 +81,20 @@ test('300 battles of random shots end cleanly', () => {
   assert.ok(longest > 10);
 });
 
-test('the computer opponent finishes battles at every skill level', () => {
+test('the computer opponent finishes battles at every difficulty', () => {
   const rng = makeRng(9);
   const rounds = [];
   for (let m = 0; m < 12; m++) {
     const level = 1 + m * 3;
     const player = { level, castleLevel: Math.min(35, level), rooms: Math.min(MAX_ROOMS, 4 + m * 3), walls: [Math.min(11, 1 + Math.floor(level / 2))], crew: Array.from({ length: 10 }, (_, i) => ({ type: HEROES[(m * 6 + i) % HEROES.length].id, level: 1 + Math.floor(level / 4) })), perkLevels: level };
-    const st = createBattle({ seed: 900 + m, sides: [{ loadout: aiLoadout(player, rng) }, { loadout: aiLoadout(player, rng) }] });
+    const { id, skill, hand } = DIFFICULTIES[m % DIFFICULTIES.length];
+    const st = createBattle({ seed: 900 + m, sides: [{ loadout: aiLoadout(player, rng, id) }, { loadout: aiLoadout(player, rng, id) }] });
     resolveAll(st);
     let turns = 0;
-    const skill = aiSkill(level);
     while (st.phase === 'aim') {
       assert.ok(turns++ <= MAX_ROUNDS);
       applyDrive(st, planDrive(st, { skill, rng }));
-      const action = planShotNow(st, { skill, rng });
+      const action = planShotNow(st, { skill, hand, rng });
       if (action) assert.ok(fire(st, action).ok);
       else skip(st);
       resolveAll(st);

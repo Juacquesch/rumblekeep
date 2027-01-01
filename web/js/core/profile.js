@@ -6,6 +6,7 @@ import { CHEST_ORDER } from './chests.js';
 import { CURRENCIES, MAX_PLAYER_LEVEL } from './economy.js';
 import { MAX_CASTLE_LEVEL, sanitizeLoadout, fitBeams, fitPerks, fitCrew } from './castle.js';
 import { DEFAULT_MODE, cleanMode } from './data/modes.js';
+import { DEFAULT_DIFFICULTY, cleanDifficulty } from './data/difficulties.js';
 import { block, legalise } from './shape.js';
 import { MAX_FOUNDATIONS } from './config.js';
 import { clampWall } from './walls.js';
@@ -69,6 +70,7 @@ export function defaultProfile(now = new Date()) {
     history: [],
     settings: { sfx: 0.7, music: 0.35, shake: true, hints: true, tutorialDone: false },
     siegeMode: DEFAULT_MODE, // how a battle that runs out of rounds is judged
+    difficulty: DEFAULT_DIFFICULTY, // how sharp the computer is
     welcomed: false,
   };
 }
@@ -172,6 +174,7 @@ export function repairProfile(raw, now = new Date()) {
   delete p.castle.mounts;
   delete p.guest?.mounts;
   p.siegeMode = cleanMode(p.siegeMode);
+  p.difficulty = cleanDifficulty(p.difficulty);
   if (!Array.isArray(p.history)) p.history = [];
   p.history = p.history.filter(isObject).slice(0, 30);
   if (p.season && !(Number.isFinite(p.season.wins) && Array.isArray(p.season.claimed))) p.season = null;

@@ -7,6 +7,7 @@ import { xpToNext, rankFor, CURRENCIES } from '../core/economy.js';
 import { castleHealth } from '../core/castle.js';
 import { whyText, percent } from './verdictwords.js';
 import { MODE_BY_ID } from '../core/data/modes.js';
+import { DIFFICULTY_BY_ID } from '../core/data/difficulties.js';
 import { claimableCount } from '../core/quests.js';
 import { showChestOpening } from './screens/rewards.js';
 import { leaveRoom } from './screens/online.js';
@@ -107,7 +108,11 @@ export function showResults(state, ev, outcome, params) {
     won ? h('div', { class: 'rays' }) : null,
     won ? confetti() : null,
     h('div', { class: 'verdict' }, title),
-    h('div', { class: 'why' }, `${MODE_BY_ID[state.mode].name} · ${whyText(state, ev)}`),
+    h('div', { class: 'why' }, [
+      MODE_BY_ID[state.mode].name,
+      info.mode === 'ai' ? `against a ${DIFFICULTY_BY_ID[info.difficulty].name}` : null,
+      whyText(state, ev),
+    ].filter(Boolean).join(' · ')),
     versus(state, ev.winner),
     tiles.length
       ? h('div', { class: 'takings' }, tiles)

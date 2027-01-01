@@ -6,6 +6,7 @@ import {
 import { HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
 import { WHEELS, WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
 import { PERKS, PERK_BY_ID, STAFF, STAFF_DISCOUNT, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
+import { DIFFICULTY_BY_ID, cleanDifficulty } from './data/difficulties.js';
 import {
   MAX_CASTLE_LEVEL, fitBeams, fitPerks, fitCrew as seatCrew,
 } from './castle.js';
@@ -301,7 +302,7 @@ const EARLY_QUIT_ROUND = 6;
 /**
  * Books a finished battle: statistics, payout, cards, chest, rank, season and quests.
  * `info` = { mode: 'ai'|'online', result: 'win'|'loss'|'draw', forfeit, rounds,
- *            tally, flawless, opponent, biome }
+ *            tally, flawless, opponent, biome, difficulty (against the computer) }
  */
 export function recordMatch(p, info, rng, now = new Date()) {
   ensureQuests(p, now);
@@ -349,17 +350,19 @@ export function recordMatch(p, info, rng, now = new Date()) {
   // An early surrender pays nobody, so two friends can't farm it by taking turns.
   if ((info.forfeit || info.walkover) && info.rounds < EARLY_QUIT_ROUND) return summary;
 
-  const share = RESULT_SHARE[result] * (info.forfeit ? 0.5 : 1);
+  // A sharper computer is worth more, in everything a battle pays.
+  const pay = mode === 'ai' ? DIFFICULTY_BY_ID[cleanDifficulty(info.difficulty)].pay : 1;
+  const share = RESULT_SHARE[result] * (info.forfeit ? 0.5 : 1) * pay;
   const unit = winReward(p.level);
   const rewards = {};
   for (const k of ['coins', 'wood', 'stone']) rewards[k] = Math.round(unit[k] * share);
-  if (chance(rng, result === 'win' ? 0.45 : 0.22)) {
-    rewards.diamonds = result === 'win' ? 1 + Math.floor(p.level / 8) + int(rng, 0, 1) : 1;
+  if (chance(rng, (result === 'win' ? 0.45 : 0.22) * pay)) {
+    rewards.diamonds = result === 'win' ? Math.max(1, Math.round((1 + Math.floor(p.level / 8) + int(rng, 0, 1)) * pay)) : 1;
   }
   const loot = {};
   for (const k of CURRENCIES) if (tally.loot[k]) loot[k] = tally.loot[k];
-  const chest = info.forfeit ? null : rollChestDrop(rng, result);
-  const cards = info.forfeit ? {} : rollCards(rng, result === 'win' ? 5 : 2, null, tally.heroShots);
+  const chest = info.forfeit ? null : rollChestDrop(rng, result, pay);
+  const cards = info.forfeit ? {} : rollCards(rng, Math.max(1, Math.round((result === 'win' ? 5 : 2) * pay)), null, tally.heroShots);
   summary.rewards = rewards;
   summary.loot = Object.keys(loot).length ? loot : null;
   summary.chest = chest;
@@ -368,7 +371,7 @@ export function recordMatch(p, info, rng, now = new Date()) {
 
   if (result === 'win') {
     const before = rankFor(p.rankPoints).index;
-    summary.rankGain = 30 + Math.min(5, Math.max(0, s.streak - 1)) * 3;
+    summary.rankGain = Math.round((30 + Math.min(5, Math.max(0, s.streak - 1)) * 3) * pay);
     p.rankPoints += summary.rankGain;
     const after = rankFor(p.rankPoints).index;
     for (let i = before + 1; i <= after; i++) {
@@ -383,7 +386,7 @@ export function recordMatch(p, info, rng, now = new Date()) {
   }
 
   const base = result === 'win' ? 100 : result === 'draw' ? 60 : 40;
-  summary.xp = Math.round((info.forfeit ? 0.5 : 1) * (base + Math.min(40, tally.dmgDealt / 20)));
+  summary.xp = Math.round((info.forfeit ? 0.5 : 1) * (base + Math.min(40, tally.dmgDealt / 20)) * (0.5 + pay / 2));
   summary.levelUps = addXp(p, summary.xp);
 
   summary.questsDone = progressQuests(p, {
