@@ -7,6 +7,7 @@ import { heightAt, TERRAIN_COLS } from '../core/terrain.js';
 import { ringAt, ringClock, standsOn } from '../core/rings.js';
 import { rr, circle, poly, inked, pill, shade, rgba, noise, star, flame, INK } from './draw.js';
 import { drawAct, prickle, roseLeaf, roseStem } from './actart.js';
+import { cellRect, toWorld } from '../core/castle.js';
 
 const EDGE = 1400; // scenery continues past the playable edges
 
@@ -620,9 +621,60 @@ function acornShape(ctx) {
   ctx.fillRect(-1.2, -13, 2.4, 5);
 }
 
-/** Bubbles, acorns and spore clouds left on the field until their turn comes. */
+/** Toadstools in every room the spores have reached. */
+function mushrooms(ctx, castle, z, t) {
+  for (const i of z.rooms) {
+    const cell = castle.cells[i];
+    if (!cell || cell.void) continue;
+    const r = cellRect(castle, cell);
+    for (const [n, dx, high] of [[0, 9, 15], [1, 20, 9], [2, 47, 12]]) {
+      const foot = toWorld(castle, r.x0 + dx, r.y1 - 2);
+      const h = high * (1 + Math.sin(t * 2.6 + i + n * 2) * 0.07);
+      rr(ctx, foot.x - 2.2, foot.y - h * 0.65, 4.4, h * 0.65, 2);
+      inked(ctx, '#f4e6cc', 1.4);
+      ctx.beginPath();
+      ctx.ellipse(foot.x, foot.y - h * 0.6, high * 0.5, high * 0.42, 0, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      inked(ctx, '#9556c9', 1.6);
+      circle(ctx, foot.x - high * 0.18, foot.y - h * 0.78, 1.3);
+      inked(ctx, '#f8ecff', 0);
+    }
+  }
+}
+
+/** A thundercloud that has stayed behind, muttering to itself. */
+function thundercloud(ctx, z, t) {
+  const bob = Math.sin(t * 1.7 + z.id) * 4;
+  if (Math.sin(t * 7 + z.id * 3) > 0.93) {
+    glow(ctx, 46, 'rgba(255,246,168,0.8)', 'rgba(255,246,168,0)');
+    ctx.beginPath();
+    ctx.moveTo(4, 10);
+    ctx.lineTo(-6, 27 + bob);
+    ctx.lineTo(3, 25 + bob);
+    ctx.lineTo(-4, 44 + bob);
+    ctx.strokeStyle = '#fff6a8';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+  }
+  for (const [x, y, r] of [[-26, 3, 15], [-9, -6, 20], [13, -4, 18], [29, 5, 13], [2, 7, 17]]) {
+    circle(ctx, x, y + bob, r + 2);
+    ctx.fillStyle = INK;
+    ctx.fill();
+  }
+  for (const [x, y, r] of [[-26, 3, 15], [-9, -6, 20], [13, -4, 18], [29, 5, 13], [2, 7, 17]]) {
+    circle(ctx, x, y + bob, r);
+    ctx.fillStyle = y < 0 ? '#7b6ca6' : '#5c5087';
+    ctx.fill();
+  }
+}
+
+/** Acid, acorns, mushrooms and thunderclouds left on the field until their time comes. */
 export function drawHazards(ctx, state, t) {
   for (const z of state.hazards || []) {
+    if (z.type === 'fungus') {
+      mushrooms(ctx, state.sides[z.host].castle, z, t);
+      continue;
+    }
     const at = hazardAt(state, z);
     ctx.save();
     ctx.translate(at.x, at.y);
@@ -647,22 +699,7 @@ export function drawHazards(ctx, state, t) {
       circle(ctx, 0, 3, 2.6);
       inked(ctx, beat ? '#ff4a36' : '#7a1f14', 1.2);
     } else {
-      // A cloud that thins as it wears out.
-      const weight = 0.18 + 0.08 * Math.min(3, z.ticks);
-      for (let i = 0; i < 9; i++) {
-        const q = i * 2.4 + z.id;
-        const x = Math.cos(q + t * 0.35) * z.radius * 0.55 * ((i % 3) / 2);
-        const y = Math.sin(q * 1.7 + t * 0.5) * z.radius * 0.3;
-        ctx.fillStyle = i % 2 ? `rgba(170,110,215,${weight})` : `rgba(160,230,100,${weight})`;
-        circle(ctx, x, y, z.radius * (0.34 + 0.1 * Math.sin(t * 1.6 + i)));
-        ctx.fill();
-      }
-      for (let i = 0; i < 8; i++) {
-        const q = t * 0.8 + i * 1.9 + z.id;
-        ctx.fillStyle = 'rgba(215,255,150,0.9)';
-        circle(ctx, Math.cos(q) * z.radius * 0.7, Math.sin(q * 1.3 + i) * z.radius * 0.45, 2);
-        ctx.fill();
-      }
+      thundercloud(ctx, z, t);
     }
     ctx.restore();
   }
@@ -780,13 +817,27 @@ export function drawProjectile(ctx, p, t, state) {
       poly(ctx, [[5, -2.6], [15, 0], [5, 2.6]]);
       inked(ctx, '#fff1d6', 1.4);
       break;
-    case 'mortar':
-      ctx.rotate(t * 5);
-      rr(ctx, -9, -8, 18, 16, 6);
-      inked(ctx, '#c9b48f', 2.4);
-      ctx.fillStyle = '#8a7a5c';
-      ctx.fillRect(-9, -2, 18, 4);
+    case 'mortar': {
+      // A dollop of wet cement, drawn out along its way and shedding drops.
+      ctx.rotate(a);
+      const slop = Math.sin(t * 17 + p.id) * 1.6;
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.bezierCurveTo(10, -11 - slop, -4, -9 + slop, -9, -5);
+      ctx.quadraticCurveTo(-21, -1 + slop, -9, 3);
+      ctx.bezierCurveTo(-5, 10 + slop, 10, 10 - slop, 11, 0);
+      inked(ctx, '#b9b3a6', 2.4);
+      ctx.fillStyle = '#8f897c';
+      circle(ctx, 2, 2.6, 2.4);
+      ctx.fill();
+      circle(ctx, -3, -3, 1.8);
+      ctx.fill();
+      for (const [x, y, r] of [[-17, 4 + slop, 2.6], [-24, -2 - slop, 1.8]]) {
+        circle(ctx, x, y, r);
+        inked(ctx, '#b9b3a6', 1.4);
+      }
       break;
+    }
     case 'bomb':
       circle(ctx, 0, 0, 10);
       inked(ctx, '#3c3f4c', 2.4);
@@ -922,9 +973,17 @@ export function drawProjectile(ctx, p, t, state) {
       ctx.fillStyle = g;
       circle(ctx, 0, 0, big * 2);
       ctx.fill();
-      ctx.rotate(t * 8 + p.id);
+      // Crouched to pounce, it flattens and quivers; the rest of the time it spins.
+      if (p.pounce === 2) ctx.scale(1.3 + Math.sin(t * 40) * 0.08, 0.7);
+      else ctx.rotate(t * 8 + p.id);
       star(ctx, 0, 0, big, 5, 0.48);
       inked(ctx, '#ffe36e', 2, '#8a5a12');
+      if (p.pounce === 2) {
+        for (const x of [-6, 6]) {
+          poly(ctx, [[x - 3.4, -6], [x, -15], [x + 3.4, -6]]);
+          inked(ctx, '#ffe36e', 1.8, '#8a5a12');
+        }
+      }
       break;
     }
     case 'drake': {
@@ -1060,6 +1119,19 @@ export function drawProjectile(ctx, p, t, state) {
       ctx.rotate(t * 7);
       acornShape(ctx);
       break;
+    case 'reel':
+      // The chain runs up and away from it as it comes.
+      for (let i = 1; i <= 6; i++) {
+        ctx.beginPath();
+        ctx.ellipse(0, -14 - i * 9, i % 2 ? 2.6 : 4.4, 5.4, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3.4;
+        ctx.stroke();
+        ctx.strokeStyle = '#c3ccd8';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+    // falls through
     case 'anchor':
       ctx.rotate(a - Math.PI / 2);
       anchorShape(ctx);
@@ -1089,6 +1161,9 @@ export function drawProjectile(ctx, p, t, state) {
       inked(ctx, INK, 0);
       break;
     case 'phantom': {
+      // Here, then nearly gone, then there: it fades out around each of its skips.
+      const beat = (p.age / 0.24) % 1;
+      ctx.globalAlpha *= 0.2 + 0.8 * Math.min(1, Math.min(beat, 1 - beat) * 4);
       ctx.rotate(a);
       glow(ctx, 22, 'rgba(160,255,220,0.65)', 'rgba(160,255,220,0)');
       const w = Math.sin(t * 14) * 3;
@@ -1104,26 +1179,57 @@ export function drawProjectile(ctx, p, t, state) {
       }
       break;
     }
-    case 'chain':
-      glow(ctx, 20, 'rgba(255,246,168,0.85)', 'rgba(80,200,230,0)');
-      circle(ctx, 0, 0, 7);
-      inked(ctx, '#c9f3e6', 2, '#1f7f96');
-      ctx.strokeStyle = '#fff6a8';
-      ctx.lineWidth = 2.2;
-      for (let i = 0; i < 3; i++) {
-        const q = t * 13 + i * 2.1;
+    case 'chain': {
+      // A young eel, wriggling head first, crackling as it goes.
+      glow(ctx, 22, 'rgba(255,246,168,0.6)', 'rgba(80,200,230,0)');
+      ctx.rotate(a);
+      const spine = Array.from({ length: 7 }, (_, i) => [10 - i * 5, Math.sin(t * 24 - i * 1.1) * (1 + i * 0.8)]);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const [width, color] of [[10, INK], [6.4, '#3fb7b0']]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
         ctx.beginPath();
-        ctx.moveTo(Math.cos(q) * 7, Math.sin(q) * 7);
-        ctx.lineTo(Math.cos(q + 0.5) * 12, Math.sin(q + 0.5) * 12);
-        ctx.lineTo(Math.cos(q + 0.15) * 17, Math.sin(q + 0.15) * 17);
+        spine.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.stroke();
+      }
+      circle(ctx, 10, spine[0][1], 6);
+      inked(ctx, '#7fe0d2', 2);
+      circle(ctx, 12, spine[0][1] - 2, 1.6);
+      inked(ctx, INK, 0);
+      ctx.strokeStyle = '#fff6a8';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 3; i++) {
+        const [x, y] = spine[1 + i * 2];
+        const side = i % 2 ? -1 : 1;
+        ctx.beginPath();
+        ctx.moveTo(x, y + side * 5);
+        ctx.lineTo(x - 3, y + side * (9 + Math.sin(t * 31 + i) * 2));
+        ctx.lineTo(x + 2, y + side * (10 + Math.cos(t * 27 + i) * 2));
+        ctx.lineTo(x - 1, y + side * 15);
         ctx.stroke();
       }
       break;
+    }
+    case 'soap':
     case 'bubble': {
       const wobble = 1 + Math.sin(t * 11) * 0.07;
       ctx.scale(wobble, 2 - wobble);
       circle(ctx, 0, 0, 13);
       inked(ctx, 'rgba(180,230,255,0.45)', 2, 'rgba(255,255,255,0.95)');
+      // A little turtle shell rides inside it.
+      ctx.beginPath();
+      ctx.ellipse(0, 3, 7.4, 5.6, 0, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      inked(ctx, '#5a9e4b', 1.6);
+      ctx.beginPath();
+      ctx.moveTo(-3.6, 3);
+      ctx.lineTo(-1.8, -2);
+      ctx.moveTo(3.6, 3);
+      ctx.lineTo(1.8, -2);
+      ctx.strokeStyle = '#2f5e28';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
       circle(ctx, -4.4, -4.4, 3);
       inked(ctx, '#ffffff', 0);
       break;
@@ -1151,22 +1257,40 @@ export function drawProjectile(ctx, p, t, state) {
       break;
     case 'comet':
       glow(ctx, 24, 'rgba(255,230,160,0.9)', 'rgba(255,140,60,0)');
+      // Riding level over the top, it spreads an owl's wings.
+      if (p.stoop === 2) {
+        for (const side of [-1, 1]) {
+          poly(ctx, [[side * 5, -2], [side * 17, -11], [side * 27, -7], [side * 22, -3], [side * 25, 1], [side * 17, 1], [side * 19, 6], [side * 7, 5]]);
+          inked(ctx, '#c9b99a', 1.8);
+        }
+      }
       ctx.rotate(t * 10);
       star(ctx, 0, 0, 11, 4, 0.3);
       inked(ctx, '#fff6d0', 1.6, '#b3541e');
       break;
-    case 'vortex':
-      glow(ctx, 24, 'rgba(190,150,255,0.9)', 'rgba(120,70,220,0)');
-      circle(ctx, 0, 0, 9);
-      inked(ctx, '#1d1038', 2.4);
+    case 'vortex': {
+      // A jelly of the void: a dark bell that squeezes with each pulse, trailing its arms.
+      const squeeze = Math.abs(Math.sin((p.age || t) * 6.5));
+      glow(ctx, 26, 'rgba(190,150,255,0.9)', 'rgba(120,70,220,0)');
       ctx.strokeStyle = '#d9c4ff';
       ctx.lineWidth = 2;
-      for (let i = 0; i < 2; i++) {
+      ctx.lineCap = 'round';
+      for (let i = -2; i <= 2; i++) {
         ctx.beginPath();
-        ctx.arc(0, 0, 13 + i * 3, t * 9 + i * 3, t * 9 + i * 3 + 2.2);
+        ctx.moveTo(i * 3.6, 3);
+        ctx.quadraticCurveTo(i * 6 + Math.sin(t * 9 + i) * 4, 12 + squeeze * 3, i * 4, 20 + squeeze * 5);
         ctx.stroke();
       }
+      ctx.beginPath();
+      ctx.ellipse(0, 3, 13 - squeeze * 3, 11 + squeeze * 3, 0, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      inked(ctx, '#2a1650', 2.4, '#d9c4ff');
+      for (const x of [-4, 4]) {
+        circle(ctx, x, -2, 1.9);
+        inked(ctx, '#f2e9ff', 0);
+      }
       break;
+    }
     case 'meteor':
       ctx.rotate(a + Math.PI / 2);
       flame(ctx, 0, 10, -46, t, p.id);

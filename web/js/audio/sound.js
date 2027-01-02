@@ -409,6 +409,17 @@ export function playEvent(ev) {
     case 'hover': play('ring'); break;
     case 'lance': play('beam'); break;
     case 'brittle': play('ward'); break;
+    case 'lit': play('ring'); break;
+    case 'steal': play('coin'); break;
+    case 'flashover': case 'ashes': play('phoenix'); break;
+    case 'harden': play('ward'); break;
+    case 'heave': play('collapse'); break;
+    case 'venom': case 'fungus': case 'puff': play('blub'); break;
+    case 'pounce': case 'flee': case 'soap': play('whoosh'); break;
+    case 'cloud': play('omen'); break;
+    case 'spotted': play('ring'); break;
+    case 'melt': play('sizzle'); break;
+    case 'swallow': play('void'); break;
     case 'claim': play('ring'); break;
     case 'omen': case 'sudden': play('omen'); break;
     case 'drill': case 'mound': play('crack'); break;

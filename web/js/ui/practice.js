@@ -2,7 +2,7 @@
 import { h } from './dom.js';
 import { app, modal } from './app.js';
 import { DT, FURY_MAX, WORLD_W, clamp } from '../core/config.js';
-import { createBattle, fire, step, practiceAgain, strikeNow } from '../core/battle.js';
+import { createBattle, fire, step, practiceAgain, strikeNow, waitingShot } from '../core/battle.js';
 import { planShot } from '../core/ai.js';
 import { settle, castleHealth } from '../core/castle.js';
 import { HERO_BY_ID } from '../core/data/heroes.js';
@@ -67,8 +67,7 @@ export function openRange(type) {
   let fuse = 0; // lets a stuck acorn be seen ticking before it goes off
   let before = null; // the tally as the shot left
   let working = null; // a demonstration throw being worked out
-  const hanging = () => state.phase === 'resolve'
-    && state.projectiles.some((p) => p.hovering && !p.dead && p.markAt === undefined);
+  const hanging = () => state.phase === 'resolve' && !!waitingShot(state);
 
   const reset = () => {
     state = rangeBattle(app.profile, type);
@@ -93,6 +92,7 @@ export function openRange(type) {
       playEvent(ev);
     }
     if (def.shot.kind === 'lantern') report.textContent = 'Click, or press Space, to fire the beam.';
+    if (def.shot.puffs) report.textContent = 'Click, or press Space, to puff up and drop.';
     return true;
   };
   const onKey = (e) => {

@@ -4,10 +4,11 @@ import { castleHealth, halfSpan } from '../core/castle.js';
 import { createBackground, drawBackground, drawAmbient } from './background.js';
 import { drawTerrain, drawLiquid, drawObstacles, drawSigils, drawSigilTokens, drawFields, drawBalloons, drawHazards, drawProjectile } from './worldart.js';
 import { drawCastle, drawHeroBars } from './castleart.js';
-import { createEffects, updateEffects, drawEffects, shed } from './effects.js';
+import { createEffects, updateEffects, drawEffects, shed, liftOf } from './effects.js';
 import { INK, pill, trailing } from './draw.js';
 import { drawAim } from './aimline.js';
 import { between } from './playback.js';
+import { waitingShot } from '../core/battle.js';
 
 export function createScene(state) {
   const mid = (state.sides[0].castle.x + state.sides[1].castle.x) / 2;
@@ -197,7 +198,7 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
     // The whole keep rocks back on its wheels as a shot leaves.
     const kick = firing && recoil > 0.62 ? Math.sin(((1 - recoil) / 0.38) * Math.PI) * 6 : 0;
     ctx.save();
-    ctx.translate(-kick * side.castle.facing, 0);
+    ctx.translate(-kick * side.castle.facing, -liftOf(fx, i));
     drawCastle(ctx, side, {
       t,
       cutaway: view.cutaway === i || view.cutaway === 'both',
@@ -255,9 +256,9 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
   }
 }
 
-/** Under a waiting lantern: how to let it loose. */
+/** Over a shot that waits for the word: how to give it. */
 function drawStrikePrompt(ctx, state, camera, W, H, alpha) {
-  const waiting = state.projectiles.find((p) => p.hovering && !p.dead && p.markAt === undefined);
+  const waiting = waitingShot(state);
   if (!waiting) return;
   const lantern = between(waiting, alpha);
   const at = worldToScreen(camera, W, H, lantern.x, lantern.y);

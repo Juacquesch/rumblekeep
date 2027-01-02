@@ -16,7 +16,7 @@ import {
 } from './castle.js';
 import { newTally, damageCell, damageHero, settleCastle, mendCell } from './damage.js';
 import { makeProjectile, stepProjectile, stepDelayed, tickHazards } from './projectiles.js';
-import { flightOf, fly, touchGround, rollStep, burrowStep, hatches, glide, LANTERN_SETTLE } from './flight.js';
+import { flightOf, fly, touchGround, rollStep, burrowStep, hatches, glide, splits, LANTERN_SETTLE, PUFF_SOONEST } from './flight.js';
 import { refreshRings, offerSigils, syncSigils, clearSpent } from './rings.js';
 import { cleanMode } from './data/modes.js';
 import { standing, noHealing, poolOf } from './verdict.js';
@@ -102,7 +102,7 @@ export function createBattle({ seed, biomeId, sides, first, rules, mode }) {
     result: null,
     projectiles: [],
     delayed: [],
-    hazards: [], // ticking acorns and spore clouds left on the field
+    hazards: [], // ticking acorns, toadstools and thunderclouds left on the field
     nextId: 1,
     omen: null,
     shot: null,
@@ -391,10 +391,15 @@ export function shotSpec(state, side, member, fury) {
     if (spec.hops) spec.hops += 1;
     if (spec.shield) spec.shield *= 1.6;
     if (spec.haul) spec.haul *= 1.5;
-    if (spec.linger) spec.linger += 1;
+    if (spec.fungus) spec.fungus += 1;
     if (spec.drain) spec.drain += 0.2;
     if (spec.tunnel) spec.tunnel *= 1.3;
+    if (spec.harden) spec.harden += 1;
+    if (spec.steal) spec.steal *= 1.5;
+    if (spec.split) spec.split += 1;
   }
+  // Poison in the blood: everything it does comes out at half strength.
+  if (member.venom > 0) for (const key of ['dmg', 'charDmg', 'repair', 'heal', 'shield']) if (spec[key]) spec[key] *= 0.5;
   return spec;
 }
 
@@ -452,7 +457,8 @@ function dotted(state, p, gap, count, side, tunnel) {
       if (hatches(p)) Object.assign(p, { gliding: true, dir: Math.sign(p.vx) || 1 });
       else if (p.y >= heightAt(state.h, p.x) && !touchGround(state, p)) break;
     }
-    if (p.lit && p.fuse <= 0) break;
+    // Where one shot becomes several, there is no one path left to show.
+    if ((p.lit && p.fuse <= 0) || splits(p)) break;
     const length = Math.hypot(p.x - x, p.y - y);
     while (dots.length < count && next <= gone + length) {
       const u = (next - gone) / length;
@@ -480,7 +486,7 @@ export function previewPath(state, crewIndex, angle, power, side = state.active)
   const origin = muzzle(state, side, member, angle);
   const gap = DOT_NEAR + ((draw - 0.15) / 0.85) * (DOT_FAR - DOT_NEAR);
   const count = Math.max(3, Math.round(sight(state, side, spec.preview) * DOTS_A_SECOND));
-  return dotted(state, flightOf(spec, origin.x, origin.y, angle, speed), gap, count, side, spec.tunnel);
+  return dotted(state, { ...flightOf(spec, origin.x, origin.y, angle, speed), foe: 1 - side }, gap, count, side, spec.tunnel);
 }
 
 const GEAR_SIGHT = 0.5; // seconds of a castle weapon's flight that are shown
@@ -531,8 +537,15 @@ export function fire(state, action, events = []) {
     const angle = action.angle + (i - (spec.count - 1) / 2) * spread;
     const p = makeProjectile(state, side, spec, origin.x, origin.y, angle, spec.speed * power);
     p.hold = i * (spec.stream || 0); // a stream leaves one after another
-    // The computer says beforehand where its lantern is to strike; a player says when.
-    if (spec.kind === 'lantern' && Number.isFinite(action.mark)) p.markX = action.mark;
+    // The last of a barbed volley is the great one, which drives on through what the rest opened.
+    if (spec.barb && i === spec.count - 1) {
+      Object.assign(p, { dmg: p.dmg * spec.barb, charDmg: p.charDmg * spec.barb, radius: p.radius * 1.5, crater: p.crater * 1.5, size: p.size * 2.1, pierce: 2 });
+      p.hold += 0.12;
+    }
+    // Twined ones are spaced round the same line, so that they cross and part as they go.
+    if (spec.braid) Object.assign(p, { braid: spec.braid, phase: (i / spec.count) * Math.PI * 2 });
+    // The computer says beforehand where its lantern is to strike, or its fish to puff up; a player says when.
+    if ((spec.kind === 'lantern' || spec.puffs) && Number.isFinite(action.mark)) p.markX = action.mark;
     state.projectiles.push(p);
   }
   member.revealed = true;
@@ -551,6 +564,17 @@ export function fire(state, action, events = []) {
   return { ok: true };
 }
 
+/** Brittle stone thaws, and faerie light dims, a step with every turn that passes. */
+function fade(state) {
+  for (const { castle, crew } of state.sides) {
+    for (const cell of castle.cells) {
+      if (cell.brittle > 0) cell.brittle--;
+      if (cell.mark > 0) cell.mark--;
+    }
+    for (const hero of crew) if (hero.mark > 0) hero.mark--;
+  }
+}
+
 function finishTurn(state, events) {
   const side = state.active;
   const me = state.sides[side];
@@ -558,12 +582,14 @@ function finishTurn(state, events) {
     if (state.shot.damage > 0) me.tally.hits++;
     me.tally.biggestHit = Math.max(me.tally.biggestHit, Math.round(state.shot.damage));
   }
-  for (const hero of me.crew) if (hero.stun > 0) hero.stun--;
+  for (const hero of me.crew) {
+    if (hero.stun > 0) hero.stun--;
+    if (hero.venom > 0) hero.venom--;
+  }
   if (me.castle.rooted > 0) me.castle.rooted--;
   if (me.castle.frozen > 0) me.castle.frozen--;
   if (me.castle.iced > 0) me.castle.iced--;
-  // Brittle stone thaws a step with every turn that passes.
-  for (const { castle } of state.sides) for (const cell of castle.cells) if (cell.brittle > 0) cell.brittle--;
+  fade(state);
   // A guard holds for one turn of the other side's, used or not, and then stands down.
   for (const { key } of Object.values(GEAR_GUARDS)) state.sides[1 - side].castle[key] = 0;
   state.shot = null;
@@ -632,8 +658,10 @@ export function practiceAgain(state, events = []) {
   state.resolveTime = 0;
   for (const ring of state.fields) ring.spent = false;
   burnAndRecover(state, 1, events);
-  tickHazards(state, 0, events); // acorns go off and spores bite, as they would next turn
-  for (const hero of state.sides[1].crew) hero.stun = 0;
+  fade(state);
+  tickHazards(state, 0, events); // acorns go off and clouds strike, as they would next turn
+  tickHazards(state, 1, events); // and mushrooms creep, as on the target's own
+  for (const hero of state.sides[1].crew) Object.assign(hero, { stun: 0, venom: 0 });
   state.active = 0;
   state.phase = 'aim';
   state.resolveKind = null;
@@ -654,13 +682,24 @@ export function skip(state, events = []) {
   return { ok: true };
 }
 
+/** A shot in the air that a click or Space would still speak to, if there is one. */
+export const waitingShot = (state) => state.projectiles.find((p) => !p.dead && p.markAt === undefined
+  && (p.hovering || (p.puffs && p.markX === undefined && p.age > PUFF_SOONEST)));
+
 /**
- * The word to a sweeping lantern: strike from where you are now, or (from a friend's
- * screen) lantern `id` from where it was `at` seconds into its sweep. True if heard.
+ * The word to a shot that waits for one: a sweeping lantern strikes from where it is,
+ * a pufferfish puffs up. From a friend's screen it names shot `id` and the moment `at`
+ * which it was said, in that shot's own time. True if heard.
  */
 export function strikeNow(state, at, id) {
   let heard = false;
   for (const p of state.projectiles) {
+    // The same word tells a pufferfish to puff up.
+    if (p.puffs && !p.dead && p.markAt === undefined && (id === undefined || p.id === id)
+      && (at !== undefined || p.age > PUFF_SOONEST)) {
+      p.markAt = at ?? p.age;
+      heard = true;
+    }
     if (p.kind !== 'lantern' || p.dead || p.markAt !== undefined || (id !== undefined && p.id !== id)) continue;
     // Not while it is still on its way to the keep: the beam is only ever let off over it.
     if (at === undefined && (!p.hovering || (p.entry && p.held < LANTERN_SETTLE))) continue;

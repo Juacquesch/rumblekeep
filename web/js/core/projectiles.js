@@ -1,6 +1,6 @@
 // Flight, collisions, rings and what each kind of shot does on impact.
 import {
-  DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, MAX_GAP, clamp,
+  DT, GRAVITY, FURY_MAX, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, MAX_GAP, clamp,
 } from './config.js';
 import { toLocal, toWorld, heroPos, cellCentre, castleWidth, gridWidth, castleHeight, halfSpan, minGap, hullRoom, mountPos } from './castle.js';
 import {
@@ -11,19 +11,19 @@ import { HERO_BY_ID, MAX_HERO_LEVEL, heroPower } from './data/heroes.js';
 import { FIELDS, fieldRadius } from './data/fields.js';
 import { ringAt } from './rings.js';
 import { meetsShield } from './ward.js';
-import { MAX_WALL, cover, isBroken, isCut, pieceAt } from './walls.js';
+import { MAX_WALL, wallHealth, reshape, cover, isBroken, isCut, pieceAt } from './walls.js';
 import { canStand } from './structure.js';
 import {
-  flightOf, fly, bounceOff, touchGround, lightKeg, settleKeg, rollStep, burrowStep, hatches, glide,
-  SNOWBALL, DRAKE_SPEED, byKeep, lanternArrived,
+  flightOf, fly, bounceOff, touchGround, lightKeg, settleKeg, rollStep, burrowStep, hatches, glide, splits,
+  SNOWBALL, DRAKE_SPEED, SPLIT_APART, byKeep, lanternArrived,
 } from './flight.js';
 import {
   ACTS, stepLantern, startWreck, startThorn, startTwister, startBore, startMaw, startLatch, startAnts,
-  startGalleon, startHover, drain,
+  startGalleon, startHover, startReel, drain,
 } from './acts.js';
-import { PLAIN_PIECE, PLAIN_CHILD, copy, addChild } from './spawn.js';
+import { PLAIN_PIECE, PLAIN_CHILD, TRICKS, copy, addChild } from './spawn.js';
 import { noHealing } from './verdict.js';
-import { chance, range } from './rng.js';
+import { chance, range, int } from './rng.js';
 
 const FROST_SPEED = 560; // the frost cannon's shot, sliding
 const FLAK_SPEED = 1500; // a counter-shot
@@ -49,6 +49,11 @@ const BEAM_SECONDS = 0.8; // how long a beam holds at full draw
 const BEAM_TICK = 0.05; // how often it bites
 const BEAM_SAMPLE = 6;
 const BEAM_REACH = 2600;
+const LIT_TURNS = 3; // what faerie dust marks stays lit until the thrower's next turn is over
+const SOAP_SPEED = 800; // a bubble on its way home
+const FUNGUS_REACH = 90; // how near a room a puffball must come down to take root
+const VENOM_REACH = 24; // how far past its blast a pufferfish poisons
+const FRIGHT_REACH = 44; // how far past its blast a ghost's Boo carries
 // What a full beam does when shooter and target are evenly matched. All of it goes into the
 // rooms it actually crosses: nothing creeps into the ones above or below.
 const BEAM_HEAT = 1.5; // of one room's health: through the first and on into the one behind
@@ -96,10 +101,11 @@ export function makeProjectile(state, side, spec, x, y, angle, speed) {
     haul: spec.haul || 0,
     drain: spec.drain || 0,
     tunnel: spec.tunnel || 0,
-    linger: spec.linger || 0,
     shield: spec.shield || 0,
     haunt: 0, // how far a ghost has drifted through a keep
     ...PLAIN_PIECE, // what rings can add
+    ...Object.fromEntries(TRICKS.map((name) => [name, spec[name] || 0])),
+    foe: 1 - side,
     springs: spec.skips || 0,
     bullseye: spec.bullseye || 0,
     drip: spec.drip || 0,
@@ -403,6 +409,7 @@ function land(state, p, hit, events) {
       const ahead = own ? (x - own.x) * own.facing - castleWidth(own) / 2 : -1;
       if (own && nearCastle(own, x, y, 95)) {
         repairCastle(state, p.side, x, y, p.repair, events);
+        if (p.harden) harden(state, p.side, x, y, p.harden, events);
       } else if (hit.type === 'terrain' && ahead > 0 && ahead < RAMPART_REACH) {
         mound(state.h, x, 70, p.mound);
         events.push({ type: 'mound', x, y });
@@ -450,6 +457,7 @@ function land(state, p, hit, events) {
       // The further it rolled, the bigger it got and the harder it lands.
       const heft = 0.7 + 0.35 * p.size;
       explode(state, x, y, { ...blastOf(p), dmg: p.dmg * heft, charDmg: p.charDmg * heft, radius: p.radius * heft }, events);
+      if (p.knock && theirs(p, hit)) heave(state, p, hit.side, events);
       return;
     }
     case 'hive': {
@@ -469,13 +477,14 @@ function land(state, p, hit, events) {
       return;
     }
     case 'rocket': {
-      explode(state, x, y, blastOf(p), events);
+      pickpocket(state, p, () => explode(state, x, y, blastOf(p), events), events);
       flingCrackers(state, p, events);
       return;
     }
     case 'storm': {
       explode(state, x, y, { ...blastOf(p), dmg: p.dmg * 0.3, charDmg: p.charDmg * 0.3 }, events);
       state.delayed.push({ t: 0.28, type: 'lightning', x, side: p.side, dmg: p.dmg, charDmg: p.charDmg });
+      if (p.cloud) gather(state, p, events);
       return;
     }
     case 'comet': {
@@ -490,9 +499,11 @@ function land(state, p, hit, events) {
           dmg: p.dmg, charDmg: p.charDmg, radius: p.radius, crater: p.crater, burn: p.burn,
         });
       }
+      if (p.seeker) seek(state, p, n, events);
       return;
     }
     case 'vortex': {
+      if (p.swallow) swallow(state, p, events);
       events.push({ type: 'vortex', x, y, radius: p.radius, life: 0.3 + p.bursts * 0.16 });
       for (let i = 0; i < p.bursts; i++) {
         state.delayed.push({
@@ -516,10 +527,21 @@ function land(state, p, hit, events) {
       } else {
         explode(state, x, y, { ...blastOf(p), charDmg: p.charDmg * 0.45 }, events);
       }
+      if (p.fright && p.struck) {
+        const near = [];
+        eachInBlast(state, x, y, p.radius + FRIGHT_REACH, null, (side, i) => { if (side !== p.side) near.push({ side, i }); });
+        for (const { side, i } of near) flee(state, side, i, events);
+      }
       return;
     }
     case 'puffer': {
       explode(state, x, y, blastOf(p), events);
+      // Venom gets in at every window: walls are no help against it.
+      if (p.venom && p.struck) {
+        eachInBlast(state, x, y, p.radius + VENOM_REACH, null, (side, i) => {
+          if (side !== p.side) envenom(state, side, i, events);
+        });
+      }
       flingSpikes(state, p, hit, events);
       return;
     }
@@ -530,8 +552,10 @@ function land(state, p, hit, events) {
       return;
     }
     case 'spike': {
-      if (hit.type === 'hero') damageHero(state, hit.side, hit.index, p.charDmg, p.side, events);
-      else if (hit.type === 'room') damageCell(state, hit.side, hit.index, p.dmg, p.side, events, p);
+      if (hit.type === 'hero') {
+        damageHero(state, hit.side, hit.index, p.charDmg, p.side, events);
+        if (p.venom && hit.side !== p.side) envenom(state, hit.side, hit.index, events);
+      } else if (hit.type === 'room') damageCell(state, hit.side, hit.index, p.dmg, p.side, events, p);
       events.push({ type: 'poke', x, y });
       return;
     }
@@ -548,8 +572,8 @@ function land(state, p, hit, events) {
     }
     case 'spore': {
       explode(state, x, y, { ...blastOf(p), radius: 34 }, events);
-      leave(state, { id: state.nextId++, type: 'spore', side: p.side, x, y, ticks: p.linger, dmg: p.dmg, charDmg: p.charDmg, radius: p.radius });
       events.push({ type: 'spore', x, y, radius: p.radius });
+      if (p.fungus) plant(state, p, events);
       return;
     }
     case 'anchor': {
@@ -560,6 +584,10 @@ function land(state, p, hit, events) {
       if (!nearCastle(c, x, y, 60)) return;
       events.push({ type: 'yank', from: { x: own.x, y: own.y - 60 }, to: { x, y } });
       shoveCastle(state, foe, Math.sign(own.x - c.x) * p.haul * give(c), p.side, events);
+      if (p.reel && theirs(p, hit)) {
+        const room = struckRoom(state, hit);
+        startReel(state, p, room.side, room.index);
+      }
       return;
     }
     case 'ball': {
@@ -596,7 +624,10 @@ function land(state, p, hit, events) {
     }
     case 'bubble': {
       if (own && nearCastle(own, x, y, 100)) raiseShield(state, p, events);
-      else explode(state, x, y, blastOf(p), events);
+      else {
+        explode(state, x, y, blastOf(p), events);
+        if (p.home && theirs(p, hit)) blowHome(state, p, events);
+      }
       return;
     }
     case 'worm': {
@@ -605,9 +636,14 @@ function land(state, p, hit, events) {
       return;
     }
     default: {
-      explode(state, x, y, blastOf(p), events);
+      const bang = () => explode(state, x, y, blastOf(p), events);
+      if (p.steal) pickpocket(state, p, bang, events);
+      else bang();
       if (!p.struck) return;
       statusInBlast(state, p, x, y, p.radius, events);
+      if (p.lights) light(state, p, x, y, events);
+      if (p.flash && (hit.type === 'room' || hit.type === 'hero') && hit.side !== p.side) kindle(state, p, struckRoom(state, hit), events);
+      if (p.melt && theirs(p, hit)) melt(state, p, struckRoom(state, hit), events);
       if (p.bullseye && hit.type === 'hero') {
         events.push({ type: 'text', x, y: y - 34, text: 'Bullseye!', color: '#ffd23f' });
         damageHero(state, hit.side, hit.index, p.charDmg * p.bullseye, p.side, events);
@@ -634,6 +670,263 @@ function struckRoom(state, hit) {
   const index = hit.type === 'room' ? hit.index : state.sides[hit.side].crew[hit.index].cell;
   const { castle } = state.sides[hit.side];
   return { side: hit.side, index, col: index % castle.cols, row: Math.floor(index / castle.cols) };
+}
+
+/** Faerie dust: what it touches glows, and the thrower's next turn hits it a third harder. */
+function light(state, p, x, y, events) {
+  const foe = 1 - p.side;
+  const { castle, crew } = state.sides[foe];
+  const points = [];
+  eachInBlast(state, x, y, Math.max(34, p.radius * 1.8), (side, i) => {
+    if (side !== foe || castle.cells[i].hp <= 0) return;
+    castle.cells[i].mark = LIT_TURNS;
+    points.push(cellCentre(castle, i));
+  }, (side, i) => {
+    if (side !== foe) return;
+    crew[i].mark = LIT_TURNS;
+    crew[i].revealed = true;
+    points.push(heroPos(castle, crew[i]));
+  });
+  if (points.length) events.push({ type: 'lit', x, y, points });
+}
+
+/** Whatever `bang` does to their keep fills your Royal Fury out of theirs. */
+function pickpocket(state, p, bang, events) {
+  if (p.side !== 0 && p.side !== 1) return bang();
+  const me = state.sides[p.side];
+  const them = state.sides[1 - p.side];
+  const before = me.tally.dmgDealt;
+  bang();
+  const loot = Math.min(Math.round(p.steal), Math.floor(them.fury));
+  if (me.tally.dmgDealt <= before || loot <= 0) return undefined;
+  them.fury -= loot;
+  me.fury = Math.min(FURY_MAX, me.fury + loot);
+  events.push({ type: 'steal', x: p.x, y: p.y, amount: loot, side: p.side });
+  return undefined;
+}
+
+/** A third fireball into one room, and the whole place flashes over. */
+function kindle(state, p, { side, index, col, row }, events) {
+  if (!state.shot) return;
+  const key = `${side}:${index}`;
+  state.shot.flames ??= {};
+  state.shot.flames[key] = (state.shot.flames[key] || 0) + 1;
+  if (state.shot.flames[key] !== 3) return;
+  const { castle } = state.sides[side];
+  const at = cellCentre(castle, index);
+  events.push({ type: 'flashover', x: at.x, y: at.y });
+  strikeRoom(state, side, index, p.dmg * p.flash, p.charDmg * p.flash, p.side, events, 'fire');
+  for (const [dc, dr] of [[-1, 0], [1, 0], [0, 1], [0, -1]]) {
+    const c = col + dc;
+    const r = row + dr;
+    const cell = castle.cells[r * castle.cols + c];
+    if (c < 0 || c >= castle.cols || r < 0 || r >= castle.rows || !cell || cell.void || cell.hp <= 0) continue;
+    cell.burn = Math.max(cell.burn, 2);
+  }
+}
+
+/** Dragonfire takes a wall down a material. Timber has nowhere to go but up in flames. */
+function melt(state, p, { side, index }, events) {
+  const { castle } = state.sides[side];
+  const cell = castle.cells[index];
+  if (!state.shot || cell.hp <= 0) return;
+  state.shot.melted ??= [];
+  const key = `${side}:${index}`;
+  if (state.shot.melted.includes(key)) return;
+  state.shot.melted.push(key);
+  if (cell.wall <= 2) {
+    cell.burn = Math.max(cell.burn, 3);
+    return;
+  }
+  const wall = Math.max(1, cell.wall - 2);
+  const share = wallHealth(wall, 1) / wallHealth(cell.wall, 1);
+  cell.wall = wall;
+  cell.max = Math.round(cell.max * share);
+  cell.hp = clamp(Math.round(cell.hp * share), 1, cell.max);
+  reshape(cell);
+  events.push({ type: 'melt', ...cellCentre(castle, index) });
+}
+
+/** Wet cement sets: the room of yours it landed on is a grade stronger from now on. */
+function harden(state, side, x, y, grades, events) {
+  const { castle } = state.sides[side];
+  if (noHealing(state)) return;
+  let best = null;
+  eachInBlast(state, x, y, 60, (s, i, d) => {
+    if (s === side && castle.cells[i].hp > 0 && (!best || d < best.d)) best = { i, d };
+  });
+  if (!best) return;
+  const cell = castle.cells[best.i];
+  const wall = Math.min(MAX_WALL, cell.wall + grades);
+  if (wall === cell.wall) return;
+  const before = cell.max;
+  cell.max = Math.round((cell.max * wallHealth(wall, 1)) / wallHealth(cell.wall, 1));
+  cell.wall = wall;
+  cell.hp += cell.max - before;
+  reshape(cell);
+  events.push({ type: 'harden', ...cellCentre(castle, best.i) });
+}
+
+/** A great snowball in the foot throws the whole keep into the air, and it lands hard. */
+function heave(state, p, side, events) {
+  const { castle, crew } = state.sides[side];
+  if (castle.wheels.hover) return;
+  const jolt = p.knock * p.size * (1 - 0.4 * Math.max(0, castle.wheels.stability));
+  events.push({ type: 'heave', side, x: castle.x, y: castle.y });
+  for (let i = 0; i < castle.cols; i++) {
+    if (castle.cells[i].hp > 0) damageCell(state, side, i, jolt, p.side, events, { x: castle.x, y: castle.y }, 'ball');
+  }
+  crew.forEach((_, i) => damageHero(state, side, i, jolt * 0.6, p.side, events));
+}
+
+/** A pricked hero throws at half strength when their turn comes. */
+function envenom(state, side, index, events) {
+  const { castle, crew } = state.sides[side];
+  const hero = crew[index];
+  if (!hero.alive || hero.venom > 0) return;
+  hero.venom = 1;
+  const at = heroPos(castle, hero);
+  events.push({ type: 'venom', x: at.x, y: at.y });
+}
+
+/** A hero the ghost has found bolts for the most broken room there is. */
+function flee(state, side, index, events) {
+  const { castle, crew } = state.sides[side];
+  const hero = crew[index];
+  if (!hero.alive) return;
+  const taken = crew.filter((other) => other !== hero && other.alive).map((other) => other.cell);
+  // The most broken room, and between whole ones the one nearest the roof.
+  const [to] = castle.cells.map((cell, i) => ({ cell, i }))
+    .filter(({ cell, i }) => !cell.void && i !== hero.cell && !taken.includes(i))
+    .sort((a, b) => cover(a.cell) - cover(b.cell) || b.cell.r - a.cell.r || a.cell.hp - b.cell.hp || a.i - b.i);
+  const here = castle.cells[hero.cell];
+  // Nowhere barer or higher than where it stands, and it stays put.
+  if (!to || cover(to.cell) > cover(here) || (cover(to.cell) === cover(here) && to.cell.r <= here.r)) return;
+  const from = heroPos(castle, hero);
+  hero.cell = to.i;
+  events.push({ type: 'flee', from, to: heroPos(castle, hero) });
+}
+
+/** The unicorn's thundercloud hangs on over their keep, to strike again. */
+function gather(state, p, events) {
+  if (p.side !== 0 && p.side !== 1) return;
+  const host = 1 - p.side;
+  const { castle } = state.sides[host];
+  if (Math.abs(p.x - castle.x) > halfSpan(castle) + 60) return;
+  const ly = -castleHeight(castle) - 86;
+  const local = toLocal(castle, p.x, p.y);
+  leave(state, {
+    id: state.nextId++, type: 'cloud', side: p.side, host, x: p.x, y: p.y, lx: clamp(local.x, -halfSpan(castle), halfSpan(castle)), ly,
+    ticks: 1, dmg: p.dmg * p.cloud, charDmg: p.charDmg * p.cloud, radius: 40,
+  });
+  events.push({ type: 'cloud', x: p.x, y: castle.y + ly });
+}
+
+/** Puffball spores take root in the nearest of their rooms. */
+function plant(state, p, events) {
+  if (p.side !== 0 && p.side !== 1) return;
+  const host = 1 - p.side;
+  const { castle } = state.sides[host];
+  let best = null;
+  eachInBlast(state, p.x, p.y, FUNGUS_REACH, (s, i, d) => {
+    if (s === host && castle.cells[i].hp > 0 && (!best || d < best.d)) best = { i, d };
+  });
+  if (!best) return;
+  const at = cellCentre(castle, best.i);
+  const local = toLocal(castle, at.x, at.y);
+  leave(state, {
+    id: state.nextId++, type: 'fungus', side: p.side, host, x: at.x, y: at.y, lx: local.x, ly: local.y,
+    rooms: [best.i], ticks: Math.round(p.fungus), dmg: p.dmg, charDmg: p.charDmg, radius: 30,
+  });
+  events.push({ type: 'fungus', x: at.x, y: at.y });
+}
+
+/** The mushrooms bite whoever they share a room with, then creep into one more. */
+function creep(state, z, events) {
+  const { castle } = state.sides[z.host];
+  z.rooms = z.rooms.filter((i) => !castle.cells[i].void);
+  for (const i of z.rooms) {
+    events.push({ type: 'fungus', ...cellCentre(castle, i) });
+    strikeRoom(state, z.host, i, z.dmg, z.charDmg, z.side, events, 'spore');
+  }
+  const next = [];
+  for (const i of z.rooms) {
+    const col = i % castle.cols;
+    for (const n of [col > 0 ? i - 1 : -1, col < castle.cols - 1 ? i + 1 : -1, i + castle.cols, i - castle.cols]) {
+      const cell = castle.cells[n];
+      if (cell && !cell.void && cell.hp > 0 && !z.rooms.includes(n) && !next.includes(n)) next.push(n);
+    }
+  }
+  if (next.length) z.rooms.push(next[int(state.rng, 0, next.length - 1)]);
+}
+
+/** The owl's last comet falls on whoever is nearest the flare, straight through the roof. */
+function seek(state, p, n, events) {
+  const { castle, crew } = state.sides[1 - p.side];
+  const [prey] = crew.map((hero) => (hero.alive ? heroPos(castle, hero) : null)).filter(Boolean)
+    .map((at) => ({ at, d: Math.hypot(at.x - p.x, at.y - p.y) }))
+    .filter((q) => q.d < p.seeker)
+    .sort((a, b) => a.d - b.d);
+  if (!prey) return;
+  state.delayed.push({
+    t: 0.5 + n * 0.13 + 0.12, type: 'comet', side: p.side, x: prey.at.x, y: prey.at.y, pierce: 3,
+    dmg: p.dmg * 1.6, charDmg: p.charDmg * 3, radius: p.radius * 0.8, crater: 8, burn: p.burn,
+  });
+  events.push({ type: 'spotted', x: prey.at.x, y: prey.at.y });
+}
+
+/** The void takes their shields and guards before it takes anything else. */
+function swallow(state, p, events) {
+  if (p.side !== 0 && p.side !== 1) return;
+  const { castle } = state.sides[1 - p.side];
+  if (Math.abs(p.x - castle.x) > halfSpan(castle) + p.radius + 60) return;
+  const had = castle.ward > 0 || castle.flak > 0 || castle.cells.some((c) => c.shield > 0);
+  if (!had) return;
+  castle.ward = 0;
+  castle.flak = 0;
+  for (const cell of castle.cells) if (cell.shield > 0) cell.shield = 0;
+  events.push({ type: 'swallow', side: 1 - p.side, x: p.x, y: p.y });
+}
+
+/** Having burst on their keep, the bubble drifts back to wrap your own. */
+function blowHome(state, p, events) {
+  if (p.side !== 0 && p.side !== 1) return;
+  const { castle } = state.sides[p.side];
+  const to = toWorld(castle, 0, -(BASE_H + (castle.rows * CELL_H) / 2));
+  const soap = copy(state, p);
+  Object.assign(soap, {
+    ...PLAIN_CHILD, kind: 'soap', dead: false, age: 0, leftOwn: true, tx: to.x, ty: to.y,
+    fx: p.x, fy: p.y, shield: p.shield * p.home,
+    secs: clamp(Math.hypot(to.x - p.x, to.y - p.y) / SOAP_SPEED, 0.5, 1.4),
+  });
+  if (addChild(state, soap)) events.push({ type: 'soap', x: p.x, y: p.y });
+}
+
+function stepSoap(state, p, events) {
+  p.age += DT;
+  const k = Math.min(1, p.age / p.secs);
+  const ease = k * k * (3 - 2 * k);
+  const x = p.fx + (p.tx - p.fx) * ease;
+  const y = p.fy + (p.ty - p.fy) * ease - Math.sin(k * Math.PI) * 190 + Math.sin(p.age * 9) * 7;
+  Object.assign(p, { vx: (x - p.x) / DT, vy: (y - p.y) / DT, x, y });
+  if (k < 1) return;
+  p.dead = true;
+  raiseShield(state, p, events);
+}
+
+/** Comes apart at the top of its arc, into three that go their own ways. */
+function comeApart(state, p, events) {
+  p.dead = true;
+  events.push({ type: 'split', x: p.x, y: p.y });
+  for (let i = 0; i < p.split; i++) {
+    const bit = copy(state, p);
+    Object.assign(bit, {
+      ...PLAIN_CHILD, kind: p.kind, dead: false, age: 0, size: 0.85, leftOwn: true,
+      vx: p.vx + (i - (p.split - 1) / 2) * SPLIT_APART, vy: i % 2 ? -110 : -50,
+      rings: state.fields.map((ring) => ring.id),
+    });
+    addChild(state, bit);
+  }
 }
 
 /** Frozen stone is brittle: it breaks more easily until the thrower's next turn is over. */
@@ -688,7 +981,7 @@ function flingCrackers(state, p, events) {
     const bit = copy(state, p);
     Object.assign(bit, {
       ...PLAIN_CHILD,
-      kind: 'cracker', dead: false, age: 0, size: 0.6, bursts: 0, pierce: 0, fuel: 0, pull: 0, leftOwn: true,
+      kind: 'cracker', dead: false, age: 0, size: 0.6, bursts: 0, pierce: 0, fuel: 0, pull: 0, leftOwn: true, steal: p.steal * 0.6,
       x, y, vx: (i - (p.bursts - 1) / 2) * 62 + range(state.rng, -26, 26), vy: -range(state.rng, 250, 420),
       gravity: 1.1, windMult: 0, dmg: p.dmg * 0.26, charDmg: p.charDmg * 0.34, radius: 22, crater: 3,
       rings: state.fields.map((ring) => ring.id),
@@ -770,7 +1063,7 @@ function stepDrake(state, p, events) {
     Object.assign(flame, {
       ...PLAIN_CHILD,
       kind: 'ember', dead: false, age: 0, size: 0.75, bursts: 0, vx: p.dir * 30, vy: 170, gravity: 1, windMult: 0,
-      fuel: 0, pull: 0, leftOwn: true, kindled: p.kindled, chill: p.chill,
+      fuel: 0, pull: 0, leftOwn: true, kindled: p.kindled, chill: p.chill, melt: p.melt,
       // What the rings gave the egg goes off once, with the first flame.
       cluster: p.dropped ? 0 : p.cluster, thunder: p.dropped ? 0 : p.thunder,
       rings: state.fields.map((ring) => ring.id),
@@ -817,12 +1110,13 @@ function arc(state, p, events) {
   });
   targets.sort((a, b) => a.d - b.d);
   let from = { x: p.x, y: p.y };
-  for (const t of targets.slice(0, p.bursts)) {
+  targets.slice(0, p.bursts).forEach((t, n) => {
+    const charge = p.ramp ? 0.5 + p.ramp * n : 0.65;
     events.push({ type: 'arc', from, to: t.at });
-    if (t.room !== undefined) damageCell(state, foe, t.room, p.dmg * 0.65, p.side, events, t.at, 'chain');
-    else damageHero(state, foe, t.hero, p.charDmg * 0.8 * (1 - 0.5 * cover(castle.cells[crew[t.hero].cell])), p.side, events);
+    if (t.room !== undefined) damageCell(state, foe, t.room, p.dmg * charge, p.side, events, t.at, 'chain');
+    else damageHero(state, foe, t.hero, p.charDmg * (charge + 0.15) * (1 - 0.5 * cover(castle.cells[crew[t.hero].cell])), p.side, events);
     from = t.at;
-  }
+  });
 }
 
 /** A pufferfish going off: spikes all round, past whatever it had already struck. */
@@ -839,7 +1133,7 @@ function flingSpikes(state, p, hit, events) {
     const spike = copy(state, p);
     Object.assign(spike, {
       ...PLAIN_CHILD,
-      kind: 'spike', dead: false, age: 0, life: 0.3, size: 0.7, bursts: 0, leftOwn: true,
+      kind: 'spike', dead: false, age: 0, life: 0.3, size: 0.7, bursts: 0, leftOwn: true, venom: p.venom,
       x: p.x + Math.cos(a) * 10, y: p.y + Math.sin(a) * 10, vx: Math.cos(a) * 560, vy: Math.sin(a) * 560,
       gravity: 0.5, windMult: 0, dmg: p.dmg * 0.4, charDmg: p.charDmg * 0.6, radius: 10, crater: 0,
       skip: [...skip], rings: state.fields.map((ring) => ring.id),
@@ -859,8 +1153,8 @@ export const hazardAt = (state, hazard) => (hazard.host === undefined
   : toWorld(state.sides[hazard.host].castle, hazard.lx, hazard.ly));
 
 /**
- * At the start of `side`'s turn: their acorns go off, and every spore cloud bites
- * whoever is standing in it. True if anything happened.
+ * At the start of `side`'s turn: their acorns go off and their thunderclouds strike, and
+ * the toadstools on their own keep bite and creep on. True if anything happened.
  */
 export function tickHazards(state, side, events) {
   let happened = false;
@@ -875,17 +1169,30 @@ export function tickHazards(state, side, events) {
       const at = hazardAt(state, z);
       // Only one that stuck to a keep goes off against it.
       explode(state, at.x, at.y, { radius: z.radius, dmg: z.dmg, charDmg: z.charDmg, crater: z.crater, source: z.side, kind: 'acorn', keeps: z.host !== undefined }, events);
+    } else if (z.type === 'cloud') {
+      if (z.side !== side) continue;
+      lightningStrike(state, { x: tallest(state.sides[z.host].castle, hazardAt(state, z).x), side: z.side, dmg: z.dmg, charDmg: z.charDmg }, events);
     } else {
-      eachInBlast(state, z.x, z.y, z.radius,
-        (s, i) => damageCell(state, s, i, z.dmg * 0.3, z.side, events, z, z.type),
-        (s, i, d, shelter) => damageHero(state, s, i, z.charDmg * 0.55 * (1 - 0.4 * shelter), z.side, events));
-      events.push({ type: 'spore', x: z.x, y: z.y, radius: z.radius });
+      if (z.host !== side) continue; // mushrooms grow on their own keep's time
+      creep(state, z, events);
     }
     z.ticks--;
     happened = true;
   }
   state.hazards = state.hazards.filter((z) => z.ticks > 0);
   return happened;
+}
+
+/** The middle of the highest column still standing: between equals, the one nearest `x`. */
+function tallest(castle, x) {
+  let best = null;
+  castle.cells.forEach((cell, i) => {
+    if (cell.hp <= 0) return;
+    const at = cellCentre(castle, i).x;
+    const d = Math.abs(at - x);
+    if (!best || cell.r > best.r || (cell.r === best.r && d < best.d)) best = { r: cell.r, d, x: at };
+  });
+  return best ? best.x : x;
 }
 
 /** A floor further down: false once there is nothing left beneath it. */
@@ -937,7 +1244,9 @@ export function repairCastle(state, side, x, y, amount, events) {
     // Flames are still put out: that is no repair.
     cell.burn = 0;
     cell.acid = 0;
+    for (const z of state.hazards) if (z.type === 'fungus' && z.host === side) z.rooms = z.rooms.filter((room) => room !== i);
   });
+  state.hazards = state.hazards.filter((z) => z.type !== 'fungus' || z.rooms.length);
   events.push(barred ? tooLate(x, y) : { type: 'repair', x, y, side, amount: total });
   return total;
 }
@@ -999,7 +1308,7 @@ function ellipseHit(o, x, y, pad) {
 }
 
 /** What a ward's shield cannot hold: a ghost, and a lantern that is only light. */
-export const PASSES_SHIELDS = new Set(['phantom', 'lantern']);
+export const PASSES_SHIELDS = new Set(['phantom', 'lantern', 'vortex']);
 
 /** Is there still a piece of wall at this spot of a room? Gaps let shots through. */
 export function solidAt(castle, cell, local) {
@@ -1705,10 +2014,18 @@ function hunt(state, p) {
 function dropComet(state, d) {
   const toward = d.side === 0 ? 1 : -1;
   const fall = { kind: 'meteor', gravity: 0.6, wind: 0, dmg: d.dmg, charDmg: d.charDmg, radius: d.radius, crater: d.crater, burn: d.burn };
-  const rock = makeProjectile(state, d.side, fall, d.x - toward * 70, Math.max(-420, d.y - 640), 0, 0);
+  const from = Math.max(-420, d.y - 640);
+  const rock = makeProjectile(state, d.side, fall, d.x - toward * 70, from, 0, 0);
   rock.vx = toward * 90;
   rock.vy = 520;
   rock.leftOwn = true;
+  if (d.pierce) {
+    // One with a mark to hit is dropped so as to arrive just there.
+    const g = GRAVITY * state.gravityMult * fall.gravity;
+    rock.x = d.x - rock.vx * ((Math.sqrt(rock.vy ** 2 + 2 * g * (d.y - from)) - rock.vy) / g);
+    rock.pierce = d.pierce;
+    rock.size = 1.5;
+  }
   rock.rings = state.fields.map((ring) => ring.id);
   addChild(state, rock);
 }
@@ -1812,6 +2129,10 @@ export function stepProjectile(state, p, events) {
     stepAshbird(state, p, events);
     return;
   }
+  if (p.kind === 'soap') {
+    stepSoap(state, p, events);
+    return;
+  }
   if (p.climb) {
     stepSaw(state, p, events);
     return;
@@ -1824,7 +2145,13 @@ export function stepProjectile(state, p, events) {
     stepRoller(state, p, events);
     return;
   }
+  const { puffed, pounce } = p;
   fly(state, p);
+  if (p.puffed && !puffed) {
+    Object.assign(p, { size: p.size * 1.6, radius: p.radius * 1.2 });
+    events.push({ type: 'puff', id: p.id, at: p.markAt ?? p.age, x: p.x, y: p.y, side: p.side });
+  }
+  if (pounce === 2 && !p.pounce) events.push({ type: 'pounce', x: p.x, y: p.y });
   if (p.clear > 0) p.clear -= DT;
   if (p.kind === 'bats' && p.age > 0.2 && (p.side === 0 || p.side === 1)) swoop(state, p);
   if (p.seek && p.age > 0.2) hunt(state, p);
@@ -1847,6 +2174,10 @@ export function stepProjectile(state, p, events) {
   if (hatches(p) && (p.side === 0 || p.side === 1)) {
     p.dead = true;
     hatch(state, p, events);
+    return;
+  }
+  if (splits(p)) {
+    comeApart(state, p, events);
     return;
   }
 

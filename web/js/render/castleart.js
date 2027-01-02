@@ -959,6 +959,32 @@ function hero_(ctx, castle, x, y, hero, i, opts) {
   });
 }
 
+/** Green bubbles rising off a poisoned hero. */
+function sickly(ctx, x, y, t, n) {
+  for (let i = 0; i < 4; i++) {
+    const k = (t * 0.8 + i * 0.27 + n * 0.4) % 1;
+    ctx.globalAlpha = 1 - k;
+    circle(ctx, x - 12 + i * 8 + Math.sin(t * 5 + i) * 2, y - k * 30, 2.2 + (i % 2) * 1.4);
+    inked(ctx, '#8fdc48', 1.2);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** A soft rim of fairy light round a room, with motes that wink. */
+function faerie(ctx, x, y, t, seed) {
+  ctx.save();
+  ctx.strokeStyle = `rgba(255,155,210,${0.55 + 0.25 * Math.sin(t * 4 + seed)})`;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(x + 3, y + 3, CELL_W - 6, CELL_H - 6);
+  for (let i = 0; i < 5; i++) {
+    const wink = Math.max(0, Math.sin(t * 3 + seed + i * 1.7));
+    if (!wink) continue;
+    star(ctx, x + 6 + noise(seed, i) * (CELL_W - 12), y + 6 + noise(seed, i + 9) * (CELL_H - 12), 2 + wink * 3, 4, 0.3);
+    inked(ctx, ['#ff9bd2', '#ffe066', '#9fe8ff'][i % 3], 0);
+  }
+  ctx.restore();
+}
+
 function room(ctx, castle, cell, index, occupants, opts, paint) {
   const { t, cutaway, selected } = opts;
   const half = (castle.cols * CELL_W) / 2;
@@ -1017,6 +1043,7 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
     hero_(ctx, castle, x, y, hero, i, opts);
     if (hero.stun > 0) frozenSolid(ctx, x + CELL_W / 2, y + CELL_H - 3, CELL_W - 18, CELL_H - 9, opts.t);
     if (hero.burn > 0) flame(ctx, x + CELL_W / 2, y + CELL_H - 6, 18, t, index);
+    if (hero.venom > 0) sickly(ctx, x + CELL_W / 2, y + CELL_H - 8, t, i);
   }
 
   if (!cutaway && !gone) front();
@@ -1031,6 +1058,8 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
     rect(ctx, x + 7, lid + 3, CELL_W - 14, 4, 'rgba(20,12,24,0.75)');
     rect(ctx, x + 7, lid + 3, (CELL_W - 14) * k, 4, k > 0.55 ? '#6fe05a' : k > 0.25 ? '#ffc43d' : '#ff5a4a');
   }
+  // Faerie dust: lit for all to see, walls or no walls.
+  if (cell.mark > 0 || occupants?.some(({ hero }) => hero.mark > 0)) faerie(ctx, x, y, t, seed);
   if (cell.burn > 0) {
     flame(ctx, x + 14, y + CELL_H - 2, 26, t, seed);
     flame(ctx, x + CELL_W - 16, y + CELL_H * 0.6, 19, t, seed + 4);

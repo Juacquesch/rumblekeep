@@ -8,6 +8,10 @@ import { ICE_TURNS } from './data/perks.js';
 import { shieldedFrom } from './ward.js';
 
 const CAVE_HURT = 30; // for being in a room as its walls come down
+export const FAERIE = 1.35; // how much harder whatever faerie dust has lit is hit
+const ASHES = 0.35; // the share of its health a phoenix comes back with
+/** Lit by faerie dust, and past the throw that lit it. */
+export const lit = (thing) => thing.mark > 0 && thing.mark < 3;
 
 export const newTally = () => ({
   shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, roomsSmashed: 0, heroesDefeated: 0, heroesLost: 0,
@@ -106,6 +110,7 @@ export function damageCell(state, side, index, amount, source, events, at, kind 
   if (shields) events.push({ type: 'gear', side, id: 'shields' });
   if (cell.acid > 0) total *= 1 + 0.6 * (1 - 0.18 * (castle.perks.buckets || 0));
   if (cell.brittle > 0 && source === 1 - side) total *= 1.35;
+  if (lit(cell) && source === 1 - side) total *= FAERIE;
   // A bubble shield soaks up what it can first.
   if (cell.shield > 0) {
     const soaked = Math.min(cell.shield, Math.round(total));
@@ -179,7 +184,8 @@ export function damageHero(state, side, index, amount, source, events) {
   const sheltered = s.castle.cells[hero.cell]?.shield > 0;
   const wool = s.castle.perks.wool || 0;
   if (wool) events.push({ type: 'gear', side, id: 'wool' });
-  let dealt = Math.min(hero.hp, Math.max(1, Math.round((sheltered ? amount / 2 : amount) * (1 - 0.07 * wool))));
+  const marked = lit(hero) && source === 1 - side ? FAERIE : 1;
+  let dealt = Math.min(hero.hp, Math.max(1, Math.round((sheltered ? amount / 2 : amount) * marked * (1 - 0.07 * wool))));
   const p = heroPos(s.castle, hero);
   // The horseshoe turns one knockout blow aside, and leaves a little to fight on with.
   const luck = s.castle.luck > 0 ? s.castle.perks.horseshoe || 0 : 0;
@@ -188,6 +194,15 @@ export function damageHero(state, side, index, amount, source, events) {
     const left = Math.min(hero.hp, 5 + 7 * luck);
     dealt = hero.hp - left;
     events.push({ type: 'lucky', side, x: p.x, y: p.y - 14 });
+  }
+  // A phoenix does not die the first time: it comes back out of its own ashes.
+  if (hero.type === 'phoenix' && !hero.risen && dealt >= hero.hp) {
+    const back = Math.round(hero.max * ASHES);
+    hero.risen = true;
+    hero.burn = 0;
+    dealt = Math.max(0, hero.hp - back);
+    hero.hp = back + dealt;
+    events.push({ type: 'ashes', side, x: p.x, y: p.y });
   }
   hero.hp -= dealt;
   events.push({ type: 'damage', x: p.x, y: p.y - 14, amount: dealt, side, target: 'hero', hero: hero.type });

@@ -16,6 +16,7 @@ const GROW_SPEED = 440; // how fast a thorn creeps across a floor
 const THORN_HOLD = 0.35; // stretched out from wall to wall, before it draws back
 const BURST_PACE = 0.36;
 const DRAW_BACK = 260; // how fast its ends pull in
+const REEL_PACE = 0.17; // seconds the anchor takes up a floor
 const TWIST_SPEED = 260;
 const BORE_STEP = 40; // how far the drill gets between two bites
 const BORE_SPEED = 250;
@@ -142,6 +143,38 @@ function stepThorn(state, p, events) {
   const s = grown ? (p.lo + p.hi) / 2 : p.hi;
   p.x = p.a.x + ((p.b.x - p.a.x) * s) / p.length;
   p.y = p.a.y + ((p.b.y - p.a.y) * s) / p.length;
+}
+
+// ---- The anchor reeled back ----
+
+/** The crab hauls the anchor back up, through whatever is over the room it broke into. */
+export function startReel(state, p, host, index) {
+  const { castle } = state.sides[host];
+  const reel = spawn(state, p, { kind: 'reel', host, col: index % castle.cols, row: Math.floor(index / castle.cols), wait: REEL_PACE * 1.6 });
+  if (reel) Object.assign(reel, cellCentre(castle, index));
+}
+
+function stepReel(state, p, events) {
+  p.age += DT;
+  p.wait -= DT;
+  const { castle } = state.sides[p.host];
+  const up = p.row + 1;
+  const index = up * castle.cols + p.col;
+  const open = up < castle.rows && !castle.cells[index].void;
+  // It creeps towards the next room, and past the last it comes away into the air.
+  const to = open ? cellCentre(castle, index) : { x: cellCentre(castle, p.row * castle.cols + p.col).x, y: p.y - 200 };
+  const k = Math.min(1, DT / Math.max(DT, p.wait));
+  p.x += (to.x - p.x) * k;
+  p.y += (to.y - p.y) * k;
+  if (p.wait > 0) return;
+  if (!open) {
+    p.dead = true;
+    return;
+  }
+  p.row = up;
+  p.wait = REEL_PACE;
+  events.push({ type: 'crush', x: to.x, y: to.y });
+  strikeRoom(state, p.host, index, p.dmg * p.reel, p.charDmg * p.reel, p.side, events, 'ball');
 }
 
 // ---- The whirlwind ----
@@ -432,4 +465,5 @@ export const ACTS = {
   latch: stepLatch,
   ant: stepAnt,
   galleon: stepGalleon,
+  reel: stepReel,
 };

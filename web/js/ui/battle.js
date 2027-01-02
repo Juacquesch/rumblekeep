@@ -9,7 +9,7 @@ import { guestLoadout } from '../core/guest.js';
 import { leaveRoom } from './screens/online.js';
 import { DT, MAX_ROUNDS, SUDDEN_DEATH_ROUND, FURY_MAX, clamp } from '../core/config.js';
 import {
-  createBattle, step, fire, skip, drive, forfeit, suddenDeath, OMENS, usableHeroes, favouriteCrew, strikeNow,
+  createBattle, step, fire, skip, drive, forfeit, suddenDeath, OMENS, usableHeroes, favouriteCrew, strikeNow, waitingShot,
 } from '../core/battle.js';
 import { syncSigils } from '../core/rings.js';
 import { planShot, planDrive, aiLoadout, aiNextSeed } from '../core/ai.js';
@@ -237,10 +237,9 @@ register('battle', (root, params) => {
   const cutawaySide = () => (controlsSide(state.active) && state.phase !== 'over' && c.turnDelay <= 0
     ? state.active : null);
   const hero = () => state.sides[state.active].crew[c.selected[state.active]];
-  /** True while a lantern of yours hangs there waiting for the word. */
+  /** True while a shot of yours (a hanging lantern, a drifting pufferfish) waits for the word. */
   const awaitingWord = () => state.phase === 'resolve' && !c.finished && !c.paused
-    && !!state.shot && controlsSide(state.shot.side)
-    && state.projectiles.some((p) => p.hovering && !p.dead && p.markAt === undefined);
+    && !!state.shot && controlsSide(state.shot.side) && !!waitingShot(state);
   const viewport = () => ({ W: canvas.clientWidth, H: canvas.clientHeight });
   /** How far you drag for full strength: a little shorter in a narrow window. */
   /** Frames both keeps, leaving room behind whoever is about to pull. */
@@ -435,7 +434,7 @@ register('battle', (root, params) => {
       handleEvent(scene.fx, ev, state);
       playEvent(ev);
       // Your friend's lantern is waiting to hear where yours struck.
-      if (ev.type === 'lance' && net && ev.side === mySide) net.send({ t: 'mark', id: ev.id, at: ev.at });
+      if ((ev.type === 'lance' || ev.type === 'puff') && net && ev.side === mySide) net.send({ t: 'mark', id: ev.id, at: ev.at });
       if (ev.type === 'turn' || ev.type === 'over') tools?.landed();
       if (ev.type === 'turn') {
         // Let the last blast be seen before the view moves on.
@@ -1048,7 +1047,8 @@ register('battle', (root, params) => {
       heroPortrait(m.type, 54),
       h('b', null, def.name),
       bar(m.hp / m.max, m.alive ? `${m.hp}` : 'down', m.hp / m.max > 0.55 ? 'good' : m.hp / m.max > 0.25 ? 'mid' : 'low'),
-      m.burn > 0 ? h('i', { class: 'status' }, 'burning') : m.stun > 0 ? h('i', { class: 'status ice' }, 'frozen') : null,
+      m.burn > 0 ? h('i', { class: 'status' }, 'burning') : m.stun > 0 ? h('i', { class: 'status ice' }, 'frozen')
+        : m.venom > 0 ? h('i', { class: 'status poison' }, 'poisoned') : null,
       h('span', { class: 'tip' }, h('b', null, [def.name, KINDS[def.kind].tag, ...def.tags].join(' · ')), def.desc));
     }));
   }
@@ -1109,7 +1109,7 @@ register('battle', (root, params) => {
     const s = state.sides[side];
     const key = [
       state.round, state.active, state.phase, live, c.selected.join(), c.fury,
-      state.sides.map((x) => `${castleHealth(x.castle).toFixed(3)}:${Math.round(x.fury)}:${x.crew.map((m) => `${m.hp}/${m.stun}/${m.burn}`).join()}`).join('|'),
+      state.sides.map((x) => `${castleHealth(x.castle).toFixed(3)}:${Math.round(x.fury)}:${x.crew.map((m) => `${m.hp}/${m.stun}/${m.burn}/${m.venom}/${m.cell}`).join()}`).join('|'),
       c.finished, c.hintStep,
     ].join('~');
     if (key !== c.hudKey) {

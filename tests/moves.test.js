@@ -251,7 +251,7 @@ test('the beam is not let off until the lantern has reached the keep', () => {
 // ---- What you see before you shoot ----
 
 test('the aim dots follow bounces and rolls, as the shot itself will', () => {
-  for (const def of HEROES.filter((h) => ['keg', 'hopper', 'roller', 'frost', 'saw'].includes(h.shot.kind))) {
+  for (const def of HEROES.filter((h) => ['keg', 'hopper', 'roller', 'frost', 'saw', 'mortar', 'chain', 'storm', 'vortex', 'spore', 'pinball', 'comet', 'puffer', 'bubble'].includes(h.shot.kind))) {
     const st = range(def.id);
     st.sides[1].castle.x = 3400;
     const move = aim(20, 0.45);

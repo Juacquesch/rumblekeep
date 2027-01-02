@@ -9,7 +9,7 @@ import { FIELDS } from './data/fields.js';
 import { distanceToCell } from './damage.js';
 import { solidAt, DRAKE_REACH, PASSES_SHIELDS } from './projectiles.js';
 import { meetsShield, shieldedFrom } from './ward.js';
-import { flightOf, fly, touchGround, rollStep, burrowStep, hatches, byKeep, lanternArrived } from './flight.js';
+import { flightOf, fly, touchGround, rollStep, burrowStep, hatches, splits, SPLIT_APART, byKeep, lanternArrived, puffUp } from './flight.js';
 import { unsupported } from './structure.js';
 import { cover, clampWall } from './walls.js';
 import { fire, resolveAll, shotSpec, muzzle, usableHeroes, drive } from './battle.js';
@@ -22,8 +22,8 @@ import { DIFFICULTY_BY_ID, DEFAULT_DIFFICULTY } from './data/difficulties.js';
  * Flies a shot without changing anything, to see where it would strike. A hopper
  * also reports the places it would go off on the way.
  */
-function traceShot(state, side, spec, origin, angle, speed) {
-  const ball = { size: 1, ...flightOf(spec, origin.x, origin.y, angle, speed) };
+function traceShot(state, side, spec, origin, angle, speed, from) {
+  const ball = from || { size: 1, ...flightOf(spec, origin.x, origin.y, angle, speed), foe: 1 - side };
   const hops = [];
   let leftOwn = false;
   let haunt = 0;
@@ -49,6 +49,15 @@ function traceShot(state, side, spec, origin, angle, speed) {
     if (x < -200 || x > WORLD_W + 200 || y > WORLD_H) return null;
     // An egg cracks at the top of its arc, and what matters from there is the hatchling.
     if (hatches(ball)) return { ...end('strafe'), dir: Math.sign(ball.vx) || 1 };
+    // What comes apart there is followed piece by piece: the middle one, and the others as it were hops.
+    if (splits(ball)) {
+      const pieces = Array.from({ length: spec.split }, (_, k) => traceShot(state, side, spec, origin, angle, speed, {
+        ...ball, split: 0, age: 0, vx: ball.vx + (k - (spec.split - 1) / 2) * SPLIT_APART, vy: k % 2 ? -110 : -50,
+      })).filter(Boolean);
+      if (!pieces.length) return null;
+      const main = pieces[pieces.length >> 1];
+      return { ...main, hops: [...hops, ...pieces.filter((q) => q !== main && (q.type === 'room' || q.type === 'hero'))] };
+    }
     if (ball.lit && ball.fuse <= 0) return end('terrain');
     if (spec.kind === 'lantern' && ball.age > 0.3 && lanternArrived(foe, x, y, ball.vy)) return end('hover');
     for (let s = 0; s < 2; s++) {
@@ -188,13 +197,40 @@ function columnWorth(state, side, spec, hit, skill) {
   return best;
 }
 
+/**
+ * The best places for a pufferfish to puff up on its way past: straight above whatever
+ * stands in their keep. Each is a throw of its own, with the spot to name.
+ */
+function traceDrops(state, side, spec, origin, angle, speed) {
+  const { castle } = state.sides[1 - side];
+  const roof = castle.y - castleHeight(castle);
+  const columns = [];
+  for (let col = 0; col < castle.cols; col++) {
+    if (castle.cells.some((c) => c.c === col && c.hp > 0)) columns.push(castle.x + (col - (castle.cols - 1) / 2) * CELL_W);
+  }
+  const out = [];
+  for (const x of columns) {
+    const ball = { size: 1, ...flightOf(spec, origin.x, origin.y, angle, speed), foe: 1 - side };
+    for (let i = 0; i < 600 && (x - ball.x) * ball.dir > 0; i++) {
+      fly(state, ball);
+      if (ball.y >= heightAt(state.h, ball.x)) break;
+    }
+    // Only from above their roofs: lower down it would have struck a wall on the way.
+    if ((x - ball.x) * ball.dir > 0 || ball.y > roof - 20 || ball.age < 0.2) continue;
+    puffUp(ball);
+    const hit = traceShot(state, side, spec, origin, angle, speed, ball);
+    if (hit) out.push({ ...hit, mark: x });
+  }
+  return out;
+}
+
 /** What a shot that ends here is likely to be worth, follow-ups included. */
 function estimate(state, side, spec, hit, skill) {
   const me = state.sides[side].castle;
   const foe = state.sides[1 - side];
   // Stopped by their shield, or going off on the wrong side of it.
   if (hit.type === 'ward') return -30;
-  if (hit.type !== 'hover' && shieldedFrom(foe.castle, hit.x, hit.y)) return -15;
+  if (hit.type !== 'hover' && !PASSES_SHIELDS.has(spec.kind) && shieldedFrom(foe.castle, hit.x, hit.y)) return -15;
   if (hit.type === 'strafe') {
     // How much flying is left to do before the roof, if it is heading that way at all.
     const half = castleWidth(foe.castle) / 2;
@@ -222,6 +258,7 @@ function estimate(state, side, spec, hit, skill) {
     if (nearOwn) {
       let need = 0;
       for (const c of me.cells) need += Math.min(c.max - c.hp, spec.repair || spec.heal * 0.6);
+      if (spec.harden && !noHealing(state)) need += 24 * spec.harden; // a room built up is worth having
       if (spec.heal) {
         for (const h of state.sides[side].crew) if (h.alive) need += 2 * Math.min(h.max - h.hp, spec.heal);
       }
@@ -249,14 +286,18 @@ function estimate(state, side, spec, hit, skill) {
     acid: upstairs ? spec.dmg * 0.6 * Math.min(spec.drip || 0, hit.row) : 0,
     phoenix: struck ? spec.dmg * (spec.reborn || 0) : 0,
     drill: hit.type === 'terrain' ? (off < span + 30 ? 35 : 0) : spec.dmg * 0.5, // a pit, or a bore
-    storm: off < span ? spec.dmg * 1.6 : 0,
+    storm: off < span ? spec.dmg * (1.6 + (spec.cloud || 0) * 1.2) : 0,
     hive: off < span + 90 ? spec.charDmg * spec.bursts * 0.6 : 0,
     comet: off < span + 160 ? spec.dmg * spec.bursts * 0.4 : 0,
     vortex: hit.type !== 'terrain' && off < span + 60 ? spec.dmg * spec.bursts * 1.6 : 0,
-    chain: off < span + 60 ? spec.dmg * spec.bursts * 0.6 : 0,
-    puffer: off < span + 40 ? spec.dmg * 0.8 : 0,
-    spore: off < span + 50 ? spec.charDmg * spec.linger * 0.8 : 0,
-    anchor: off < span + 50 ? 30 : 0,
+    chain: off < span + 60 ? spec.dmg * spec.bursts * 0.9 : 0,
+    puffer: off < span + 40 ? spec.dmg * 0.8 + (spec.venom && struck ? 20 : 0) : 0,
+    spore: off < span + 50 ? (spec.charDmg + spec.dmg) * (spec.fungus || 0) : 0,
+    anchor: off < span + 50 ? 30 + (spec.reel && upstairs ? 0 : spec.dmg * (spec.reel || 0) * 2) : 0,
+    pixie: struck ? 14 : 0,
+    roller: struck && !foe.castle.wheels.hover ? (spec.knock || 0) * foe.castle.base * 1.5 : 0,
+    bubble: struck && !nearOwn ? (spec.shield || 0) * (spec.home || 0) * 0.6 : 0,
+    egg: struck && spec.melt ? 30 : 0,
     saw: hit.type === 'room' && off < span + 40 ? spec.dmg * Math.min(2, hit.rows - 1 - hit.row) * 0.8 : 0,
   };
   score += follow[spec.kind] || 0;
@@ -266,9 +307,11 @@ function estimate(state, side, spec, hit, skill) {
 
 function snapshot(state) {
   return state.sides.map((s) => ({
-    cells: s.castle.cells.map((c) => ({ hp: c.hp, burn: c.burn, acid: c.acid, shield: c.shield || 0, brittle: c.brittle || 0 })),
-    heroes: s.crew.map((h) => ({ hp: h.hp, alive: h.alive, stun: h.stun })),
+    cells: s.castle.cells.map((c) => ({ hp: c.hp, max: c.max, burn: c.burn, acid: c.acid, shield: c.shield || 0, brittle: c.brittle || 0, mark: c.mark || 0 })),
+    heroes: s.crew.map((h) => ({ hp: h.hp, alive: h.alive, stun: h.stun, venom: h.venom || 0, mark: h.mark || 0, cover: cover(s.castle.cells[h.cell]) })),
     x: s.castle.x,
+    fury: s.fury,
+    guard: (s.castle.ward || 0) + (s.castle.flak || 0),
     mounts: s.castle.mounts.map((m) => m.hp),
     frozen: s.castle.frozen,
     rooted: s.castle.rooted,
@@ -289,7 +332,11 @@ function evaluate(before, after, side, state, skill) {
       if (b.castle.cells[i].burn > cell.burn) score += sign * 7;
       if (b.castle.cells[i].acid > cell.acid) score += sign * 6;
       if ((b.castle.cells[i].brittle || 0) > cell.brittle) score += sign * 6;
+      if ((b.castle.cells[i].mark || 0) > cell.mark) score += sign * 5;
+      // Walls built up, or melted down, as against merely broken.
+      if (b.castle.cells[i].max !== cell.max) score += (b.castle.cells[i].max - cell.max) * (s === side ? 0.8 : -0.6);
       if (s === side) score += Math.max(0, (b.castle.cells[i].shield || 0) - cell.shield) * 0.3;
+      else score += Math.max(0, cell.shield - (b.castle.cells[i].shield || 0)) * 0.2;
     });
     a.mounts.forEach((hp, i) => {
       const now = b.castle.mounts[i].hp;
@@ -303,7 +350,14 @@ function evaluate(before, after, side, state, skill) {
       score += lost > 0 ? sign * 2 * lost * k : (s === side ? -lost * 1.8 * mend : 0);
       if (!now.alive) score += sign * 85 * k;
       if (now.stun > hero.stun) score += sign * 18;
+      if ((now.venom || 0) > hero.venom) score += sign * 24 * k;
+      if ((now.mark || 0) > hero.mark) score += sign * 10 * k;
+      // Dragged or scared out into the open.
+      const bared = hero.cover - cover(b.castle.cells[now.cell]);
+      if (now.alive && bared > 0.2) score += sign * 22 * bared;
     });
+    score += (b.fury - a.fury) * (s === side ? 0.35 : -0.25);
+    score += (a.guard - (b.castle.ward || 0) - (b.castle.flak || 0)) * (s === side ? 0 : 20);
     if (s !== side) {
       if (b.castle.frozen > a.frozen) score += 14;
       if (b.castle.rooted > a.rooted) score += 14;
@@ -350,10 +404,13 @@ export function* planShot(state, { skill, hand = DIFFICULTY_BY_ID[DEFAULT_DIFFIC
     const tryAim = (elevation, power, facing) => {
       const angle = elevationToAngle(facing, elevation);
       const origin = muzzle(state, side, member, angle);
-      const hit = traceShot(state, side, spec, origin, angle, spec.speed * power);
-      if (!hit) return;
-      const rough = estimate(state, side, spec, hit, skill); // a lantern's estimate also names its spot
-      found.push({ crew: index, angle, power, hit, rough, mark: hit.mark });
+      const hits = [traceShot(state, side, spec, origin, angle, spec.speed * power)];
+      if (spec.puffs && facing === me.castle.facing) hits.push(...traceDrops(state, side, spec, origin, angle, spec.speed * power));
+      for (const hit of hits) {
+        if (!hit) continue;
+        const rough = estimate(state, side, spec, hit, skill); // a lantern's estimate also names its spot
+        found.push({ crew: index, angle, power, hit, rough, mark: hit.mark });
+      }
     };
     const deg = Math.PI / 180;
     if (spec.kind === 'beam') {
@@ -452,13 +509,10 @@ export function planDrive(state, { skill, rng }) {
   const right = heightAt(state.h, castle.x + 150);
   const inHole = here - Math.min(left, right) > 45;
   const hurt = castle.cells.some((c) => c.hp < c.max);
-  // A spore cloud over the keep is worth driving out of.
-  const cloud = state.hazards.find((z) => z.type === 'spore' && Math.abs(z.x - castle.x) < z.radius + halfSpan(castle));
-  if (!inHole && !cloud && !(hurt && chance(rng, 0.2 + 0.4 * skill))) return 0;
+  if (!inHole && !(hurt && chance(rng, 0.2 + 0.4 * skill))) return 0;
   let dir = chance(rng, 0.5) ? 1 : -1;
   if (inHole) dir = left < right ? -1 : 1;
-  else if (cloud) dir = castle.x >= cloud.x ? 1 : -1;
-  return dir * (cloud ? castle.wheels.drive : range(rng, 40, castle.wheels.drive));
+  return dir * range(rng, 40, castle.wheels.drive);
 }
 
 export function applyDrive(state, distance) {

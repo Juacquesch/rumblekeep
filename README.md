@@ -17,6 +17,7 @@ Needs macOS 13 or later, Apple silicon or Intel.
 | Aim and fire | Press on or near your hero, drag back, then let go. Dots show the start of the flight: the harder you pull, the further apart they lie. Your last throw stays as hollow dots to match. A plain click does not fire |
 | Cancel a shot | Right-click or Esc |
 | Fire Glim's beam | Click, or press Space, while the lantern sweeps. Left alone, it fires after six seconds |
+| Puff up Bloop | Click, or press Space, while the fish is in the air. Left alone, it bursts where it lands |
 | Pick a hero | Click them or their card, or press 1 to 9 and 0, or Tab. A new turn keeps whoever you threw with; a battle starts on your most used |
 | Drive your keep | Arrow buttons, or A and D, before you shoot |
 | Look around | Drag the sky or ground (or right-drag) to pan, scroll or pinch to zoom, C shows both keeps |
@@ -43,42 +44,42 @@ Pick one before a battle. They differ in who wins when both keeps still stand af
 | Hero | Creature | Rarity | Their shot |
 | --- | --- | --- | --- |
 | Brom | Ogre Cannoneer | common | A wrecking ball that goes on down through the two floors under the room it hits. |
-| Wren | Pixie | common | A spray of five motes of pixie dust that drift on the wind. |
-| Quill | Porcupine | rare | Eight quills flicked down the very same path, so the later ones slip through the first gap. |
+| Wren | Pixie | common | A spray of pixie dust that marks what it touches with faerie fire: it takes a third more harm on your next turn. |
+| Quill | Porcupine | rare | A stream of quills down one path, ending in a great barbed one that drives through the hole. |
 | Sorrel | Fox Archer | common | A quick flat arrow that hits harder the farther it has flown. A dead hit on a hero is a bullseye. |
 | Joss | Boomerang Joey | common | A bladed boomerang that saws through a whole floor, turns, and saws through it again. |
 | Clover | Bomb Bunny | common | A carrot bomb that goes off, springs up and comes down again: three bangs along the roofs. |
-| Bandit | Firework Raccoon | common | A firework that flies dead straight, drops hard and throws off hopping crackers. |
+| Bandit | Firework Raccoon | common | A firework that drops hard, scatters crackers and picks their pocket of Royal Fury. |
 | Sela | Caped Marksman | rare | A laser from the eyes that burns through one room and into the next. |
 | Pippa | Goblin Bombardier | rare | A lit keg that bounces off walls, roofs and hills before one huge bang. |
 | Tock | Mole Tinker | rare | A drill that bores on into a keep, or digs the ground from under its wheels. |
 | Hemlock | Toad Alchemist | rare | A flask of acid that weakens rooms, then eats down through the floors on your next turns. |
 | Ivy | Sapling Druid | rare | A thorn that grows along a floor and bursts from both ends inwards. At home it heals your heroes. |
-| Pim | Snowball Penguin | rare | A snowball that rolls along the ground into the foot of the keep. |
+| Pim | Snowball Penguin | rare | A rolling snowball that throws the whole keep into the air when it hits the foot. |
 | Bodil | Bear Beekeeper | rare | A hive that bursts into six bees, which go looking for heroes. |
-| Bloop | Pufferfish | rare | Floats over and bursts, flinging spikes all round. |
-| Nutmeg | Acorn Squirrel | rare | A ticking acorn that sticks, and goes off when your next turn begins. |
-| Pinch | Anchor Crab | rare | An anchor that stops at the top of its arc, drops through the roof and hauls the keep in. |
+| Bloop | Pufferfish | rare | Drifts over; click, or press Space, and it puffs up and drops. Its venom halves a hero's next turn. |
+| Nutmeg | Acorn Squirrel | rare | One acorn that splits into three. All of them go off when your next turn begins. |
+| Pinch | Anchor Crab | rare | An anchor that drops through the roof, is reeled back up through the floors and hauls the keep in. |
 | Vesper | Vampire Bat | rare | Three bats that swerve at heroes, cling and bite, and heal yours with the harm they do. |
 | Dusty | Sandworm | rare | Burrows on after landing and comes up through the floors of the keep. |
-| Mortimer | Gnome Mason | epic | Mortar that repairs your keep, or raises a rampart just ahead of it. |
-| Ignatius | Imp Pyromancer | epic | Three fireballs whose fire climbs to the next room. |
+| Mortimer | Gnome Mason | epic | Wet cement that repairs your keep and sets one room a material stronger, or raises a rampart. |
+| Ignatius | Imp Pyromancer | epic | Three twining fireballs. All three into one room and it flashes over. |
 | Yrsa | Yeti Frostweaver | epic | Three ice lances that skip, freeze wheels, stun, and leave rooms brittle. |
 | Zephyr | Gale Djinn | epic | A whirlwind that tears the top room off every tower and shoves the keep. |
-| Mirela | Star Cat | epic | A star that breaks in and ricochets from room to room. |
-| Wisp | Little Ghost | epic | Passes through walls and finds whoever is hiding. |
-| Zizi | Spark Eel | epic | A spark that arcs on to three more targets. |
-| Shelby | Shield Turtle | epic | A bubble that shields your own rooms for three turns. |
+| Mirela | Star Cat | epic | A star that stops, crouches, pounces on a hero it can see and bats on from room to room. |
+| Wisp | Little Ghost | epic | Blinks through walls to whoever is hiding, and frightens those nearby into the most broken room. |
+| Zizi | Spark Eel | epic | Wriggles over and arcs on to three more targets, each jump harder than the last. |
+| Shelby | Shield Turtle | epic | A bubble that shields your keep. Thrown at them, it bursts and then floats home to shield you. |
 | Timber | Buzzsaw Beaver | epic | A saw blade that climbs the wall, cutting three rooms. Short of rooms, it saws down the next tower. |
 | Marlo | Otter Captain | epic | A ship in a bottle. Where it breaks, a galleon rises and fires three cannons straight down. |
 | Tansy | Ant Shepherd | epic | A jar of fire ants that march to five rooms and go off one after another. |
 | Glim | Lamplighter | epic | A lantern that sweeps their keep. Click, or press Space, and it burns a beam down that column. |
-| Morel | Mushroom Witch | epic | A spore cloud that keeps gnawing for three turns. |
-| Kaz | Drake Whelp | legendary | An egg whose hatchling flies on and rains fire along the roof. |
-| Thora | Storm Unicorn | legendary | Lightning straight down through the floors. |
-| Ember | Little Phoenix | legendary | A firebird that bores through two rooms, then loops back for a second strike. |
-| Oona | Comet Owl | legendary | A small flare, then meteors all along either side of it. |
-| Nox | Void Jelly | legendary | A hole in the sky that grinds, then drags the keep in. |
+| Morel | Mushroom Witch | epic | Toadstools that bite and creep from room to room until they are repaired away. |
+| Kaz | Drake Whelp | legendary | An egg whose hatchling rains fire along the roof and melts its walls a material. |
+| Thora | Storm Unicorn | legendary | A zigzag orb, lightning through three floors, and a cloud that strikes again next turn. |
+| Ember | Little Phoenix | legendary | A firebird that strikes twice. Once a battle, Ember rises from the ashes instead of falling. |
+| Oona | Comet Owl | legendary | A comet that glides and stoops, meteors round the flare, and one for the nearest hero. |
+| Nox | Void Jelly | legendary | A jelly that swallows shields and guards, then grinds and drags the keep in. |
 
 **Choosing your crew.** The **Heroes** screen shows your keep, opened, beside a list of every hero and the details of whoever you click, in the list or in their room. Show the list all at once, by rarity, or by type: wall breakers, hero hunters, heal and protect, and control. Tags on each row say what a hero's shot does. Press **+** to bring a hero along and the tick to send them home; when the keep is full you pick who makes way. To choose where they stand, drag them onto a room or click an empty one. The war room and Local PvP work the same way.
 

@@ -170,7 +170,7 @@ export function buildCrew(loadout, castle, side) {
     const max = Math.round(CHAR_HP * heroToughness(m.level));
     return {
       id: `${side}-${i}`, type: def.id, level: m.level, hp: max, max,
-      cell: m.row * castle.cols + gridCol(castle, m.col), alive: true, stun: 0, burn: 0, revealed: false,
+      cell: m.row * castle.cols + gridCol(castle, m.col), alive: true, stun: 0, burn: 0, venom: 0, mark: 0, revealed: false,
     };
   });
 }

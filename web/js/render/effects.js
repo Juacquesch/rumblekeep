@@ -26,12 +26,12 @@ const PALETTES = {
   hopper: ['#ffd23f', '#ff9a2a', '#8fe07a'],
   acorn: ['#ffe0a0', '#ff8a2a', '#9a5a2a'],
 };
-const NO_TRAIL = new Set(['thorn', 'ant', 'galleon', 'latch', 'maw', 'twister']);
+const NO_TRAIL = new Set(['thorn', 'ant', 'galleon', 'latch', 'maw', 'twister', 'reel']);
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export function createEffects() {
   // `masks` and `roofs` remember how each keep looked a frame ago; `late` holds back what is about to fall.
-  return { parts: [], shake: 0, flash: 0, masks: new WeakMap(), roofs: new WeakMap(), late: new WeakMap() };
+  return { parts: [], shake: 0, flash: 0, lifts: [0, 0], masks: new WeakMap(), roofs: new WeakMap(), late: new WeakMap() };
 }
 
 const MAX_CHUNKS_A_FRAME = 120;
@@ -597,6 +597,76 @@ export function handleEvent(fx, ev, state) {
     case 'vine':
       floatText(fx, ev.x, ev.y - 44, 'Take root!', '#b6f06a', 24);
       break;
+    // ---- each hero's own trick ----
+    case 'lit':
+      for (const at of ev.points) {
+        burst(fx, 5, at.x, at.y, () => ({ type: 'spark', x: at.x + rand(-22, 22), y: at.y + rand(-20, 20), vx: rand(-20, 20), vy: rand(-60, -10), g: 40, life: rand(0.6, 1.2), color: ['#ff9bd2', '#ffe066', '#9fe8ff'][Math.floor(rand(0, 3))], size: rand(2, 4) }));
+      }
+      // Said once for the whole volley, not once a mote.
+      if (!fx.parts.some((p) => p.text === 'Faerie fire!')) floatText(fx, ev.x, ev.y - 40, 'Faerie fire!', '#ffb8e4', 22);
+      break;
+    case 'steal':
+      floatText(fx, ev.x, ev.y - 34, `Nabbed ${ev.amount} fury`, '#ffd23f', 20);
+      burst(fx, 8, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(60, 150), vy: Math.sin(a) * rand(60, 150) - 80, g: 420, life: rand(0.35, 0.7), color: '#ffd23f', size: rand(2.5, 4) }));
+      break;
+    case 'flashover':
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.4, size: 110, color: '#ffb13d' });
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.45, size: 120, color: '#ff6a2a' });
+      floatText(fx, ev.x, ev.y - 50, 'Flashover!', '#ff9a3d', 28);
+      fx.shake = Math.max(fx.shake, 14);
+      break;
+    case 'harden':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.5, size: 44, color: '#e8d3a0' });
+      floatText(fx, ev.x, ev.y - 34, 'Built up!', '#e8d3a0', 22);
+      break;
+    case 'heave':
+      fx.lifts[ev.side] = HEAVE_SECONDS;
+      floatText(fx, ev.x, ev.y - 150, 'Heave ho!', '#dff3ff', 28);
+      burst(fx, 24, ev.x, ev.y, () => ({ type: 'debris', x: ev.x + rand(-130, 130), vx: rand(-120, 120), vy: rand(-340, -80), g: 800, life: rand(0.5, 1.1), color: Math.random() < 0.5 ? '#ffffff' : biome.ground.soil, size: rand(5, 10) }));
+      fx.shake = Math.max(fx.shake, 18);
+      break;
+    case 'venom':
+      floatText(fx, ev.x, ev.y - 34, 'Poisoned!', '#b6f06a', 22);
+      burst(fx, 8, ev.x, ev.y, () => ({ type: 'puff', x: ev.x + rand(-14, 14), y: ev.y + rand(-14, 14), vy: rand(-40, -10), life: rand(0.5, 1), size: rand(5, 10), color: 'rgba(140,220,70,0.65)' }));
+      break;
+    case 'puff':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.35, size: 40, color: '#ffe9a8' });
+      floatText(fx, ev.x, ev.y - 34, 'Puff!', '#ffe9a8', 22);
+      break;
+    case 'pounce':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.3, size: 36, color: '#c9a8ff' });
+      break;
+    case 'flee':
+      add(fx, { type: 'ring', x: ev.from.x, y: ev.from.y, life: 0.35, size: 30, color: '#d8efff' });
+      for (let i = 1; i < 7; i++) add(fx, { type: 'puff', x: ev.from.x + ((ev.to.x - ev.from.x) * i) / 7, y: ev.from.y + ((ev.to.y - ev.from.y) * i) / 7, life: 0.5, size: 9, color: 'rgba(225,240,255,0.6)', t: -i * 0.03 });
+      floatText(fx, ev.to.x, ev.to.y - 34, 'Eek!', '#d8efff', 22);
+      break;
+    case 'cloud':
+      floatText(fx, ev.x, ev.y - 30, 'The storm stays…', '#c9bcff', 20);
+      break;
+    case 'fungus':
+      burst(fx, 7, ev.x, ev.y, () => ({ type: 'puff', x: ev.x + rand(-22, 22), y: ev.y + rand(-16, 20), vy: rand(-34, -6), life: rand(0.5, 1.1), size: rand(4, 9), color: 'rgba(196,140,230,0.6)' }));
+      break;
+    case 'spotted':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.6, size: 40, color: '#fff2a8' });
+      floatText(fx, ev.x, ev.y - 38, 'Spotted!', '#fff2a8', 20);
+      break;
+    case 'melt':
+      burst(fx, 12, ev.x, ev.y, () => ({ type: 'spark', x: ev.x + rand(-22, 22), y: ev.y + rand(-22, 10), vx: rand(-15, 15), vy: rand(10, 90), g: 300, life: rand(0.35, 0.8), color: Math.random() < 0.5 ? '#ffd23f' : '#ff6a2a', size: rand(2.5, 5) }));
+      floatText(fx, ev.x, ev.y - 30, 'Melted!', '#ffb13d', 20);
+      break;
+    case 'swallow':
+      for (let i = 0; i < 3; i++) add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.35 + i * 0.12, size: 90 - i * 24, color: '#d9c4ff' });
+      floatText(fx, ev.x, ev.y - 60, 'Swallowed!', '#d9c4ff', 26);
+      break;
+    case 'ashes':
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.6, size: 90, color: '#ffb13d' });
+      burst(fx, 26, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(40, 190), vy: Math.sin(a) * rand(40, 190) - 120, g: 120, life: rand(0.6, 1.3), color: ['#ffd23f', '#ff8a2a', '#ff4d2a'][Math.floor(rand(0, 3))], size: rand(2.5, 5.5) }));
+      floatText(fx, ev.x, ev.y - 56, 'Risen from the ashes!', '#ffb13d', 26);
+      break;
+    case 'soap':
+      floatText(fx, ev.x, ev.y - 34, 'Homeward!', '#d8f4ff', 20);
+      break;
     case 'twist':
       burst(fx, 12, ev.x, ev.y, (a) => ({
         type: 'debris', vx: Math.cos(a) * rand(60, 190), vy: rand(-380, -120), g: 800, life: rand(0.5, 1.1),
@@ -647,8 +717,14 @@ export function handleEvent(fx, ev, state) {
   }
 }
 
+const HEAVE_SECONDS = 0.6;
+
+/** How high off the ground a thrown keep is just now: for drawing only. */
+export const liftOf = (fx, side) => (fx.lifts[side] > 0 ? Math.sin((1 - fx.lifts[side] / HEAVE_SECONDS) * Math.PI) * 54 : 0);
+
 export function updateEffects(fx, dt) {
   const landed = [];
+  fx.lifts = fx.lifts.map((left) => Math.max(0, left - dt));
   fx.shake = Math.max(0, fx.shake - dt * 36);
   fx.flash = Math.max(0, fx.flash - dt * 1.6);
   for (const p of fx.parts) {
