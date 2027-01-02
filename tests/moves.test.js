@@ -5,7 +5,8 @@ import { createBattle, fire, step, strikeNow, previewPath } from '../web/js/core
 import { HEROES } from '../web/js/core/data/heroes.js';
 import { DT, CELL_W, CELL_H, BASE_H } from '../web/js/core/config.js';
 import { KEG_FUSE, HOVER_MAX, LANTERN_SETTLE } from '../web/js/core/flight.js';
-import { keepSpan } from '../web/js/core/castle.js';
+import { keepSpan, cellRect, toLocal } from '../web/js/core/castle.js';
+import { startAnts } from '../web/js/core/acts.js';
 import { block } from '../web/js/core/shape.js';
 import { packState, validState } from '../web/js/net/snapshot.js';
 
@@ -92,11 +93,38 @@ test('a broken bottle raises a galleon that fires three cannons downwards', () =
   assert.ok(roomsHurt(st.sides[1]) >= 3);
 });
 
-test('ants scatter to rooms of their own and go off one after another', () => {
+test('ants walk to spots of their own and go off one after another', () => {
   const { events } = find('anteater', (e) => blasts(e, 'ant').length === 5);
   const pops = blasts(events, 'ant');
-  assert.equal(new Set(pops.map((e) => `${Math.round(e.x / CELL_W)},${Math.round(e.y / 20)}`)).size, 5);
-  for (let i = 1; i < pops.length; i++) assert.ok(pops[i].when > pops[i - 1].when);
+  assert.equal(new Set(pops.map((e) => `${Math.round(e.x / 20)},${Math.round(e.y / 20)}`)).size, 5);
+  for (let i = 1; i < pops.length; i++) assert.ok(pops[i].when - pops[i - 1].when > 0.25);
+  const out = events.find((e) => e.type === 'antsout').when;
+  assert.ok(pops[0].when - out > 0.7, 'time to watch them walk');
+  assert.ok(pops.at(-1).when - out < 4.5, 'and never long enough to annoy');
+});
+
+test('ants stop anywhere on a keep, not only in the middle of a room', () => {
+  const st = range('anteater');
+  const { castle } = st.sides[1];
+  const spots = [];
+  for (let seed = 1; seed <= 12; seed++) {
+    const run = structuredClone(st);
+    run.rng.s = (run.rng.s + seed * 7919) >>> 0;
+    assert.ok(fire(run, aim(45, 0.5), []).ok);
+    const [jar] = run.projectiles;
+    startAnts(run, Object.assign(jar, { x: castle.x, y: castle.y - 200 }), 1, []);
+    spots.push(...run.projectiles.filter((p) => p.kind === 'ant').map((p) => toLocal(castle, p.tx, p.ty)));
+  }
+  const rects = castle.cells.filter((c) => c.hp > 0).map((c) => cellRect(castle, c));
+  const within = (p) => rects.find((r) => p.x >= r.x0 - 0.01 && p.x <= r.x1 + 0.01 && p.y >= r.y0 - 0.01 && p.y <= r.y1 + 0.01);
+  assert.ok(spots.length >= 50);
+  assert.ok(spots.every(within), 'every spot is on the keep');
+  const edge = (p) => {
+    const r = within(p);
+    return Math.min(p.x - r.x0, r.x1 - p.x, p.y - r.y0, r.y1 - p.y);
+  };
+  assert.ok(spots.some((p) => edge(p) < 5), 'some on a join');
+  assert.ok(spots.some((p) => edge(p) > 18), 'some in the middle');
 });
 
 test('a jar that misses lets no ants out', () => {

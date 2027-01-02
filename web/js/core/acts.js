@@ -3,13 +3,13 @@
 // it without knowing what it is.
 import { DT, CELL_W, clamp } from './config.js';
 import { cellCentre, heroPos, castleHeight, keepSpan, toLocal, toWorld, cellRect } from './castle.js';
-import { damageCell, damageHero, explode, strikeRoom, popBalloons } from './damage.js';
+import { damageCell, damageHero, explode, strikeRoom, strikeSpot, popBalloons } from './damage.js';
 import { heightAt, carve } from './terrain.js';
 import { cover } from './walls.js';
 import { spawn } from './spawn.js';
 import { sweepX, HOVER_MAX, HOVER_LIFT, LANTERN_SETTLE } from './flight.js';
 import { noHealing } from './verdict.js';
-import { int } from './rng.js';
+import { int, range } from './rng.js';
 
 const FALL_PACE = 0.24; // seconds the wrecking ball takes from floor to floor
 const GROW_SPEED = 440; // how fast a thorn creeps across a floor
@@ -21,7 +21,12 @@ const TWIST_SPEED = 260;
 const BORE_STEP = 40; // how far the drill gets between two bites
 const BORE_SPEED = 250;
 const MAW_PACE = 0.22; // seconds the worm's head takes from floor to floor
-const ANT_SPEED = 230;
+const ANT_SPEED = 105; // a steady walk
+const ANT_PATIENCE = 2.6; // seconds: a long way is taken at a trot, so nobody is kept waiting
+const ANT_FILE = 0.16; // between one climbing out of the jar and the next
+const ANT_SETTLE = 0.35; // on its spot before it goes off
+const ANT_APART = 0.3; // between one going off and the next
+const ANT_REACH = 26;
 const BITE_PACE = 0.22;
 const SHIP_RISE = 0.6;
 const SHIP_SALVO = 0.2; // between its cannons
@@ -306,40 +311,74 @@ function stepLatch(state, p, events) {
 
 // ---- The ants ----
 
-/** Out of the jar and over the walls, each to a room of its own, to go off one after another. */
-export function startAnts(state, p, host, events) {
-  const { castle } = state.sides[host];
-  const rooms = castle.cells.map((cell, i) => (cell.hp > 0 ? i : -1)).filter((i) => i >= 0);
-  const picks = [];
-  while (rooms.length && picks.length < Math.round(p.bursts)) {
-    picks.push(rooms.splice(int(state.rng, 0, rooms.length - 1), 1)[0]);
+/** Spots anywhere over what still stands of a keep, each as far from the others as may be. */
+function antSpots(state, castle, count) {
+  const rooms = castle.cells.filter((cell) => cell.hp > 0);
+  const spots = [];
+  while (rooms.length && spots.length < count) {
+    let best = null;
+    let room = -1;
+    for (let tries = 0; tries < 6; tries++) {
+      const r = cellRect(castle, rooms[int(state.rng, 0, rooms.length - 1)]);
+      const at = toWorld(castle, range(state.rng, r.x0, r.x1), range(state.rng, r.y0, r.y1));
+      const near = Math.min(999, ...spots.map((s) => Math.hypot(s.x - at.x, s.y - at.y)));
+      if (near > room) [best, room] = [at, near];
+    }
+    spots.push(best);
   }
-  events.push({ type: 'antsout', x: p.x, y: p.y });
-  picks.forEach((index, i) => {
-    const at = cellCentre(castle, index);
-    const walk = Math.hypot(at.x - p.x, at.y - p.y) / ANT_SPEED;
-    spawn(state, p, { kind: 'ant', host, index, tx: at.x + ((i % 3) - 1) * 9, ty: at.y + 8, popAt: Math.max(walk + 0.25, 0.9 + i * 0.26), size: 1 });
+  return spots;
+}
+
+/**
+ * Out of the jar one behind another and over the walls. Each makes for a spot of its own,
+ * anywhere on the keep (the joins between rooms and floors too), and goes off there.
+ */
+export function startAnts(state, p, host, events) {
+  const trips = antSpots(state, state.sides[host].castle, Math.round(p.bursts)).map((spot, nth) => {
+    const far = Math.hypot(spot.x - p.x, spot.y - p.y);
+    const speed = Math.max(ANT_SPEED, far / ANT_PATIENCE);
+    const wait = nth * ANT_FILE;
+    return { spot, nth, speed, wait, there: wait + far / speed };
   });
+  if (!trips.length) return;
+  events.push({ type: 'antsout', x: p.x, y: p.y });
+  let last = 0.8;
+  for (const { spot, nth, speed, wait, there } of trips.sort((a, b) => a.there - b.there)) {
+    last = Math.max(there + ANT_SETTLE, last + ANT_APART);
+    spawn(state, p, {
+      kind: 'ant', host, nth, speed, wait, bx: p.x, by: p.y, tx: spot.x, ty: spot.y,
+      head: Math.atan2(spot.y - p.y, spot.x - p.x), popAt: last, size: 1,
+    });
+  }
 }
 
 function stepAnt(state, p, events) {
   p.age += DT;
-  const dx = p.tx - p.x;
-  const dy = p.ty - p.y;
-  const d = Math.hypot(dx, dy);
-  const stride = ANT_SPEED * DT;
-  if (d > stride) {
-    p.vx = (dx / d) * ANT_SPEED;
-    p.vy = (dy / d) * ANT_SPEED;
-    p.x += (dx / d) * stride;
-    p.y += (dy / d) * stride;
-  } else {
-    p.vx = p.vy = 0;
+  const wasX = p.x;
+  const wasY = p.y;
+  if (p.age >= p.wait) {
+    const dx = p.tx - p.bx;
+    const dy = p.ty - p.by;
+    const left = Math.hypot(dx, dy);
+    if (left <= p.speed * DT) {
+      [p.bx, p.by, p.x, p.y] = [p.tx, p.ty, p.tx, p.ty];
+    } else {
+      p.bx += (dx / left) * p.speed * DT;
+      p.by += (dy / left) * p.speed * DT;
+      // Ants do not walk ruled lines: it sways, less and less as its spot comes near.
+      const out = p.age - p.wait;
+      const sway = Math.sin(out * 7 + p.nth * 2.1) * 7 * Math.min(1, left / 50, out * 3);
+      p.x = p.bx - (dy / left) * sway;
+      p.y = p.by + (dx / left) * sway;
+    }
   }
+  p.vx = (p.x - wasX) / DT;
+  p.vy = (p.y - wasY) / DT;
+  if (Math.hypot(p.vx, p.vy) > 20) p.head = Math.atan2(p.vy, p.vx);
   if (p.age < p.popAt) return;
   p.dead = true;
-  events.push({ type: 'explosion', x: p.x, y: p.y, radius: 26, kind: 'ant' });
-  strikeRoom(state, p.host, p.index, p.dmg, p.charDmg, p.side, events, 'ant');
+  events.push({ type: 'explosion', x: p.x, y: p.y, radius: ANT_REACH, kind: 'ant' });
+  strikeSpot(state, p.host, p.x, p.y, ANT_REACH, p.dmg, p.charDmg, p.side, events, 'ant');
 }
 
 // ---- The sky galleon ----

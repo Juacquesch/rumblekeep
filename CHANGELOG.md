@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.17.1
+
+Tansy's ants, livelier
+- They climb out of the jar one behind another and walk to their spots, slower, legs going and heads the way they are walking.
+- A spot can be anywhere on the keep, the join between two rooms or two floors included. The blast is shared by whatever it touches, so a join tears open from both sides.
+- Online play needs this version on both Macs.
+
 ## 1.17.0
 
 No two heroes play alike

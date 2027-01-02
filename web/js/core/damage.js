@@ -231,6 +231,31 @@ export function strikeRoom(state, side, index, dmg, charDmg, source, events, kin
   });
 }
 
+/**
+ * A blast on one spot of a keep's face. The rooms it touches share the harm by how much of
+ * it falls on each, so a join between rooms or floors is torn open from both sides.
+ */
+export function strikeSpot(state, side, x, y, reach, dmg, charDmg, source, events, kind) {
+  const { castle, crew } = state.sides[side];
+  const local = toLocal(castle, x, y);
+  const lap = (from, to, mid) => Math.max(0, Math.min(to, mid + reach) - Math.max(from, mid - reach));
+  const shares = castle.cells.map((cell) => {
+    if (cell.hp <= 0) return 0;
+    const r = cellRect(castle, cell);
+    return lap(r.x0, r.x1, local.x) * lap(r.y0, r.y1, local.y);
+  });
+  const all = shares.reduce((sum, share) => sum + share, 0);
+  shares.forEach((share, i) => {
+    if (share > 0) damageCell(state, side, i, (dmg * share) / all, source, events, { x, y }, kind);
+  });
+  crew.forEach((hero, i) => {
+    if (!hero.alive) return;
+    const at = heroPos(castle, hero);
+    if (Math.hypot(at.x - x, at.y - y) > reach + CHAR_R) return;
+    damageHero(state, side, i, charDmg * (1 - 0.4 * cover(castle.cells[hero.cell])), source, events);
+  });
+}
+
 export function distanceToCell(castle, cell, x, y) {
   const local = toLocal(castle, x, y);
   const r = cellRect(castle, cell);

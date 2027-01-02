@@ -30,21 +30,30 @@ function ironBall(ctx, r) {
   inked(ctx, 'rgba(255,255,255,0.45)', 0);
 }
 
+/** Seen from above, head first along +x; its six legs go in two sets of three as it walks. */
 function ant(ctx, t, p) {
-  const step = p.vx || p.vy ? Math.sin(t * 38 + p.id) * 3 : 0;
-  for (const [x, s] of [[-5, 1], [0, -1], [5, 1]]) {
-    stroke(ctx, [[x, 0], [x - 3 + step * s, 7]], 1.6, INK);
-    stroke(ctx, [[x, 0], [x + 3 - step * s, -6]], 1.6, INK);
+  const walking = Math.hypot(p.vx, p.vy) > 20;
+  const gait = walking ? Math.sin(p.age * 24 + p.nth * 1.7) : 0;
+  for (const flank of [-1, 1]) {
+    [[4, 7], [0, 1], [-3, -8]].forEach(([hip, reach], i) => {
+      const swing = gait * (i === 1 ? -flank : flank) * 3.6;
+      const knee = [hip + reach * 0.35 + swing * 0.5, flank * 8];
+      stroke(ctx, [[hip, flank * 2], knee, [hip + reach + swing, flank * 12]], 1.6, INK);
+    });
   }
-  for (const [x, rx, ry] of [[-7, 6, 5], [0, 4, 3.6], [7, 5, 4.4]]) {
+  for (const [x, rx, ry] of [[-9, 7, 5.2], [0, 3.8, 3], [7.5, 4.8, 4.4]]) {
     ctx.beginPath();
-    ctx.ellipse(x, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, x < -5 ? gait * 0.8 : 0, rx, ry, 0, 0, Math.PI * 2);
     inked(ctx, '#c8442f', 1.6);
   }
-  stroke(ctx, [[9, -3], [13, -9]], 1.4, INK);
-  stroke(ctx, [[10, -2], [16, -6]], 1.4, INK);
-  circle(ctx, 9, -1, 1.2);
-  inked(ctx, '#fff4d0', 0);
+  circle(ctx, -11, -1.8, 1.6);
+  inked(ctx, 'rgba(255,235,215,0.55)', 0);
+  const feel = Math.sin(p.age * (walking ? 13 : 6) + p.nth) * 1.8;
+  for (const flank of [-1, 1]) {
+    stroke(ctx, [[10.5, flank * 2], [15, flank * 6 + feel], [18.5, flank * 4.5 + feel * 1.4]], 1.3, INK);
+    circle(ctx, 9.2, flank * 2.3, 1.2);
+    inked(ctx, '#fff4d0', 0);
+  }
 }
 
 function ship(ctx, t, p) {
@@ -206,13 +215,14 @@ const DRAW = {
     ironBall(ctx, 7);
   },
   ant(ctx, t, p) {
-    if (p.vx < 0) ctx.scale(-1, 1);
-    // About to go off: it swells and glows.
+    if (p.age < p.wait) return; // still in the jar
+    // About to go off: it swells, glows and shivers.
     const due = clamp(1 - (p.popAt - p.age) / 0.45, 0, 1);
     if (due > 0) {
       halo(ctx, 10 + due * 16, 'rgba(255,220,90,0.9)', 'rgba(255,90,40,0)');
       ctx.scale(1 + due * 0.4, 1 + due * 0.4);
     }
+    ctx.rotate(p.head + Math.sin(p.age * 40) * 0.14 * due);
     ant(ctx, t, p);
   },
   lantern(ctx, t, p) {

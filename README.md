@@ -72,7 +72,7 @@ Pick one before a battle. They differ in who wins when both keeps still stand af
 | Shelby | Shield Turtle | epic | A bubble that shields your keep. Thrown at them, it bursts and then floats home to shield you. |
 | Timber | Buzzsaw Beaver | epic | A saw blade that climbs the wall, cutting three rooms. Short of rooms, it saws down the next tower. |
 | Marlo | Otter Captain | epic | A ship in a bottle. Where it breaks, a galleon rises and fires three cannons straight down. |
-| Tansy | Ant Shepherd | epic | A jar of fire ants that march to five rooms and go off one after another. |
+| Tansy | Ant Shepherd | epic | A jar of fire ants that scurry to five spots anywhere on the walls and go off one after another. |
 | Glim | Lamplighter | epic | A lantern that sweeps their keep. Click, or press Space, and it burns a beam down that column. |
 | Morel | Mushroom Witch | epic | Toadstools that bite and creep from room to room until they are repaired away. |
 | Kaz | Drake Whelp | legendary | An egg whose hatchling rains fire along the roof and melts its walls a material. |

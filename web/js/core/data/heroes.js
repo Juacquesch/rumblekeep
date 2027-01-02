@@ -169,7 +169,7 @@ HEROES.push(
     'Throws a ship in a bottle. Where it breaks, a ghostly galleon rises and fires three cannons straight down through the floors.',
     { kind: 'bottle', speed: 1450, gravity: 1.05, wind: 0.6, preview: 0.32, dmg: 21, charDmg: 15, radius: 40, crater: 12, bursts: 3, lands: 4 }),
   hero('anteater', 'Tansy', 'Ant Shepherd', 'epic', 'Siege',
-    'Smashes a jar of fire ants on their keep. Five of them march to rooms of their own and go off one after another.',
+    'Smashes a jar of fire ants on their keep. Five of them scurry to spots of their own, joins between rooms and all, and go off one after another.',
     { kind: 'jar', speed: 1420, gravity: 1.05, wind: 0.6, preview: 0.32, dmg: 18, charDmg: 13, radius: 36, crater: 8, bursts: 5, lands: 4 }),
   hero('firefly', 'Glim', 'Lamplighter', 'epic', 'Marksman',
     'Sends a lantern to sweep their keep from wall to wall. Click, or press Space, and it burns a beam straight down. A throw that falls far short just bursts.',
