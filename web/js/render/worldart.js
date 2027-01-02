@@ -823,15 +823,23 @@ export function drawProjectile(ctx, p, t, state) {
       inked(ctx, '#cfe8ee', 1.8);
       break;
     case 'bloom':
-      ctx.rotate(t * 4);
-      for (let i = 0; i < 4; i++) {
-        ctx.rotate(Math.PI / 2);
-        ctx.beginPath();
-        ctx.ellipse(8, 0, 7, 4, 0, 0, Math.PI * 2);
-        inked(ctx, '#6dc45a', 1.6);
-      }
-      circle(ctx, 0, 0, 6);
-      inked(ctx, '#ffe066', 2);
+      // A thorn: a long curved spike, point first, with two prickles and a leaf still on it.
+      ctx.rotate(a);
+      poly(ctx, [[-6, -3], [-11, -11], [0, -4]]);
+      inked(ctx, '#4f9a3a', 1.6);
+      poly(ctx, [[1, 1], [-4, 9], [7, 1]]);
+      inked(ctx, '#4f9a3a', 1.6);
+      ctx.beginPath();
+      ctx.moveTo(-15, -4);
+      ctx.quadraticCurveTo(3, -9, 21, 4);
+      ctx.quadraticCurveTo(2, 1, -15, 3);
+      ctx.closePath();
+      inked(ctx, '#5aa843', 2);
+      poly(ctx, [[10, -1.5], [21, 4], [10, 1.5]]);
+      inked(ctx, '#8a3f78', 1.2);
+      ctx.beginPath();
+      ctx.ellipse(-16, -3, 6, 3.2, 0.5 + Math.sin(t * 14 + p.id) * 0.35, 0, Math.PI * 2);
+      inked(ctx, '#8fd06a', 1.4);
       break;
     case 'ember':
     case 'fire':
