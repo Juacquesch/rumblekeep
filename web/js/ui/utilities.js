@@ -12,6 +12,7 @@ function describe({ id, level, broken, every, wait, count, of, frozen }) {
   const { name, desc } = PERK_BY_ID[id];
   if (broken) return `${name}: knocked out`;
   if (frozen) return `${name}: frozen by the ice`;
+  if (id === 'ward') return wait ? `${name}: shield up in ${plural(wait, 'turn')}` : `${name}: the shield is up`;
   if (id === 'airdefence') return wait ? `${name}: arms in ${plural(wait, 'turn')}` : `${name}: armed, ${count} of ${of} to shoot down`;
   if (every) return wait ? `${name}: ready in ${plural(wait, 'turn')}` : `${name}: ready, goes off with the next throw`;
   if (of) return `${name}: ${count} of ${of} left`;
@@ -20,7 +21,7 @@ function describe({ id, level, broken, every, wait, count, of, frozen }) {
 
 /** Ice on the base, and for how much longer. */
 function iceBadge({ count, of }) {
-  const title = `Iced: wheels, weapons and air defence are frozen for ${plural(count, 'turn')}`;
+  const title = `Iced: wheels, weapons and guards are frozen for ${plural(count, 'turn')}`;
   return h('div', { class: 'util ice', title, 'aria-label': title },
     h('span', { class: 'flake' }, '❄'),
     h('span', { class: 'segs' }, Array.from({ length: of }, (_, k) => h('i', { class: k < count ? 'on' : '' }))));

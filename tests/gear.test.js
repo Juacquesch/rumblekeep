@@ -104,13 +104,14 @@ test('the mortar loads on the fourth turn and bursts over more than one room', (
 test('a ward swallows a bolt like any other shot', () => {
   const st = duel(keep({ ballista: 1 }), keep({ ward: 1 }));
   skipTo(st, 3);
+  st.sides[1].castle.ward = 1;
   let swallowed = null;
   for (let e = 10; e <= 78 && !swallowed; e += 2) {
     const shot = weapons(st, e);
     if (shot.events.some((ev) => ev.type === 'ward')) swallowed = shot;
   }
   assert.ok(swallowed);
-  assert.equal(swallowed.sim.sides[1].castle.ward, 0);
+  assert.equal(swallowed.sim.sides[1].castle.ward, 1, 'one shot does not use it up');
 });
 
 test('turnsToShot counts down to the turn a gear loads', () => {

@@ -5,7 +5,7 @@ import {
 import { heightAt, pave } from './terrain.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL, heroToughness } from './data/heroes.js';
 import { wheelStats } from './data/wheels.js';
-import { PERKS, PERK_BY_ID, MAX_PERK_LEVEL, wardCharges } from './data/perks.js';
+import { PERKS, PERK_BY_ID, maxPerkLevel } from './data/perks.js';
 import { clampWall, wallHealth } from './walls.js';
 import { baseOf, roomAt, legalise, crewLimit, beamLimit } from './shape.js';
 
@@ -85,7 +85,7 @@ export function sanitizeLoadout(raw) {
   let crew = fitCrew(shifted(src.crew), rooms);
   if (!crew.length) crew = fitCrew([{ type: 'cannoneer' }], rooms);
 
-  const level = Object.fromEntries(PERKS.map((p) => [p.id, int(src.perks && src.perks[p.id], 0, MAX_PERK_LEVEL, 0)]));
+  const level = Object.fromEntries(PERKS.map((p) => [p.id, int(src.perks && src.perks[p.id], 0, maxPerkLevel(p.id), 0)]));
   const perks = Object.fromEntries(fitPerks(PERKS.map((p) => p.id), level).map((id) => [id, level[id]]));
 
   const wheels = wheelStats(src.wheels && src.wheels.id, src.wheels && src.wheels.level);
@@ -127,7 +127,6 @@ export function buildCastle(loadout, side, x) {
       cells.push({ c, r, hp: max, max, burn: 0, acid: 0, wall: room.w, broken: 0, beam });
     }
   }
-  const ward = loadout.perks.ward || 0;
   const castle = {
     side,
     facing,
@@ -144,7 +143,7 @@ export function buildCastle(loadout, side, x) {
     perks: { ...loadout.perks },
     paint: loadout.paint,
     banner: loadout.banner,
-    ward: wardCharges(ward),
+    ward: 0, // 1 while the Ward Stone's shield stands
     luck: loadout.perks.horseshoe ? 1 : 0,
     driveLeft: 0,
     rooted: 0,
@@ -193,6 +192,18 @@ export function hullRoom(castle, local, pad) {
   if (local.y < -BASE_H || local.y > 2 || Math.abs(local.x) > castleWidth(castle) / 2 + HULL_REACH + pad) return -1;
   const col = clamp(Math.floor((local.x + gridWidth(castle) / 2) / CELL_W), 1, castle.cols - 2);
   return castle.cells[col].hp > 0 ? col : -1;
+}
+
+/**
+ * The keep as it was built: where its middle is, and how far its walls reach to either
+ * side of it. A keep on a slope leans, so the middle is taken half way up.
+ */
+export function keepSpan(castle) {
+  const built = castle.cells.filter((cell) => !cell.void).map((cell) => cell.c);
+  const first = Math.min(...built);
+  const past = Math.max(...built) + 1;
+  const middle = ((first + past) * CELL_W - gridWidth(castle)) / 2;
+  return { x: toWorld(castle, middle, -(BASE_H + (castle.rows * CELL_H) / 2)).x, half: ((past - first) * CELL_W) / 2 };
 }
 
 /** As near as two keeps may come, middle to middle. */

@@ -9,7 +9,7 @@ import { guestLoadout } from '../core/guest.js';
 import { leaveRoom } from './screens/online.js';
 import { DT, MAX_ROUNDS, SUDDEN_DEATH_ROUND, FURY_MAX, clamp } from '../core/config.js';
 import {
-  createBattle, step, fire, skip, drive, forfeit, suddenDeath, OMENS, usableHeroes, favouriteCrew,
+  createBattle, step, fire, skip, drive, forfeit, suddenDeath, OMENS, usableHeroes, favouriteCrew, strikeNow,
 } from '../core/battle.js';
 import { syncSigils } from '../core/rings.js';
 import { planShot, planDrive, aiLoadout, aiNextSeed } from '../core/ai.js';
@@ -25,6 +25,7 @@ import { BANNER_BY_ID } from '../core/data/cosmetics.js';
 import { loadoutOf } from '../core/profile.js';
 import { recordMatch } from '../core/progression.js';
 import { createScene, drawScene, overview, focus, screenToWorld, worldToScreen, zoomLimits } from '../render/scene.js';
+import { SLOW_PACE, paceOf, between } from '../render/playback.js';
 import { drawEmblem } from '../render/castleart.js';
 import { handleEvent, trail, floatText } from '../render/effects.js';
 import { play, playEvent, startMusic, setTension } from '../audio/sound.js';
@@ -236,6 +237,10 @@ register('battle', (root, params) => {
   const cutawaySide = () => (controlsSide(state.active) && state.phase !== 'over' && c.turnDelay <= 0
     ? state.active : null);
   const hero = () => state.sides[state.active].crew[c.selected[state.active]];
+  /** True while a lantern of yours hangs there waiting for the word. */
+  const awaitingWord = () => state.phase === 'resolve' && !c.finished && !c.paused
+    && !!state.shot && controlsSide(state.shot.side)
+    && state.projectiles.some((p) => p.hovering && !p.dead && p.markAt === undefined);
   const viewport = () => ({ W: canvas.clientWidth, H: canvas.clientHeight });
   /** How far you drag for full strength: a little shorter in a narrow window. */
   /** Frames both keeps, leaving room behind whoever is about to pull. */
@@ -429,18 +434,19 @@ register('battle', (root, params) => {
       }
       handleEvent(scene.fx, ev, state);
       playEvent(ev);
+      // Your friend's lantern is waiting to hear where yours struck.
+      if (ev.type === 'lance' && net && ev.side === mySide) net.send({ t: 'mark', id: ev.id, at: ev.at });
       if (ev.type === 'turn' || ev.type === 'over') tools?.landed();
       if (ev.type === 'turn') {
         // Let the last blast be seen before the view moves on.
-        c.turnDelay = state.round > 1 ? 1.25 : 0.4;
+        c.turnDelay = state.round > 1 ? 1 : 0.4;
         c.pendingTurn = ev.side;
         c.aim = null;
       } else if (ev.type === 'explosion' && ev.radius > 55) {
         c.hitStop = Math.max(c.hitStop, 0.05);
       } else if (ev.type === 'collapse') {
-        // Let a keep coming down be seen.
-        c.hitStop = Math.max(c.hitStop, 0.13);
-        c.slow = 0.9;
+        // Let a keep coming down be seen. No freeze: a saw on its way up would stutter.
+        c.slow = 0.7;
       } else if (ev.type === 'death') {
         // A beat of stillness so a knock-out lands.
         c.hitStop = 0.16;
@@ -659,7 +665,8 @@ register('battle', (root, params) => {
     if (msg.pre && (state.active === mySide || !applyState(state, msg.pre))) return;
     if (msg.t === 'fire') {
       c.selected[state.active] = Number(msg.action?.crew) || 0;
-      fire(state, msg.action, events);
+      // Their lantern waits longer for the word, which has to cross the network.
+      if (fire(state, msg.action, events).ok) state.shot.remote = true;
     } else if (msg.t === 'skip') {
       skip(state, events);
     }
@@ -676,6 +683,8 @@ register('battle', (root, params) => {
       play('drive');
     } else if (msg.t === 'sync') {
       c.netQueue.push(msg);
+    } else if (msg.t === 'mark') {
+      if (Number.isFinite(msg.at) && msg.at >= 0 && msg.at < 30 && Number.isInteger(msg.id)) c.netQueue.push(msg);
     } else if (msg.t === 'forfeit' && !c.finished) {
       const events = [];
       forfeit(state, 1 - mySide, events);
@@ -689,9 +698,12 @@ register('battle', (root, params) => {
   }
 
   function pumpNet() {
-    // Apply queued messages only between shots, in the order they arrived.
+    // The word to a lantern cannot wait its turn: it is meant for the shot in the air.
+    c.netQueue = c.netQueue.filter((msg) => !(msg.t === 'mark' && strikeNow(state, msg.at, msg.id)));
+    // Everything else is applied only between shots, in the order it arrived.
     while (c.netQueue.length && state.phase !== 'resolve' && !c.finished) {
       const msg = c.netQueue.shift();
+      if (msg.t === 'mark') continue; // its lantern has already gone
       if (msg.t === 'sync') {
         // A correction from the shooter, in case the two machines drifted apart.
         const { ringT } = state; // keep our own rings gliding; the shot carries its own clock
@@ -820,6 +832,11 @@ register('battle', (root, params) => {
 
   function onDown(e) {
     if (c.finished) return;
+    // A hanging lantern takes the next click, wherever it lands.
+    if (e.button === 0 && awaitingWord()) {
+      strikeNow(state);
+      return;
+    }
     const at = local(e);
     canvas.setPointerCapture?.(e.pointerId);
     if (e.button === 2 && c.pointer?.mode === 'aim') {
@@ -937,6 +954,11 @@ register('battle', (root, params) => {
       // Space fires; it must never press whichever button was clicked last.
       e.preventDefault();
       document.activeElement?.blur?.();
+      // Not the repeat of a Space still held from the throw.
+      if (!e.repeat && awaitingWord()) {
+        strikeNow(state);
+        return;
+      }
     }
     if (key === 'escape') {
       if (c.aim) cancelAim();
@@ -1148,7 +1170,7 @@ register('battle', (root, params) => {
       if (c.hitStop > 0) {
         c.hitStop -= dt;
       } else if (state.phase === 'resolve' && c.turnDelay <= 0) {
-        c.acc += c.slow > 0 ? dt * 0.4 : dt;
+        c.acc += dt * (c.slow > 0 ? SLOW_PACE : paceOf(state));
         const events = [];
         const roundBefore = state.round;
         const mineFired = net && state.resolveKind === 'shot' && state.shot?.side === mySide;
@@ -1209,11 +1231,20 @@ register('battle', (root, params) => {
 
     // The camera chases whatever is flying unless the player has taken over.
     // A beam is the exception: it joins the two keeps, so the view holds still and shows both.
-    const flying = state.projectiles.filter((p) => !p.dead && !(p.hold > 0) && p.kind !== 'beam');
+    const alpha = Math.min(1, c.acc / DT);
+    const flying = state.projectiles.filter((p) => !p.dead && !(p.hold > 0) && p.kind !== 'beam')
+      .map((p) => between(p, alpha));
     if (state.phase === 'resolve' && flying.length && !c.userCamera && c.turnDelay <= 0) {
-      const x = flying.reduce((a, p) => a + p.x, 0) / flying.length;
-      const y = flying.reduce((a, p) => a + p.y, 0) / flying.length;
-      focus(scene, x, Math.min(y + 60, 940), clamp(W / 1500, zoomLimits(W).min, 1.1));
+      let x = flying.reduce((a, p) => a + p.x, 0) / flying.length;
+      let y = flying.reduce((a, p) => a + p.y, 0) / flying.length + 60;
+      // Over a sweeping lantern the view holds the whole of the keep it is choosing from.
+      const lantern = flying.find((p) => p.hovering);
+      if (lantern) {
+        const foe = state.sides[1 - lantern.side].castle;
+        x = foe.x;
+        y = (lantern.hoverY + foe.y) / 2 + 20;
+      }
+      focus(scene, x, Math.min(y, 940), clamp(W / 1500, zoomLimits(W).min, 1.1));
     }
 
     const cheer = finale?.cheer ?? null;
@@ -1227,6 +1258,8 @@ register('battle', (root, params) => {
       plates: c.finished ? null : { active: state.active },
       bars: !c.finished,
       tidy: finale?.told || false,
+      strike: awaitingWord(),
+      alpha,
     };
     aimView(view);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

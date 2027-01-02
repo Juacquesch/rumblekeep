@@ -313,7 +313,8 @@ test('a cluster shot scatters bomblets, and a storm shot calls lightning', () =>
   let most = 0;
   while (st.phase === 'resolve') {
     step(st, events);
-    most = Math.max(most, st.projectiles.length);
+    // The wrecking ball that carries on down through the floors is not one of them.
+    most = Math.max(most, st.projectiles.filter((p) => p.kind === 'bomb').length);
   }
   assert.equal(most, 3);
   assert.ok(events.some((e) => e.type === 'lightning'));

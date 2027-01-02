@@ -6,7 +6,7 @@ import { GRAVITY } from './config.js';
 import { mountPos, cellCentre, castleWidth, castleHeight } from './castle.js';
 import { heightAt } from './terrain.js';
 import { pick, chance } from './rng.js';
-import { wardCharges, flakCharges, ICE_TURNS } from './data/perks.js';
+import { flakCharges, ICE_TURNS } from './data/perks.js';
 
 export const GEAR_SHOTS = {
   ballista: {
@@ -32,19 +32,24 @@ export const GEAR_ROLLS = {
   frostcannon: { every: 4, dmg: (level) => 5 + 3 * level, utility: (level) => 0.3 + 0.08 * level },
 };
 
-/** Arms instead of loading, and answers the other side's throw. */
+/**
+ * Arms instead of loading, and answers the other side's next throw, whatever that is: a
+ * guard with nothing to stop is wasted. `key` is where the keep holds it ready.
+ */
 export const GEAR_GUARDS = {
-  airdefence: { every: 3 },
+  airdefence: { every: 3, key: 'flak', charges: flakCharges },
+  ward: { every: (level) => 5 - level, key: 'ward', charges: () => 1 },
 };
 
 const ALL = { ...GEAR_SHOTS, ...GEAR_WORKS, ...GEAR_ROLLS, ...GEAR_GUARDS };
+const everyOf = (id, level) => (typeof ALL[id].every === 'function' ? ALL[id].every(level) : ALL[id].every);
 /** A weapon's throw is this much stronger than the least that would reach: always enough. */
 const REACH = 1.12;
 const LAG = 0.3; // seconds after the hero that a weapon follows
 
 /** How many of the owner's turns until this gear next loads: 0 means this one. */
-export function turnsToShot(id, turns) {
-  const { every } = ALL[id];
+export function turnsToShot(id, turns, level = 1) {
+  const every = everyOf(id, level);
   return (every - (turns % every)) % every;
 }
 
@@ -62,16 +67,15 @@ export function utilityStatus(state, side) {
     const status = { id, level, health: Math.max(0, hp / max), broken: !level, ready: false };
     if (!level) return status;
     if (ALL[id]) {
-      const { every } = ALL[id];
-      const guard = !!GEAR_GUARDS[id];
-      const count = guard ? me.castle.flak : me.loaded.includes(id) ? 1 : 0;
+      const every = everyOf(id, level);
+      const guard = GEAR_GUARDS[id];
+      const count = guard ? me.castle[guard.key] : me.loaded.includes(id) ? 1 : 0;
       const ready = count > 0 && !iced;
       return {
-        ...status, ready, count, of: guard ? flakCharges(level) : 1, every,
-        wait: count > 0 ? 0 : turnsToShot(id, me.turns) || every, frozen: iced > 0,
+        ...status, ready, count, of: guard ? guard.charges(level) : 1, every,
+        wait: count > 0 ? 0 : turnsToShot(id, me.turns, level) || every, frozen: iced > 0,
       };
     }
-    if (id === 'ward') return { ...status, ready: me.castle.ward > 0, count: me.castle.ward, of: wardCharges(level) };
     if (id === 'horseshoe') return { ...status, ready: me.castle.luck > 0, count: me.castle.luck > 0 ? 1 : 0, of: 1 };
     return status;
   });
@@ -84,8 +88,9 @@ export function loadGear(state, side, events) {
   if (me.castle.iced > 0) return; // frozen stiff
   for (const id of Object.keys(ALL)) {
     const level = me.castle.perks[id];
-    if (!level || turnsToShot(id, me.turns) !== 0) continue;
-    if (GEAR_GUARDS[id]) me.castle.flak = flakCharges(level);
+    if (!level || turnsToShot(id, me.turns, level) !== 0) continue;
+    const guard = GEAR_GUARDS[id];
+    if (guard) me.castle[guard.key] = guard.charges(level);
     else if (me.loaded.includes(id)) continue;
     else me.loaded.push(id);
     events.push({ type: 'gearready', side, id });

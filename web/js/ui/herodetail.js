@@ -2,8 +2,9 @@
 import { h, heroPortrait, priceTag, bar, icon } from './dom.js';
 import { buy } from './app.js';
 import { HERO_BY_ID, RARITIES, MAX_HERO_LEVEL, CARDS_PER_LEVEL, heroPower, heroToughness, RATING_LEVEL } from '../core/data/heroes.js';
-import { CHAR_HP } from '../core/config.js';
-import { flightOf, fly } from '../core/flight.js';
+import { CHAR_HP, DT } from '../core/config.js';
+import { flightOf, fly, touchGround, rollStep } from '../core/flight.js';
+import { TERRAIN_COLS } from '../core/terrain.js';
 import { priceOf, trainHero } from '../core/progression.js';
 import { heroTags } from './herolist.js';
 import { openRange } from './practice.js';
@@ -12,20 +13,33 @@ import { openRange } from './practice.js';
 function flight(shot) {
   const c = h('canvas', { width: 600, height: 184, class: 'arc-view', title: 'Flight path. The solid part is your aim line.' });
   const ctx = c.getContext('2d');
-  // Flown by the same rules as in battle, so a boomerang comes back and a rocket runs dry.
-  const still = { gravityMult: 1, wind: 0 };
+  // Flown by the same rules as in battle, over flat ground, so that a boomerang comes back,
+  // a keg bounces and a snowball rolls on.
+  const flat = { gravityMult: 1, wind: 0, h: new Array(TERRAIN_COLS).fill(0) };
   const p = flightOf(shot, 0, 0, -Math.PI / 4, shot.speed * 0.75);
   const points = [];
-  while (p.age < (shot.gravity ? 4 : 0.5) && !(p.y > 0 && p.vy > 0)) {
-    fly(still, p);
+  while (p.age < (shot.gravity ? 4 : 0.5)) {
+    if (p.rolling) {
+      p.age += DT;
+      if (!rollStep(flat.h, p)) break;
+    } else {
+      fly(flat, p);
+      if (p.lit && p.fuse <= 0) break;
+      if (p.y > 0 && p.vy > 0) {
+        if (!touchGround(flat, p) || p.burrow) break;
+        if (p.rolling) p.reach = 420;
+      }
+    }
     points.push({ x: p.x, y: p.y, t: p.age });
-    // An egg gets no further than the top of its arc: from there the hatchling flies level.
-    if (shot.kind === 'egg' && p.vy >= 0) break;
+    // Some get no further than the top of their arc before doing something else.
+    if ((shot.kind === 'egg' || shot.kind === 'lantern') && p.vy >= 0) break;
   }
-  if (shot.kind === 'egg') {
-    const top = points[points.length - 1];
-    for (let i = 1; i <= 60; i++) points.push({ x: top.x + i * 11, y: top.y - Math.min(40, i * 3), t: top.t + i / 60 });
-  }
+  const top = points[points.length - 1];
+  const later = (i, x, y) => points.push({ x, y, t: top.t + i / 60 });
+  // The hatchling flies level, the lantern sweeps to and fro, the worm tunnels on.
+  if (shot.kind === 'egg') for (let i = 1; i <= 60; i++) later(i, top.x + i * 11, top.y - Math.min(40, i * 3));
+  if (shot.kind === 'lantern') for (let i = 1; i <= 90; i++) later(i, top.x + Math.sin(i / 11) * 120, top.y);
+  if (shot.kind === 'worm') for (let i = 1; i <= 40; i++) later(i, top.x + i * 9, 6);
   const xs = points.map((q) => q.x);
   const left = Math.min(0, ...xs);
   const wide = Math.max(1, ...xs) - left;
@@ -44,6 +58,12 @@ function flight(shot) {
     ctx.arc(x, y, (seen ? 7 : 4) * (dots > 34 ? 0.72 : 1), 0, Math.PI * 2);
     ctx.fillStyle = seen ? '#ffe063' : 'rgba(255,255,255,0.35)';
     ctx.fill();
+  }
+  // Where a lantern is told to, it burns straight down.
+  if (shot.kind === 'lantern') {
+    const [x, y] = at(points[points.length - 1]);
+    ctx.fillStyle = 'rgba(255,212,90,0.75)';
+    ctx.fillRect(x - 5, y, 10, Math.max(0, 168 - y));
   }
   ctx.beginPath();
   ctx.arc(...at({ x: 0, y: 0 }), 11, 0, Math.PI * 2);
@@ -104,6 +124,7 @@ export function heroDetail(p, id, { keep, train = true } = {}) {
     h('div', { class: 'tags big' }, heroTags(def)),
     hero.unlocked && keep ? keepRow(id, keep) : null,
     h('p', { class: 'hint center', style: 'margin:0' }, def.desc),
+    h('p', { class: 'pick' }, h('b', null, `Why ${def.name}?`), def.pick),
     statline('Health', hp(level), hp(more), 260),
     statline('Wall damage', walls(level), walls(more), 380),
     statline('Hero damage', hurt(level), hurt(more), 160),

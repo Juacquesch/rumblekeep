@@ -351,6 +351,7 @@ export async function renderSound(name, seconds = 2.5, sampleRate = 44100) {
 const FIRE_SOUNDS = { ball: 'cannon', arrow: 'twang', bomb: 'cannon', mortar: 'cannon', pixie: 'pixie', quill: 'twang', beam: 'beam', drill: 'cannon', egg: 'cannon', roller: 'cannon', hive: 'buzz', phoenix: 'phoenix',
   boomerang: 'whoosh', hopper: 'whoosh', rocket: 'rocket', puffer: 'blub', acorn: 'whoosh', anchor: 'clank', bats: 'squeak',
   worm: 'cannon', phantom: 'spooky', chain: 'zap', bubble: 'blub', saw: 'sawcut', vortex: 'void', pinball: 'whoosh', frost: 'whoosh',
+  keg: 'cannon', bottle: 'whoosh', jar: 'whoosh',
 };
 
 export function playEvent(ev) {
@@ -399,6 +400,15 @@ export function playEvent(ev) {
     case 'drain': play('heal'); break;
     case 'sawcut': play('sawcut'); break;
     case 'arc': play('zap'); break;
+    case 'vine': case 'bore': play('crumble'); break;
+    case 'twist': case 'catch': play('whoosh'); break;
+    case 'shatter': play('crack'); break;
+    case 'antsout': play('buzz'); break;
+    case 'summon': play('omen'); break;
+    case 'broadside': play('cannon'); break;
+    case 'hover': play('ring'); break;
+    case 'lance': play('beam'); break;
+    case 'brittle': play('ward'); break;
     case 'claim': play('ring'); break;
     case 'omen': case 'sudden': play('omen'); break;
     case 'drill': case 'mound': play('crack'); break;

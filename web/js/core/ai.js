@@ -3,18 +3,19 @@
 import { DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, FURY_MAX, clamp } from './config.js';
 import { makeRng, next, range, int, chance, pick, gauss } from './rng.js';
 import { heightAt } from './terrain.js';
-import { toLocal, heroPos, castleWidth, gridWidth, halfSpan, castleHeight, castleHealth, hullRoom, MAX_CASTLE_LEVEL } from './castle.js';
+import { toLocal, heroPos, castleWidth, gridWidth, halfSpan, castleHeight, castleHealth, hullRoom, keepSpan, MAX_CASTLE_LEVEL } from './castle.js';
 import { buildSpots, block, crewLimit, beamLimit, MIN_ROOMS, MAX_ROOMS } from './shape.js';
 import { FIELDS } from './data/fields.js';
 import { distanceToCell } from './damage.js';
-import { solidAt, rollStep, startRoll, DRAKE_REACH } from './projectiles.js';
-import { flightOf, fly, startBurrow, burrowStep } from './flight.js';
+import { solidAt, DRAKE_REACH, PASSES_SHIELDS } from './projectiles.js';
+import { meetsShield, shieldedFrom } from './ward.js';
+import { flightOf, fly, touchGround, rollStep, burrowStep, hatches, byKeep, lanternArrived } from './flight.js';
 import { unsupported } from './structure.js';
 import { cover, clampWall } from './walls.js';
 import { fire, resolveAll, shotSpec, muzzle, usableHeroes, drive } from './battle.js';
 import { noHealing } from './verdict.js';
 import { HEROES, HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
-import { PERKS } from './data/perks.js';
+import { PERKS, maxPerkLevel } from './data/perks.js';
 import { DIFFICULTY_BY_ID, DEFAULT_DIFFICULTY } from './data/difficulties.js';
 
 /**
@@ -22,13 +23,13 @@ import { DIFFICULTY_BY_ID, DEFAULT_DIFFICULTY } from './data/difficulties.js';
  * also reports the places it would go off on the way.
  */
 function traceShot(state, side, spec, origin, angle, speed) {
-  const ball = { size: 1, kind: spec.kind, ...flightOf(spec, origin.x, origin.y, angle, speed) };
+  const ball = { size: 1, ...flightOf(spec, origin.x, origin.y, angle, speed) };
   const hops = [];
   let leftOwn = false;
-  let bounces = spec.bounces || 0;
-  let jumps = spec.hops || 0;
   let haunt = 0;
-  const end = (type) => ({ x: ball.x, y: ball.y, type, hops });
+  const foe = state.sides[1 - side].castle;
+  // A lantern that stops anywhere near the other keep goes to hang over it.
+  const end = (type) => ({ x: ball.x, y: ball.y, type: spec.kind === 'lantern' && byKeep(foe, ball.x) ? 'hover' : type, hops });
   for (let i = 0; i < 1800; i++) {
     if (ball.burrow) {
       if (!burrowStep(state, ball, side, spec.tunnel)) continue;
@@ -36,6 +37,7 @@ function traceShot(state, side, spec, origin, angle, speed) {
       const under = state.sides.some(({ castle }, s) => s !== side && Math.abs(ball.x - castle.x) <= castleWidth(castle) / 2);
       return end(under ? 'room' : 'terrain');
     }
+    const { x: px, y: py } = ball;
     if (ball.rolling) {
       if (!rollStep(state.h, ball)) return end('terrain');
       if (heightAt(state.h, ball.x) >= state.liquidY) return null;
@@ -43,9 +45,12 @@ function traceShot(state, side, spec, origin, angle, speed) {
       fly(state, ball);
     }
     const { x, y } = ball;
+    if (spec.kind !== 'beam' && !PASSES_SHIELDS.has(spec.kind) && meetsShield(foe, px, py, x, y)) return end('ward');
     if (x < -200 || x > WORLD_W + 200 || y > WORLD_H) return null;
     // An egg cracks at the top of its arc, and what matters from there is the hatchling.
-    if (spec.kind === 'egg' && ball.vy >= 0 && ball.age > 0.2) return { ...end('strafe'), dir: Math.sign(ball.vx) || 1 };
+    if (hatches(ball)) return { ...end('strafe'), dir: Math.sign(ball.vx) || 1 };
+    if (ball.lit && ball.fuse <= 0) return end('terrain');
+    if (spec.kind === 'lantern' && ball.age > 0.3 && lanternArrived(foe, x, y, ball.vy)) return end('hover');
     for (let s = 0; s < 2; s++) {
       const { castle, crew } = state.sides[s];
       if (Math.abs(x - castle.x) > 380) {
@@ -88,32 +93,9 @@ function traceShot(state, side, spec, origin, angle, speed) {
     const ground = heightAt(state.h, x);
     if (y >= state.liquidY && ground > y) return null;
     if (y >= ground) {
-      if (spec.kind === 'roller' || spec.kind === 'saw') {
-        ball.y = ground;
-        startRoll(ball, ball.vx);
-        continue;
-      }
-      if (spec.kind === 'worm') {
-        startBurrow(ball, ball.vx);
-        continue;
-      }
-      if (jumps > 0) {
-        jumps--;
-        hops.push({ x, y: ground - 4 });
-        ball.y = ground - 6;
-        ball.vy = -Math.max(430, Math.abs(ball.vy) * 0.55);
-        ball.vx *= 0.82;
-        continue;
-      }
-      if (bounces > 0) {
-        bounces--;
-        ball.y = ground - 2;
-        ball.vy = -Math.abs(ball.vy) * 0.56;
-        ball.vx *= 0.7;
-        continue;
-      }
-      ball.y = ground;
-      return end('terrain');
+      const how = touchGround(state, ball);
+      if (how === 'hop') hops.push({ x, y: ground - 4 });
+      if (!how) return end('terrain');
     }
   }
   return null;
@@ -181,15 +163,48 @@ function mendWorth(state, side) {
   return failing ? 0.8 : 0.3;
 }
 
+/**
+ * The best column for a lantern that starts sweeping at `hit`: what the beam would do
+ * down each one, and where to name as the spot to strike.
+ */
+function columnWorth(state, side, spec, hit, skill) {
+  const enemy = 1 - side;
+  const { castle, crew } = state.sides[enemy];
+  const span = keepSpan(castle);
+  let best = { score: -1, mark: span.x };
+  for (let col = 0; col < castle.cols; col++) {
+    const x = castle.x + (col - (castle.cols - 1) / 2) * CELL_W;
+    if (Math.abs(x - span.x) > span.half) continue;
+    let score = 0;
+    castle.cells.forEach((cell, i) => {
+      if (cell.c !== col || cell.hp <= 0) return;
+      score += Math.min(cell.hp, spec.dmg * 0.8);
+      crew.forEach((hero, n) => {
+        if (hero.alive && hero.cell === i) score += 2 * Math.min(hero.hp, spec.charDmg * 0.7) * knowledge(state, enemy, crew[n], skill);
+      });
+    });
+    if (score > best.score) best = { score, mark: x };
+  }
+  return best;
+}
+
 /** What a shot that ends here is likely to be worth, follow-ups included. */
 function estimate(state, side, spec, hit, skill) {
   const me = state.sides[side].castle;
   const foe = state.sides[1 - side];
+  // Stopped by their shield, or going off on the wrong side of it.
+  if (hit.type === 'ward') return -30;
+  if (hit.type !== 'hover' && shieldedFrom(foe.castle, hit.x, hit.y)) return -15;
   if (hit.type === 'strafe') {
     // How much flying is left to do before the roof, if it is heading that way at all.
     const half = castleWidth(foe.castle) / 2;
     const ahead = (foe.castle.x - hit.x) * hit.dir;
     return ahead > -half && ahead + half < DRAKE_REACH ? spec.dmg * spec.bursts : -1 - Math.abs(ahead) * 0.05;
+  }
+  if (hit.type === 'hover') {
+    const best = columnWorth(state, side, spec, hit, skill);
+    hit.mark = best.mark;
+    return best.score;
   }
   const worth = blastWorth(state, side, spec, hit, skill);
   let { score } = worth;
@@ -219,13 +234,21 @@ function estimate(state, side, spec, hit, skill) {
   const struck = hit.type === 'room' || hit.type === 'hero';
   const upstairs = hit.type === 'room' && hit.row > 0;
   const follow = {
-    ball: upstairs ? spec.dmg * (spec.crush || 0) : 0,
+    ball: upstairs ? spec.dmg * (0.72 + (hit.row > 1 ? 0.54 : 0)) : 0,
+    boomerang: struck ? spec.dmg * 3 : 0,
+    hopper: struck ? spec.dmg * 1.4 : 0,
+    bloom: struck && !nearOwn ? spec.dmg * spec.bursts * 0.7 : 0,
+    gust: struck ? spec.dmg * 3 : 0,
+    bottle: off < span + 110 ? spec.dmg * 4 : 0,
+    jar: struck ? spec.dmg * spec.bursts * 0.8 : 0,
+    bats: hit.type === 'hero' ? spec.charDmg * 1.5 : 0,
+    worm: off < span ? spec.dmg * 0.8 : 0,
     arrow: hit.type === 'hero' ? spec.charDmg * (spec.bullseye || 0) * 2 : 0,
     pinball: struck ? spec.dmg * spec.bursts * 0.7 : 0,
     rocket: off < span + 60 ? spec.dmg * spec.bursts * 0.12 : 0,
     acid: upstairs ? spec.dmg * 0.6 * Math.min(spec.drip || 0, hit.row) : 0,
     phoenix: struck ? spec.dmg * (spec.reborn || 0) : 0,
-    drill: hit.type === 'terrain' && off < span + 30 ? 35 : 0, // a pit to drop them into
+    drill: hit.type === 'terrain' ? (off < span + 30 ? 35 : 0) : spec.dmg * 0.5, // a pit, or a bore
     storm: off < span ? spec.dmg * 1.6 : 0,
     hive: off < span + 90 ? spec.charDmg * spec.bursts * 0.6 : 0,
     comet: off < span + 160 ? spec.dmg * spec.bursts * 0.4 : 0,
@@ -243,7 +266,7 @@ function estimate(state, side, spec, hit, skill) {
 
 function snapshot(state) {
   return state.sides.map((s) => ({
-    cells: s.castle.cells.map((c) => ({ hp: c.hp, burn: c.burn, acid: c.acid, shield: c.shield || 0 })),
+    cells: s.castle.cells.map((c) => ({ hp: c.hp, burn: c.burn, acid: c.acid, shield: c.shield || 0, brittle: c.brittle || 0 })),
     heroes: s.crew.map((h) => ({ hp: h.hp, alive: h.alive, stun: h.stun })),
     x: s.castle.x,
     mounts: s.castle.mounts.map((m) => m.hp),
@@ -265,6 +288,7 @@ function evaluate(before, after, side, state, skill) {
       if (cell.hp > 0 && b.castle.cells[i].hp <= 0) score += sign * 35;
       if (b.castle.cells[i].burn > cell.burn) score += sign * 7;
       if (b.castle.cells[i].acid > cell.acid) score += sign * 6;
+      if ((b.castle.cells[i].brittle || 0) > cell.brittle) score += sign * 6;
       if (s === side) score += Math.max(0, (b.castle.cells[i].shield || 0) - cell.shield) * 0.3;
     });
     a.mounts.forEach((hp, i) => {
@@ -298,6 +322,13 @@ const elevationToAngle = (facing, elevation) => (facing > 0 ? -elevation : -Math
  */
 export function* planShot(state, { skill, hand = DIFFICULTY_BY_ID[DEFAULT_DIFFICULTY].hand, rng, t = state.ringT }) {
   const side = state.active;
+  // Someone still learning the game walks into a shield that is standing there to be seen.
+  const guarded = state.sides[1 - side].castle;
+  const wary = chance(rng, hand.wary ?? 1); // drawn whether or not there is anything to notice
+  if ((guarded.ward > 0 || guarded.flak > 0) && !wary) {
+    state = structuredClone(state);
+    Object.assign(state.sides[1 - side].castle, { ward: 0, flak: 0 });
+  }
   const me = state.sides[side];
   let usable = usableHeroes(state, side);
   if (!usable.length) return null;
@@ -321,7 +352,8 @@ export function* planShot(state, { skill, hand = DIFFICULTY_BY_ID[DEFAULT_DIFFIC
       const origin = muzzle(state, side, member, angle);
       const hit = traceShot(state, side, spec, origin, angle, spec.speed * power);
       if (!hit) return;
-      found.push({ crew: index, angle, power, hit, rough: estimate(state, side, spec, hit, skill) });
+      const rough = estimate(state, side, spec, hit, skill); // a lantern's estimate also names its spot
+      found.push({ crew: index, angle, power, hit, rough, mark: hit.mark });
     };
     const deg = Math.PI / 180;
     if (spec.kind === 'beam') {
@@ -364,7 +396,7 @@ export function* planShot(state, { skill, hand = DIFFICULTY_BY_ID[DEFAULT_DIFFIC
     const sim = structuredClone(state);
     sim.simulate = true;
     sim.rng = makeRng(int(rng, 1, 1e9)); // the AI may not peek at the real dice
-    fire(sim, { crew: c.crew, angle: c.angle, power: c.power, fury: useFury, t });
+    fire(sim, { crew: c.crew, angle: c.angle, power: c.power, fury: useFury, t, mark: c.mark });
     resolveAll(sim);
     // Acorns and spores act later, so the replay alone cannot see what they are worth.
     const later = sim.hazards.length > state.hazards.length;
@@ -386,6 +418,8 @@ export function* planShot(state, { skill, hand = DIFFICULTY_BY_ID[DEFAULT_DIFFIC
     power: clamp(choice.power + gauss(rng) * unsteady(hand.power), 0.15, 1),
     fury: useFury,
     t,
+    // A lantern is timed, and an unsteady hand is late or early by as much.
+    ...(choice.mark === undefined ? {} : { mark: choice.mark + gauss(rng) * unsteady(hand.power) * 700 }),
   };
 }
 
@@ -513,7 +547,7 @@ export function aiLoadout(player, rng, difficulty = DEFAULT_DIFFICULTY) {
   while (budget > 0 && bag.length) {
     const p = bag.splice(int(rng, 0, bag.length - 1), 1)[0];
     if (used.has(p.side)) continue;
-    const lv = Math.min(budget, int(rng, 1, Math.min(5, 1 + Math.floor(level / 4))));
+    const lv = Math.min(budget, int(rng, 1, Math.min(maxPerkLevel(p.id), 1 + Math.floor(level / 4))));
     perks[p.id] = lv;
     used.add(p.side);
     budget -= lv;

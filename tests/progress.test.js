@@ -5,7 +5,7 @@ import { MAX_WALL, wallHealth } from '../web/js/core/walls.js';
 import * as progression from '../web/js/core/progression.js';
 import { buyFoundation, placeFoundation, foundationSpots } from '../web/js/core/progression.js';
 import { block, buildSpots, isLegal, roomAt, MAX_ROOMS } from '../web/js/core/shape.js';
-import { roomCost } from '../web/js/core/economy.js';
+import { roomCost, perkCost } from '../web/js/core/economy.js';
 import { ensureGuest, guestLoadout } from '../web/js/core/guest.js';
 import { ensureQuests, claimQuest, claimBonus, dayKey, weekKey, progressQuests } from '../web/js/core/quests.js';
 import { ensureSeason, claimTier, seasonIndex, seasonHero, seasonReward, finalHero, SEASON_TIERS } from '../web/js/core/season.js';
@@ -16,7 +16,7 @@ import { rankFor, RANKS, winReward, xpToNext } from '../web/js/core/economy.js';
 import { addCards } from '../web/js/core/wallet.js';
 import { HEROES, HERO_BY_ID } from '../web/js/core/data/heroes.js';
 import { WHEELS } from '../web/js/core/data/wheels.js';
-import { PERKS, STAFF } from '../web/js/core/data/perks.js';
+import { PERKS, PERK_BY_ID, STAFF } from '../web/js/core/data/perks.js';
 
 const now = new Date(2026, 11, 30, 20, 0);
 const fresh = () => {
@@ -408,7 +408,12 @@ test('a save with more gear than there are spots keeps it all and equips one a s
   p.castle.mounts = { powder: 0 };
   const fixed = repairProfile(structuredClone(p));
   assert.deepEqual(fixed.equipped, ['watchtower', 'ward']);
-  assert.deepEqual(fixed.perks, p.perks, 'nothing bought is lost');
+  // The Ward Stone stops at three levels now: the fourth is paid back, once.
+  assert.deepEqual(fixed.perks, { ...p.perks, ward: 3 }, 'nothing else bought is lost');
+  const paid = perkCost(PERK_BY_ID.ward, 4);
+  assert.equal(fixed.wallet.diamonds, p.wallet.diamonds + paid.diamonds);
+  assert.equal(fixed.wallet.coins, p.wallet.coins + paid.coins);
+  assert.deepEqual(repairProfile(structuredClone(fixed)).wallet, fixed.wallet);
   assert.equal(fixed.castle.mounts, undefined);
 });
 

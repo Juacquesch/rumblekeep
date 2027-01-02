@@ -29,7 +29,7 @@ export const PERK_FACTS = {
   anchor: { when: 'Always on', effect: (l) => `Shoved ${15 * l}% less` },
   wool: { when: 'Always on', effect: (l) => `Heroes take ${7 * l}% less` },
   shields: { when: 'Always on', effect: (l) => `Rooms take ${5 * l}% less` },
-  ward: { when: 'Until used up', effect: (l) => `Swallows ${Math.ceil(l / 2)} shot${l > 2 ? 's' : ''}` },
+  ward: { when: 'For one enemy turn, then recharges', effect: (l) => `Shield up every ${['4th', '3rd', '2nd'][l - 1]} turn` },
   gargoyle: { when: 'Each shot at you', effect: (l) => `${6 * l}% chance to swat it` },
 };
 

@@ -1,0 +1,408 @@
+// Second acts: what some shots turn into once they arrive. Each is a thing in flight like
+// any other, with a step of its own, so the camera, the computer and online play follow
+// it without knowing what it is.
+import { DT, CELL_W, clamp } from './config.js';
+import { cellCentre, heroPos, castleHeight, keepSpan, toLocal, cellRect } from './castle.js';
+import { damageCell, damageHero, explode, strikeRoom, popBalloons } from './damage.js';
+import { heightAt, carve } from './terrain.js';
+import { cover } from './walls.js';
+import { spawn } from './spawn.js';
+import { sweepX, HOVER_MAX, HOVER_LIFT, LANTERN_SETTLE } from './flight.js';
+import { noHealing } from './verdict.js';
+import { int } from './rng.js';
+
+const FALL_PACE = 0.24; // seconds the wrecking ball takes from floor to floor
+const GROW_PACE = 0.13; // seconds a thorn takes to cross a room
+const BURST_PACE = 0.24;
+const TWIST_SPEED = 260;
+const BORE_STEP = 40; // how far the drill gets between two bites
+const BORE_SPEED = 250;
+const MAW_PACE = 0.22; // seconds the worm's head takes from floor to floor
+const ANT_SPEED = 230;
+const BITE_PACE = 0.22;
+const SHIP_RISE = 0.6;
+const SHIP_SALVO = 0.2; // between its cannons
+const LANCE_STEP = 6;
+const LANCE_FALLOFF = [1, 0.85, 0.72, 0.62, 0.55, 0.5];
+
+/** Which room of a keep a point is in, or -1. */
+export function roomAt(castle, x, y) {
+  const local = toLocal(castle, x, y);
+  return castle.cells.findIndex((cell) => {
+    if (cell.void) return false;
+    const r = cellRect(castle, cell);
+    return local.x >= r.x0 && local.x < r.x1 && local.y >= r.y0 && local.y < r.y1;
+  });
+}
+
+/** Bats bring home part of the harm they did, to whoever needs it most. */
+export function drain(state, side, amount, from, events) {
+  const s = state.sides[side];
+  const worst = s.crew.filter((h) => h.alive && h.hp < h.max).sort((a, b) => a.hp / a.max - b.hp / b.max)[0];
+  if (!worst || amount < 1 || noHealing(state)) return;
+  const gain = Math.min(worst.max - worst.hp, Math.round(amount));
+  worst.hp += gain;
+  events.push({ type: 'drain', from, to: heroPos(s.castle, worst), amount: gain, side });
+}
+
+// ---- The wrecking ball ----
+
+/** Sends it on to the floor below, if there is one and it has the weight left. */
+function fallFrom(state, p) {
+  const { castle } = state.sides[p.host];
+  const below = p.index - castle.cols;
+  if (p.left <= 0 || below < 0 || castle.cells[below].void) return false;
+  const at = cellCentre(castle, below);
+  Object.assign(p, { index: below, fx: p.x, fy: p.y, tx: at.x, ty: at.y, wait: FALL_PACE, vx: 0, vy: (at.y - p.y) / FALL_PACE });
+  return true;
+}
+
+export function startWreck(state, p, host, index) {
+  const ball = spawn(state, p, { kind: 'wreck', host, index, left: 2, share: 0.72, size: 1 });
+  if (ball && !fallFrom(state, ball)) ball.dead = true;
+}
+
+function stepWreck(state, p, events) {
+  p.age += DT;
+  p.wait -= DT;
+  const k = clamp(1 - p.wait / FALL_PACE, 0, 1);
+  p.x = p.fx + (p.tx - p.fx) * k;
+  p.y = p.fy + (p.ty - p.fy) * k * k;
+  if (p.wait > 0) return;
+  strikeRoom(state, p.host, p.index, p.dmg * p.share, p.charDmg * p.share, p.side, events, 'ball');
+  events.push({ type: 'crush', x: p.tx, y: p.ty });
+  p.share *= 0.75;
+  p.left--;
+  if (!fallFrom(state, p)) p.dead = true;
+}
+
+// ---- The thorn ----
+
+/** From one wall to the other along the floor it struck, then bursting inwards from both ends. */
+export function startThorn(state, p, host, index, events) {
+  const { castle } = state.sides[host];
+  const row = Math.floor(index / castle.cols);
+  const line = castle.cells.map((_, i) => i)
+    .filter((i) => Math.floor(i / castle.cols) === row && !castle.cells[i].void);
+  // It starts at the wall it came in by.
+  if (p.vx < 0) line.reverse();
+  const standing = line.filter((i) => castle.cells[i].hp > 0);
+  const order = [];
+  for (let a = 0, b = standing.length - 1; a <= b; a++, b--) {
+    order.push(standing[a]);
+    if (b !== a) order.push(standing[b]);
+  }
+  const thorn = spawn(state, p, {
+    kind: 'thorn', host, order: order.slice(0, Math.round(p.bursts)), path: line.map((i) => ({ index: i, ...cellCentre(castle, i) })), grown: 0, done: 0,
+  });
+  if (thorn) events.push({ type: 'vine', x: p.x, y: p.y });
+}
+
+function stepThorn(state, p, events) {
+  p.age += DT;
+  const across = p.path.length * GROW_PACE;
+  p.grown = Math.min(p.path.length, p.age / GROW_PACE);
+  const last = p.path.length - 1;
+  const at = p.path[Math.min(last, Math.floor(p.grown))];
+  const next = p.path[Math.min(last, Math.floor(p.grown) + 1)];
+  const k = p.grown % 1;
+  Object.assign(p, { x: at.x + (next.x - at.x) * k, y: at.y + (next.y - at.y) * k });
+  const due = (p.age - across - 0.2) / BURST_PACE;
+  if (p.done < p.order.length && due >= p.done) {
+    const index = p.order[p.done++];
+    const at = cellCentre(state.sides[p.host].castle, index);
+    events.push({ type: 'explosion', x: at.x, y: at.y, radius: 28, kind: 'thorn' });
+    strikeRoom(state, p.host, index, p.dmg, p.charDmg, p.side, events, 'thorn');
+  }
+  if (due >= p.order.length + 0.5) p.dead = true;
+}
+
+// ---- The whirlwind ----
+
+/** Walks the length of a keep, ripping the top room off every column. */
+export function startTwister(state, p, host) {
+  const { castle } = state.sides[host];
+  const dir = Math.sign(p.vx) || 1;
+  const stops = [];
+  for (let col = 0; col < castle.cols; col++) {
+    for (let row = castle.rows - 1; row >= 0; row--) {
+      const index = row * castle.cols + col;
+      if (castle.cells[index].hp > 0) {
+        stops.push({ index, ...cellCentre(castle, index) });
+        break;
+      }
+    }
+  }
+  stops.sort((a, b) => (a.x - b.x) * dir);
+  if (!stops.length) return;
+  spawn(state, p, { kind: 'twister', host, stops, dir, x: stops[0].x - dir * CELL_W, y: stops[0].y, next: 0 });
+}
+
+function stepTwister(state, p, events) {
+  p.age += DT;
+  p.x += p.dir * TWIST_SPEED * DT;
+  p.vx = p.dir * TWIST_SPEED;
+  const stop = p.stops[p.next];
+  if (stop) p.y += clamp(stop.y - p.y, -400 * DT, 400 * DT);
+  if (stop && (p.x - stop.x) * p.dir >= 0) {
+    p.next++;
+    events.push({ type: 'twist', x: stop.x, y: stop.y });
+    strikeRoom(state, p.host, stop.index, p.dmg, p.charDmg, p.side, events, 'gust');
+  }
+  const last = p.stops[p.stops.length - 1];
+  if ((p.x - last.x) * p.dir > CELL_W) p.dead = true;
+}
+
+// ---- The drill ----
+
+/** Carries on into the keep the way it was flying, and goes off deep inside. */
+export function startBore(state, p, host) {
+  const speed = Math.hypot(p.vx, p.vy) || 1;
+  // Steep or not, it keeps working its way inwards.
+  const dx = (Math.sign(p.vx) || 1) * Math.max(0.55, Math.abs(p.vx) / speed);
+  const dy = clamp(p.vy / speed, -0.55, 0.75);
+  const length = Math.hypot(dx, dy);
+  spawn(state, p, { kind: 'bore', host, dx: dx / length, dy: dy / length, left: 3, to: 0, bitten: [] });
+}
+
+function stepBore(state, p, events) {
+  p.age += DT;
+  p.vx = p.dx * BORE_SPEED;
+  p.vy = p.dy * BORE_SPEED;
+  if (p.to > 0) {
+    const on = Math.min(p.to, BORE_SPEED * DT);
+    p.x += p.dx * on;
+    p.y += p.dy * on;
+    p.to -= on;
+    if (p.to > 0) return;
+  }
+  const { castle } = state.sides[p.host];
+  const index = roomAt(castle, p.x, p.y);
+  if (index >= 0 && !p.bitten.includes(index)) {
+    p.bitten.push(index);
+    strikeRoom(state, p.host, index, p.dmg * 0.35, p.charDmg * 0.3, p.side, events, 'drill');
+  }
+  events.push({ type: 'bore', x: p.x, y: p.y });
+  if (--p.left > 0 && roomAt(castle, p.x + p.dx * BORE_STEP, p.y + p.dy * BORE_STEP) >= 0) {
+    p.to = BORE_STEP;
+    return;
+  }
+  p.dead = true;
+  explode(state, p.x, p.y, { radius: p.radius, dmg: p.dmg * 0.85, charDmg: p.charDmg, crater: 0, source: p.side, kind: 'drill' }, events);
+}
+
+// ---- The worm's head ----
+
+/** Up through the floors of the column it came up under. */
+export function startMaw(state, p, host, x) {
+  const { castle } = state.sides[host];
+  const ground = castle.cells.filter((cell) => cell.r === 0 && !cell.void)
+    .map((cell) => castle.cells.indexOf(cell))
+    .sort((a, b) => Math.abs(cellCentre(castle, a).x - x) - Math.abs(cellCentre(castle, b).x - x))[0];
+  if (ground === undefined) return;
+  const at = cellCentre(castle, ground);
+  spawn(state, p, { kind: 'maw', host, index: ground, left: 2, x: at.x, y: at.y + CELL_W, wait: MAW_PACE, vx: 0, vy: -300 });
+}
+
+function stepMaw(state, p, events) {
+  const { castle } = state.sides[p.host];
+  p.age += DT;
+  p.wait -= DT;
+  const target = cellCentre(castle, Math.min(p.index, castle.cells.length - 1));
+  // One even climb from floor to floor, arriving as it bites.
+  p.y += (target.y - p.y) * Math.min(1, DT / Math.max(DT, p.wait + DT));
+  if (p.wait > 0) return;
+  p.wait = MAW_PACE;
+  events.push({ type: 'erupt', x: target.x, y: target.y });
+  strikeRoom(state, p.host, p.index, p.dmg * 0.55, p.charDmg * 0.5, p.side, events, 'worm');
+  p.index += castle.cols;
+  if (--p.left <= 0 || p.index >= castle.cells.length || castle.cells[p.index].void) p.dead = true;
+}
+
+// ---- The latched bat ----
+
+export function startLatch(state, p, host, hero) {
+  spawn(state, p, { kind: 'latch', host, hero, left: 3, wait: BITE_PACE });
+}
+
+function stepLatch(state, p, events) {
+  const side = state.sides[p.host];
+  const hero = side.crew[p.hero];
+  p.age += DT;
+  p.wait -= DT;
+  if (!hero?.alive) {
+    p.dead = true;
+    return;
+  }
+  const at = heroPos(side.castle, hero);
+  Object.assign(p, { x: at.x + Math.sin(p.age * 34) * 7, y: at.y - 14 + Math.cos(p.age * 27) * 4, vx: 1, vy: 0 });
+  if (p.wait > 0) return;
+  p.wait = BITE_PACE;
+  events.push({ type: 'sting', x: at.x, y: at.y - 12 });
+  const dealt = damageHero(state, p.host, p.hero, p.charDmg * 0.4, p.side, events);
+  if (p.side === 0 || p.side === 1) drain(state, p.side, dealt * p.drain, at, events);
+  if (--p.left <= 0) p.dead = true;
+}
+
+// ---- The ants ----
+
+/** Out of the jar and over the walls, each to a room of its own, to go off one after another. */
+export function startAnts(state, p, host, events) {
+  const { castle } = state.sides[host];
+  const rooms = castle.cells.map((cell, i) => (cell.hp > 0 ? i : -1)).filter((i) => i >= 0);
+  const picks = [];
+  while (rooms.length && picks.length < Math.round(p.bursts)) {
+    picks.push(rooms.splice(int(state.rng, 0, rooms.length - 1), 1)[0]);
+  }
+  events.push({ type: 'antsout', x: p.x, y: p.y });
+  picks.forEach((index, i) => {
+    const at = cellCentre(castle, index);
+    const walk = Math.hypot(at.x - p.x, at.y - p.y) / ANT_SPEED;
+    spawn(state, p, { kind: 'ant', host, index, tx: at.x + ((i % 3) - 1) * 9, ty: at.y + 8, popAt: Math.max(walk + 0.25, 0.9 + i * 0.26), size: 1 });
+  });
+}
+
+function stepAnt(state, p, events) {
+  p.age += DT;
+  const dx = p.tx - p.x;
+  const dy = p.ty - p.y;
+  const d = Math.hypot(dx, dy);
+  const stride = ANT_SPEED * DT;
+  if (d > stride) {
+    p.vx = (dx / d) * ANT_SPEED;
+    p.vy = (dy / d) * ANT_SPEED;
+    p.x += (dx / d) * stride;
+    p.y += (dy / d) * stride;
+  } else {
+    p.vx = p.vy = 0;
+  }
+  if (p.age < p.popAt) return;
+  p.dead = true;
+  events.push({ type: 'explosion', x: p.x, y: p.y, radius: 26, kind: 'ant' });
+  strikeRoom(state, p.host, p.index, p.dmg, p.charDmg, p.side, events, 'ant');
+}
+
+// ---- The sky galleon ----
+
+/** Rises out of the broken bottle and fires straight down through whatever is under it. */
+export function startGalleon(state, p, events) {
+  const foe = state.sides[1 - p.side].castle;
+  const roof = foe.y - castleHeight(foe);
+  const dir = Math.sign(p.vx) || 1;
+  const x = p.x + dir * 40;
+  const ship = spawn(state, p, {
+    kind: 'galleon', dir, x, y: p.y, from: p.y, to: Math.min(p.y - 90, roof - 180), fired: 0,
+    guns: 3 + Math.max(0, Math.round(p.bursts) - 3),
+  });
+  if (ship) events.push({ type: 'summon', x, y: p.y });
+}
+
+function stepGalleon(state, p, events) {
+  p.age += DT;
+  const k = Math.min(1, p.age / SHIP_RISE);
+  p.y = p.from + (p.to - p.from) * k * (2 - k);
+  p.vx = p.dir * 8;
+  p.vy = 0;
+  p.x += p.vx * DT;
+  if (p.fired < p.guns && p.age >= SHIP_RISE + 0.15 + p.fired * SHIP_SALVO) {
+    const off = (p.fired % 3 - 1) * 46 * p.dir + Math.floor(p.fired / 3) * 20;
+    spawn(state, p, {
+      kind: 'cannonball', x: p.x + off, y: p.y + 24, vx: 0, vy: 560, gravity: 1, windMult: 0, fuel: 0, pull: 0,
+      pierce: 2, radius: 34, crater: 12, size: 0.9, bursts: 0, skip: [], rings: state.fields.map((ring) => ring.id),
+    });
+    events.push({ type: 'broadside', x: p.x + off, y: p.y + 24 });
+    p.fired++;
+  }
+  if (p.age >= SHIP_RISE + 0.15 + p.guns * SHIP_SALVO + 0.5) p.dead = true;
+}
+
+// ---- The sweeping lantern ----
+
+/** The lantern leaves its course and starts to and fro over the other keep. */
+export function startHover(state, p, events) {
+  const foe = state.sides[1 - p.side].castle;
+  const span = keepSpan(foe);
+  const dir = Math.sign(p.vx) || 1;
+  // Wall to wall, the same distance to either side of the keep's middle.
+  const reach = span.half - 4;
+  // Over the keep already, it carries on from there; otherwise it makes for the nearer wall.
+  const off = clamp((p.x - span.x) * dir, -reach, reach);
+  Object.assign(p, {
+    hovering: true, held: 0, vx: 0, vy: 0,
+    sweep: { x: span.x, reach, dir, from: (off + 4 * reach) % (4 * reach) },
+    entry: p.x - (span.x + off * dir),
+    hoverY: foe.y - castleHeight(foe) - HOVER_LIFT,
+    from: p.y,
+  });
+  events.push({ type: 'hover', x: p.x, y: p.y, side: p.side });
+}
+
+/** The beam: straight down from where it hangs, through every floor under it. */
+function lance(state, p, events) {
+  p.dead = true;
+  const rooms = [[], []];
+  const top = p.y + 12;
+  let y = top;
+  for (; y < heightAt(state.h, p.x); y += LANCE_STEP) {
+    for (let side = 0; side < 2; side++) {
+      const index = roomAt(state.sides[side].castle, p.x, y);
+      if (index >= 0 && !rooms[side].includes(index)) rooms[side].push(index);
+    }
+    popBalloons(state, p.x, y, 8, p.side, events);
+  }
+  events.push({ type: 'lance', x: p.x, y0: top, y1: y, side: p.side, id: p.id, at: p.markAt ?? p.held });
+  let struck = false;
+  rooms.forEach((list, side) => {
+    const { castle, crew } = state.sides[side];
+    list.forEach((index, i) => {
+      struck = true;
+      const share = LANCE_FALLOFF[Math.min(i, LANCE_FALLOFF.length - 1)];
+      if (castle.cells[index].hp > 0) damageCell(state, side, index, p.dmg * share, p.side, events, { x: p.x, y: cellCentre(castle, index).y }, 'lance');
+      crew.forEach((hero, n) => {
+        if (hero.alive && hero.cell === index) damageHero(state, side, n, p.charDmg * (1 - 0.4 * cover(castle.cells[index])), p.side, events);
+      });
+    });
+  });
+  for (const o of state.obstacles) if (Math.abs(o.x - p.x) < o.rx && o.y > top) o.hp -= p.dmg;
+  state.obstacles = state.obstacles.filter((o) => o.hp > 0);
+  if (!struck && p.crater > 0 && carve(state.h, p.x, y, p.crater, state.base)) events.push({ type: 'terrain', x: p.x, y, radius: p.crater });
+}
+
+export function stepLantern(state, p, events) {
+  p.age += DT;
+  p.held += DT;
+  const before = p.x;
+  // Word came by the clock: it fires from exactly where it was at that moment.
+  const at = p.markAt !== undefined && p.held >= p.markAt ? p.markAt : p.held;
+  const settle = Math.max(0, 1 - at / LANTERN_SETTLE);
+  p.x = sweepX(p.sweep, at) + p.entry * settle;
+  p.y = p.from + clamp(p.hoverY - p.from, -430 * at, 430 * at);
+  p.vx = (p.x - before) / DT;
+  if (at === p.markAt) {
+    lance(state, p, events);
+    return;
+  }
+  // The computer names a spot rather than a moment.
+  if (p.markX !== undefined && p.held > 0.5) {
+    // Short of the very walls, where it turns about and might never quite cross.
+    const aim = clamp(p.markX, p.sweep.x - p.sweep.reach + 6, p.sweep.x + p.sweep.reach - 6);
+    if ((before - aim) * (p.x - aim) <= 0) {
+      p.x = aim;
+      lance(state, p, events);
+      return;
+    }
+  }
+  // A friend's lantern waits longer for the word, which has to cross the network.
+  if (p.held >= HOVER_MAX + (state.shot?.remote ? 5 : 0)) lance(state, p, events);
+}
+
+export const ACTS = {
+  wreck: stepWreck,
+  thorn: stepThorn,
+  twister: stepTwister,
+  bore: stepBore,
+  maw: stepMaw,
+  latch: stepLatch,
+  ant: stepAnt,
+  galleon: stepGalleon,
+};

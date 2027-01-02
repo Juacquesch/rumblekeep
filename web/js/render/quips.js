@@ -34,6 +34,9 @@ export const QUIPS = {
   myconid: { fire: ['Deep breaths!', 'Spore-ly not!'], hurt: ['Bruised my cap!'], down: ['Gone to mulch…'] },
   stargazer: { fire: ['The stars say: duck', 'Hoo-rah!'], hurt: ['My lenses!'], down: ['Didn’t see that coming'] },
   voidjelly: { fire: ['Blorp.', 'Down you go.'], hurt: ['Wibble!'], down: ['…blip'] },
+  otter: { fire: ['Anchors aweigh!', 'Bottoms up!'], hurt: ['Mind the hat!'], down: ['Going… under…'] },
+  anteater: { fire: ['Off you trot!', 'Go on, girls!'], hurt: ['Not the nose!'], down: ['Who’ll feed them?'] },
+  firefly: { fire: ['Lights up!', 'Watch this spot.'], hurt: ['Flicker…'], down: ['Lights out…'] },
 };
 
 export function quip(type, moment) {

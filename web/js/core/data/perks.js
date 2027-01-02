@@ -19,16 +19,14 @@ export const PERKS = [
   { id: 'groundworks', side: 'defense', name: 'Earth Cart', desc: 'Each of your turns, shovels earth back into the holes under your keep.' },
   { id: 'smoke', side: 'defense', name: 'Smoke Pots', desc: 'Thick smoke: the enemy aim line is 12% shorter per level, and the computer aims worse.' },
   { id: 'horseshoe', side: 'defense', gear: true, name: 'Lucky Horseshoe', desc: 'Once a battle, a hero who would be knocked out stays standing.' },
-  { id: 'ward', side: 'defense', gear: true, name: 'Ward Stone', desc: 'A magic dome that swallows enemy shots: 1 shot at level 1, 2 at level 3, 3 at level 5.' },
+  { id: 'ward', side: 'defense', gear: true, max: 3, name: 'Ward Stone', desc: 'Raises a great shield in front of your keep for one enemy turn, then recharges. Beams, ghosts and whatever comes from behind or underneath get past.' },
   { id: 'gargoyle', side: 'defense', gear: true, name: 'Gargoyle Sentry', desc: 'Each incoming shot has a 6% chance per level of being swatted away.' },
   { id: 'airdefence', side: 'defense', gear: true, name: 'Air Defence', desc: 'Every third turn it arms against their next throw and shoots down what comes at your keep: one at level 1, two from level 3, three at level 5. Beams and anything along or under the ground get past.' },
 ];
 
 export const PERK_BY_ID = Object.fromEntries(PERKS.map((p) => [p.id, p]));
 export const MAX_PERK_LEVEL = 5;
-
-/** How many shots a Ward Stone of this level swallows. */
-export const wardCharges = (level) => (level ? Math.ceil(level / 2) : 0);
+export const maxPerkLevel = (id) => PERK_BY_ID[id]?.max || MAX_PERK_LEVEL;
 /** How many shots an Air Defence of this level brings down each time it arms. */
 export const flakCharges = (level) => (level ? Math.ceil(level / 2) : 0);
 /** How many of its owner's turns a keep stays iced. */

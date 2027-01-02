@@ -1,0 +1,29 @@
+// Making one thing in flight out of another.
+import { MAX_PROJECTILES } from './config.js';
+
+/** What the small pieces that come off a shot do not carry away with them. */
+export const PLAIN_PIECE = { cluster: 0, thunder: 0, springs: 0, seek: 0, leech: 0, chill: false, kindled: false };
+/** Nor do they fly or land the way their parent did: a piece is only a piece. */
+export const PLAIN_CHILD = {
+  ...PLAIN_PIECE, loop: 0, plunge: 0, hops: 0, fuse: 0, resting: false, bullseye: 0, drip: 0, wildfire: 0, reborn: 0,
+};
+
+export const copy = (state, p) => ({
+  ...p, doomedBy: undefined, id: state.nextId++, rings: [...p.rings], skip: [...p.skip], seen: [...p.seen],
+  // A beam split by a ring remembers the way it came.
+  ...(p.legs ? { legs: p.legs.map((leg) => ({ ...leg })), hurt: [], felled: [...p.felled], bored: [...p.bored] } : {}),
+});
+
+/** Puts one more thing in the air, unless the sky is already full. */
+export function addChild(state, child) {
+  const live = state.projectiles.reduce((n, q) => n + (q.dead ? 0 : 1), 0);
+  if (live >= MAX_PROJECTILES) return false;
+  state.projectiles.push(child);
+  return true;
+}
+
+/** A plain new thing that takes its side and strength from `parent`, or null if there is no room. */
+export function spawn(state, parent, props) {
+  const child = Object.assign(copy(state, parent), PLAIN_CHILD, { dead: false, age: 0, leftOwn: true, ...props });
+  return addChild(state, child) ? child : null;
+}

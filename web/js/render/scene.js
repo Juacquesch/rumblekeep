@@ -7,6 +7,7 @@ import { drawCastle, drawHeroBars } from './castleart.js';
 import { createEffects, updateEffects, drawEffects, shed } from './effects.js';
 import { INK, pill, trailing } from './draw.js';
 import { drawAim } from './aimline.js';
+import { between } from './playback.js';
 
 export function createScene(state) {
   const mid = (state.sides[0].castle.x + state.sides[1].castle.x) / 2;
@@ -220,7 +221,7 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
       selected: view.selected && view.selected.side === i ? view.selected.crew : -1,
     });
   });
-  for (const p of state.projectiles) if (!p.dead && !(p.hold > 0)) drawProjectile(ctx, p, t);
+  for (const p of state.projectiles) if (!p.dead && !(p.hold > 0)) drawProjectile(ctx, between(p, view.alpha), t, state);
   drawEffects(ctx, fx, t);
   ctx.restore();
 
@@ -228,6 +229,7 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
   if (view.plates) drawPlates(ctx, state, camera, W, H, view.plates.active);
   if (view.aim) drawAim(ctx, view.aim, W, H, camera.zoom);
   if (view.lesson) drawLesson(ctx, view.lesson);
+  if (view.strike) drawStrikePrompt(ctx, state, camera, W, H, view.alpha);
 
   if (fx.flash > 0) {
     ctx.fillStyle = `rgba(235,240,255,${fx.flash})`;
@@ -235,7 +237,8 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
   }
 
   // An arrow at the top edge shows shots that fly out of view.
-  for (const p of state.projectiles) {
+  for (const q of state.projectiles) {
+    const p = between(q, view.alpha);
     const at = worldToScreen(camera, W, H, p.x, p.y);
     if (at.y < 0 && at.x > 0 && at.x < W) {
       ctx.fillStyle = '#ffe066';
@@ -250,4 +253,24 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
       ctx.stroke();
     }
   }
+}
+
+/** Under a waiting lantern: how to let it loose. */
+function drawStrikePrompt(ctx, state, camera, W, H, alpha) {
+  const waiting = state.projectiles.find((p) => p.hovering && !p.dead && p.markAt === undefined);
+  if (!waiting) return;
+  const lantern = between(waiting, alpha);
+  const at = worldToScreen(camera, W, H, lantern.x, lantern.y);
+  const text = 'CLICK or SPACE';
+  ctx.save();
+  ctx.font = '800 14px ui-rounded, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4;
+  ctx.strokeText(text, at.x, at.y - 40);
+  ctx.fillStyle = '#fff3c4';
+  ctx.fillText(text, at.x, at.y - 40);
+  ctx.restore();
 }

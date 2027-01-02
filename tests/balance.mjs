@@ -7,6 +7,7 @@
 import { createBattle, fire, resolveAll, practiceAgain } from '../web/js/core/battle.js';
 import { HEROES } from '../web/js/core/data/heroes.js';
 import { block } from '../web/js/core/shape.js';
+import { CELL_W } from '../web/js/core/config.js';
 
 // Rarer heroes sit a shade higher. Those whose shot does more than damage sit lower.
 const BY_RARITY = { common: 172, rare: 176, epic: 186, legendary: 196 };
@@ -33,14 +34,28 @@ function field(type, setup) {
   return st;
 }
 
+/** A lantern is sent down whichever column pays best, by a hand that is a little early or late. */
+function timed(base, elevation, power) {
+  const { castle } = base.sides[1];
+  let best = null;
+  for (let col = 0; col < castle.cols; col++) {
+    const x = castle.x + (col - (castle.cols - 1) / 2) * CELL_W;
+    const tries = [-22, 0, 22].map((slip) => shoot(base, elevation, power, x + slip));
+    const mean = (key) => tries.reduce((n, s) => n + s[key], 0) / tries.length;
+    const shot = { walls: mean('walls'), heroes: mean('heroes') };
+    if (!best || shot.walls + 1.5 * shot.heroes > best.walls + 1.5 * best.heroes) best = shot;
+  }
+  return best;
+}
+
 const roomHp = (side) => side.castle.cells.reduce((n, c) => n + c.hp, 0);
 const crewHp = (side) => side.crew.reduce((n, h) => n + h.hp, 0);
 
-function shoot(base, elevation, power) {
+function shoot(base, elevation, power, mark) {
   const st = structuredClone(base);
   const walls = roomHp(st.sides[1]);
   const heroes = crewHp(st.sides[1]);
-  fire(st, { crew: 0, angle: (-elevation * Math.PI) / 180, power, t: 0 });
+  fire(st, { crew: 0, angle: (-elevation * Math.PI) / 180, power, t: 0, mark });
   resolveAll(st);
   for (let turn = 0; turn < 3; turn++) {
     st.phase = 'done';
@@ -55,7 +70,7 @@ function measure(def) {
   for (const setup of SETUPS) {
     const base = field(def.id, setup);
     const angles = def.shot.kind === 'beam' ? STRAIGHT : ARC;
-    const grid = angles.map((a) => POWERS.map((p) => shoot(base, a, p)));
+    const grid = angles.map((a) => POWERS.map((p) => (def.shot.kind === 'lantern' ? timed(base, a, p) : shoot(base, a, p))));
     let best = { score: -1 };
     for (let i = 1; i < angles.length - 1; i++) {
       for (let j = 1; j < POWERS.length - 1; j++) {

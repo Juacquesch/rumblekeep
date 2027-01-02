@@ -5,7 +5,7 @@ import {
 } from './economy.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
 import { WHEELS, WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
-import { PERKS, PERK_BY_ID, STAFF, STAFF_DISCOUNT, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
+import { PERKS, PERK_BY_ID, STAFF, STAFF_DISCOUNT, MAX_STAFF_LEVEL, maxPerkLevel } from './data/perks.js';
 import { DIFFICULTY_BY_ID, cleanDifficulty } from './data/difficulties.js';
 import {
   MAX_CASTLE_LEVEL, fitBeams, fitPerks, fitCrew as seatCrew,
@@ -172,7 +172,7 @@ export function workshopOffers(p) {
   const { rooms, foundations, beams } = p.castle;
   const pays = (price) => canAfford(p, price);
   const perks = (side) => PERKS.filter((x) => x.side === side
-    && (p.perks[x.id] || 0) < MAX_PERK_LEVEL && pays(priceOf.perk(p, x.id))).length;
+    && (p.perks[x.id] || 0) < maxPerkLevel(x.id) && pays(priceOf.perk(p, x.id))).length;
   const newRoom = buildSpots(rooms).some((s) => pays(priceOf.room(p, s.r === 0)));
   const freeGap = foundationSpots(rooms).some((s) => !beams.some((b) => b.col === s.col && b.row === s.row));
   return {
@@ -192,7 +192,7 @@ export function workshopOffers(p) {
 export function upgradePerk(p, id) {
   const perk = PERK_BY_ID[id];
   if (!perk) return fail('Unknown perk.');
-  if ((p.perks[id] || 0) >= MAX_PERK_LEVEL) return fail('Already at the highest level.');
+  if ((p.perks[id] || 0) >= maxPerkLevel(id)) return fail('Already at the highest level.');
   if (!spend(p, priceOf.perk(p, id))) return fail('Not enough resources.');
   const fresh = !p.perks[id];
   p.perks[id] = (p.perks[id] || 0) + 1;

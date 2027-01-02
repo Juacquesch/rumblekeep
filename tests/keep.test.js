@@ -48,7 +48,8 @@ test('what stands in a spot wears down with the room above it and then stops wor
   const under = indexOf(castle, 2, 0);
   const powder = castle.mounts.find((m) => m.id === 'powder');
   assert.equal(powder.col, under % castle.cols);
-  assert.equal(castle.ward, 1);
+  assert.equal(castle.ward, 0, 'it has to charge first');
+  castle.ward = 1;
 
   const events = [];
   damageCell(st, 1, under, Math.round(powder.max / 2), 0, events);

@@ -14,7 +14,7 @@ import {
   roomAt, buildSpots, canDemolish, crewLimit, beamLimit, BEAM_ROOMS, MAX_ROOMS,
 } from '../../core/shape.js';
 import { HEROES, HERO_BY_ID, KINDS, MAX_HERO_LEVEL } from '../../core/data/heroes.js';
-import { PERKS, PERK_BY_ID, MAX_PERK_LEVEL } from '../../core/data/perks.js';
+import { PERKS, PERK_BY_ID, maxPerkLevel } from '../../core/data/perks.js';
 import { WHEELS, MAX_WHEEL_LEVEL } from '../../core/data/wheels.js';
 import { BIOMES, BIOME_BY_ID } from '../../core/data/biomes.js';
 import { MAX_WALL, wallName, wallHealth } from '../../core/walls.js';
@@ -270,7 +270,7 @@ function gearPanel() {
       id ? h('div', { class: 'bench-perk on' },
         h('div', { class: 'line' },
           h('b', { class: 'grow' }, PERK_BY_ID[id].name),
-          stepper(PERK_BY_ID[id].name, level, 1, MAX_PERK_LEVEL, (v) => {
+          stepper(PERK_BY_ID[id].name, level, 1, maxPerkLevel(id), (v) => {
             bench.setPerk(s, id, v);
             changed();
           }, `Lv ${level}`)),

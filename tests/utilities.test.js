@@ -141,6 +141,7 @@ test('the frost cannon ices their base, batters what is fitted there and freezes
 test('a ward swallows the ice like any other shot', () => {
   const st = battle({ frostcannon: 3 }, { ward: 3 });
   turns(st, GEAR_ROLLS.frostcannon.every);
+  st.sides[1].castle.ward = 1;
   const events = [];
   assert.ok(fire(st, { crew: 0, angle: -Math.PI / 2, power: 0.15 }, events).ok);
   resolveAll(st, events);

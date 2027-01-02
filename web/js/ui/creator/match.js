@@ -45,7 +45,7 @@ function picture(got, side) {
   ctx.save();
   ctx.translate(width / 2, height - 22);
   ctx.scale(k, k);
-  drawCastle(ctx, { castle, crew: s.crew }, { t: 0, cutaway: true, dome: false });
+  drawCastle(ctx, { castle, crew: s.crew }, { t: 0, cutaway: true, shield: false });
   ctx.restore();
   keepNumbers(ctx, { castle, crew: s.crew }, (x, y) => ({ x: width / 2 + x * k, y: height - 22 + y * k }), k, true);
   return canvas;

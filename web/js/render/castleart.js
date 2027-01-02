@@ -2,6 +2,7 @@
 import { CELL_W, CELL_H, BASE_H } from '../core/config.js';
 import { PAINT_BY_ID, BANNER_BY_ID } from '../core/data/cosmetics.js';
 import { heroPos, halfSpan, portX, PORT_W, PORT_H, BASE_PORT_Y } from '../core/castle.js';
+import { shieldPoint, SHIELD_SWEEP } from '../core/ward.js';
 import { towerColumns } from '../core/shape.js';
 import { footholds, holds } from '../core/structure.js';
 import { wallMaterial, cover, isBroken, isCut, brokenCount, PIECES_X, PIECES_Y } from '../core/walls.js';
@@ -1049,7 +1050,7 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
  */
 export function drawCastle(ctx, side, opts = {}) {
   const { castle, crew } = side;
-  const { t = 0, cutaway = false, selected = -1, charge = 0, firing = null, dome = true, cheer = false, tidy = false } = opts;
+  const { t = 0, cutaway = false, selected = -1, charge = 0, firing = null, shield = true, cheer = false, tidy = false } = opts;
   const paint = PAINT_BY_ID[castle.paint] || PAINT_BY_ID.classic;
   const half = (castle.cols * CELL_W) / 2; // the grid, with a spare column each side
   const base = (castle.base * CELL_W) / 2;
@@ -1138,22 +1139,86 @@ export function drawCastle(ctx, side, opts = {}) {
   }
   ctx.restore();
 
-  if (castle.ward > 0 && dome) {
-    const cy = castle.y + top / 2;
-    const r = Math.hypot(halfSpan(castle), -top / 2) + 30; // as far as the ward itself reaches
-    const g = ctx.createRadialGradient(castle.x, cy, r * 0.6, castle.x, cy, r);
-    g.addColorStop(0, 'rgba(120,200,255,0)');
-    g.addColorStop(1, `rgba(150,215,255,${0.16 + 0.05 * Math.sin(t * 2)})`);
-    circle(ctx, castle.x, cy, r);
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(190,235,255,0.45)';
-    ctx.setLineDash([14, 10]);
-    ctx.lineDashOffset = -t * 18;
+  if (castle.ward > 0 && shield) drawShield(ctx, castle, t);
+}
+
+/** The shield a Ward Stone holds up: plates of blue light in a gold rim, with its crest. */
+function drawShield(ctx, castle, t) {
+  const at = (k, out) => {
+    const p = shieldPoint(castle, k * SHIELD_SWEEP, out);
+    return [p.x, p.y];
+  };
+  const thick = (k) => 19 - 12 * k * k; // it thins away towards the back
+  const along = (from, to, out, steps = 24) => Array.from({ length: steps + 1 }, (_, i) => {
+    const k = from + ((to - from) * i) / steps;
+    return at(k, out(k));
+  });
+  const trace = (points) => {
+    ctx.beginPath();
+    points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  };
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const band = [...along(0, 1, () => 0), ...along(1, 0, thick)];
+  const foot = at(0, 0);
+  const crown = at(0.9, 0);
+  const fill = ctx.createLinearGradient(foot[0], foot[1], crown[0], crown[1]);
+  fill.addColorStop(0, 'rgba(62,128,224,0.92)');
+  fill.addColorStop(0.6, 'rgba(110,184,250,0.86)');
+  fill.addColorStop(1, 'rgba(180,228,255,0.7)');
+  ctx.shadowColor = 'rgba(140,210,255,0.85)';
+  ctx.shadowBlur = 16;
+  poly(ctx, band);
+  inked(ctx, fill, 3);
+  ctx.shadowBlur = 0;
+
+  // The joints between the plates, each pinned with a pair of studs.
+  for (let n = 1; n < 6; n++) {
+    const k = n / 6;
+    trace([at(k, 2), at(k, thick(k) - 2)]);
+    ctx.strokeStyle = 'rgba(36,26,46,0.65)';
     ctx.lineWidth = 2;
     ctx.stroke();
-    ctx.setLineDash([]);
+    for (const side of [-0.022, 0.022]) {
+      const [x, y] = at(k + side, thick(k) / 2);
+      circle(ctx, x, y, 2.4);
+      inked(ctx, '#ffe58a', 1.2);
+    }
   }
+  trace(along(0, 1, () => 1.5));
+  ctx.strokeStyle = '#ffd45a';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  // A gleam runs up the face of it.
+  const gleam = (t * 0.3) % 1.3;
+  if (gleam < 1) {
+    trace(along(Math.max(0, gleam - 0.08), gleam, (k) => thick(k) - 4, 6));
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // The crest, a shield in its own right, faces the enemy.
+  const [x, y] = at(0.3, thick(0.3) / 2 + 2);
+  const heater = (k) => {
+    ctx.beginPath();
+    ctx.moveTo(x - 19 * k, y - 21 * k);
+    ctx.quadraticCurveTo(x, y - 25 * k, x + 19 * k, y - 21 * k);
+    ctx.quadraticCurveTo(x + 20 * k, y + 10 * k, x, y + 25 * k);
+    ctx.quadraticCurveTo(x - 20 * k, y + 10 * k, x - 19 * k, y - 21 * k);
+    ctx.closePath();
+  };
+  heater(1);
+  inked(ctx, '#ffd45a', 3);
+  heater(0.72);
+  inked(ctx, '#3f86dd', 1.8);
+  poly(ctx, [[x, y - 11], [x + 7, y - 1], [x, y + 10], [x - 7, y - 1]]);
+  inked(ctx, '#bfeaff', 1.5);
+  poly(ctx, [[x, y - 11], [x + 7, y - 1], [x, y - 1]]);
+  inked(ctx, '#ffffff', 0);
+  ctx.restore();
 }
 
 /** Health bars float upright above any hero the viewer can see. */

@@ -26,6 +26,7 @@ const PALETTES = {
   hopper: ['#ffd23f', '#ff9a2a', '#8fe07a'],
   acorn: ['#ffe0a0', '#ff8a2a', '#9a5a2a'],
 };
+const NO_TRAIL = new Set(['thorn', 'ant', 'galleon', 'latch', 'maw', 'twister']);
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export function createEffects() {
@@ -189,7 +190,16 @@ export function wreck(fx, state, side) {
 }
 
 export function trail(fx, p) {
-  if (p.kind === 'beam' || p.kind === 'bee' || p.burrow || p.climb || p.hold > 0) return;
+  if (p.kind === 'beam' || p.kind === 'bee' || p.burrow || p.hold > 0) return;
+  if (p.climb) {
+    // Sawdust off what it is grinding through: none while it is in the air between towers.
+    if (p.climb.hop) return;
+    const away = p.climb.edge ? 1 : -1;
+    add(fx, { type: 'spark', x: p.x, y: p.y, vx: away * rand(30, 150), vy: rand(-40, 90), g: 340, life: rand(0.25, 0.55), color: '#f0c77a', size: rand(2, 3.6) });
+    return;
+  }
+  // What walks, grows or hangs about leaves no smoke behind it.
+  if (NO_TRAIL.has(p.kind) || p.hovering || p.resting) return;
   add(fx, {
     type: 'puff', x: p.x, y: p.y, life: 0.42,
     size: (p.kind === 'pixie' || p.kind === 'quill' ? 2.5 : 4.5) * p.size, color: TRAIL_COLORS[p.kind] || TRAIL_COLORS.ball,
@@ -289,7 +299,7 @@ export function handleEvent(fx, ev, state) {
         type: 'spark', vx: Math.cos(a) * rand(70, 290), vy: Math.sin(a) * rand(70, 290) - 70,
         g: 620, life: rand(0.18, 0.5), color: ['#fff3c0', '#ffc23f', '#ff6a2a'][Math.floor(rand(0, 3))], size: rand(2, 4.6),
       }));
-      if (ev.on !== 'ward' && ev.on !== 'hero' && Math.random() < 0.7) {
+      if (ev.on !== 'swatted' && ev.on !== 'hero' && Math.random() < 0.7) {
         add(fx, { type: 'debris', x: ev.x, y: ev.y, vx: rand(-190, 190), vy: rand(-280, -20), g: 900, life: rand(0.5, 1), color: stone, size: rand(4, 9) });
       }
       if (Math.random() < 0.5) {
@@ -404,8 +414,11 @@ export function handleEvent(fx, ev, state) {
       fx.shake = Math.max(fx.shake, 7);
       break;
     case 'ward':
-      add(fx, { type: 'ring', x: ev.cx, y: ev.cy, life: 0.6, size: ev.r, color: '#bfe8ff' });
-      floatText(fx, ev.x, ev.y, 'WARDED', '#bfe8ff', 24);
+      // It rings where it was struck, and throws off a few splinters of light.
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.3, size: 40, color: '#bfe8ff' });
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.45, size: 56, color: '#bfe8ff' });
+      burst(fx, 12, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(60, 220), vy: Math.sin(a) * rand(60, 220) - 40, g: 260, life: rand(0.3, 0.7), color: '#dff4ff', size: rand(2.5, 4.5) }));
+      floatText(fx, ev.x, ev.y - 18, 'BLOCKED', '#bfe8ff', 24);
       break;
     case 'gargoyle':
       add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.3, size: 36, color: '#c9ccdb' });
@@ -580,6 +593,51 @@ export function handleEvent(fx, ev, state) {
       add(fx, { type: 'flash', x: ev.to.x, y: ev.to.y, life: 0.22, size: 30, color: '#fff6a8' });
       break;
     }
+    case 'vine':
+      floatText(fx, ev.x, ev.y - 44, 'Take root!', '#b6f06a', 24);
+      break;
+    case 'twist':
+      burst(fx, 12, ev.x, ev.y, (a) => ({
+        type: 'debris', vx: Math.cos(a) * rand(60, 190), vy: rand(-380, -120), g: 800, life: rand(0.5, 1.1),
+        color: Math.random() < 0.5 ? '#b98a5a' : '#dfe8f5', size: rand(4, 9),
+      }));
+      break;
+    case 'bore':
+      burst(fx, 7, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(50, 180), vy: Math.sin(a) * rand(50, 180), g: 500, life: rand(0.15, 0.4), color: '#ffc23f', size: rand(2, 4) }));
+      fx.shake = Math.max(fx.shake, 5);
+      break;
+    case 'shatter':
+      burst(fx, 14, ev.x, ev.y, (a) => ({ type: 'debris', vx: Math.cos(a) * rand(60, 210), vy: Math.sin(a) * rand(60, 210) - 90, g: 800, life: rand(0.35, 0.8), color: Math.random() < 0.5 ? '#cdf5ea' : '#7fd8c8', size: rand(3, 6) }));
+      break;
+    case 'antsout':
+      floatText(fx, ev.x, ev.y - 40, 'Ants!', '#ff8a5a', 26);
+      break;
+    case 'summon':
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.5, size: 90, color: '#8ff0d8' });
+      for (let i = 0; i < 3; i++) add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.4 + i * 0.16, size: 50 + i * 26, color: '#bfffee' });
+      floatText(fx, ev.x, ev.y - 70, 'All hands!', '#bfffee', 26);
+      break;
+    case 'broadside':
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.2, size: 30, color: '#eafffa' });
+      burst(fx, 8, ev.x, ev.y, () => ({ type: 'smoke', vx: rand(-60, 60), vy: rand(-20, 60), life: rand(0.5, 1), size: rand(8, 15), color: 'rgba(190,235,225,0.6)' }));
+      fx.shake = Math.max(fx.shake, 8);
+      break;
+    case 'hover':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.4, size: 54, color: '#ffe9a8' });
+      break;
+    case 'lance':
+      add(fx, { type: 'pillar', x: ev.x, y: ev.y0, bottom: ev.y1, life: 0.6, color: '#ffd45a' });
+      add(fx, { type: 'flash', x: ev.x, y: ev.y1, life: 0.35, size: 60, color: '#ffe9a8' });
+      burst(fx, 22, ev.x, ev.y1, () => ({ type: 'spark', vx: rand(-220, 220), vy: rand(-380, -40), g: 700, life: rand(0.3, 0.8), color: Math.random() < 0.5 ? '#fff3c0' : '#ffb13d', size: rand(2.5, 5) }));
+      fx.flash = Math.max(fx.flash, 0.25);
+      fx.shake = Math.max(fx.shake, 12);
+      break;
+    case 'brittle':
+      floatText(fx, ev.x, ev.y - 30, 'Brittle!', '#bfeaff', 22);
+      break;
+    case 'catch':
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.25, size: 34, color: '#ffd0a8' });
+      break;
     case 'obstacleBreak':
       burst(fx, 20, ev.x, ev.y, () => ({ type: 'debris', vx: rand(-220, 220), vy: rand(-300, 20), g: 800, life: rand(0.6, 1.2), color: ev.kind === 'crystal' ? '#c6a3ff' : ev.kind === 'mushroom' ? '#e0567a' : biome.ground.soil, size: rand(6, 13) }));
       break;
@@ -713,6 +771,20 @@ export function drawEffects(ctx, fx, t) {
         circle(ctx, p.x, p.y, p.size * (1.05 - k * 0.7));
         ctx.stroke();
         break;
+      case 'pillar': {
+        // A column of light that narrows as it dies.
+        ctx.lineCap = 'round';
+        for (const [w, color] of [[46, 'rgba(255,190,70,0.35)'], [24, p.color], [9, '#ffffff']]) {
+          ctx.globalAlpha = Math.min(1, k * 1.8);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = Math.max(1, w * Math.sqrt(k));
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x, p.bottom);
+          ctx.stroke();
+        }
+        break;
+      }
       case 'bolt': {
         ctx.globalAlpha = Math.min(1, k * 1.6);
         ctx.lineJoin = 'round';

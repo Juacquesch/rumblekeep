@@ -6,6 +6,7 @@ import { FIELDS, fieldRadius } from '../core/data/fields.js';
 import { heightAt, TERRAIN_COLS } from '../core/terrain.js';
 import { ringAt, ringClock, standsOn } from '../core/rings.js';
 import { rr, circle, poly, inked, pill, shade, rgba, noise, star, flame, INK } from './draw.js';
+import { drawAct } from './actart.js';
 
 const EDGE = 1400; // scenery continues past the playable edges
 
@@ -667,7 +668,8 @@ export function drawHazards(ctx, state, t) {
   }
 }
 
-export function drawProjectile(ctx, p, t) {
+export function drawProjectile(ctx, p, t, state) {
+  if (drawAct(ctx, p, t, state)) return;
   if (p.kind === 'beam') {
     drawBeam(ctx, p, t);
     return;
@@ -1190,6 +1192,8 @@ export const TRAIL_COLORS = {
   ricochet: 'rgba(210,170,255,0.9)', drake: 'rgba(130,230,200,0.5)', ember: 'rgba(255,140,40,0.75)',
   cracker: 'rgba(255,230,120,0.7)', ashbird: 'rgba(255,170,40,0.9)',
   star: 'rgba(255,220,140,0.8)', phoenix: 'rgba(255,120,30,0.8)',
+  wreck: 'rgba(200,200,215,0.5)', bottle: 'rgba(140,235,215,0.6)', jar: 'rgba(230,140,110,0.55)',
+  cannonball: 'rgba(160,250,230,0.75)', lantern: 'rgba(255,220,110,0.8)', keg: 'rgba(150,130,110,0.5)', bore: 'rgba(230,160,80,0.55)',
   boomerang: 'rgba(255,170,120,0.6)', hopper: 'rgba(255,150,60,0.6)', rocket: 'rgba(255,190,90,0.8)',
   puffer: 'rgba(160,220,255,0.55)', spike: 'rgba(255,220,120,0.5)', acorn: 'rgba(200,150,90,0.55)',
   anchor: 'rgba(190,205,225,0.55)', bats: 'rgba(150,100,200,0.55)', worm: 'rgba(200,150,120,0.5)',

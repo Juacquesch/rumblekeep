@@ -2,11 +2,13 @@
 import { h } from './dom.js';
 import { app, modal } from './app.js';
 import { DT, FURY_MAX, WORLD_W, clamp } from '../core/config.js';
-import { createBattle, fire, step, practiceAgain } from '../core/battle.js';
+import { createBattle, fire, step, practiceAgain, strikeNow } from '../core/battle.js';
+import { planShot } from '../core/ai.js';
 import { settle, castleHealth } from '../core/castle.js';
 import { HERO_BY_ID } from '../core/data/heroes.js';
 import { loadoutOf } from '../core/profile.js';
 import { createScene, drawScene, overview } from '../render/scene.js';
+import { paceOf, between } from '../render/playback.js';
 import { handleEvent, trail } from '../render/effects.js';
 import { play, playEvent } from '../audio/sound.js';
 import { MIN_POWER, aimPixels, pull, aimOverlay, idleOverlay } from './slingshot.js';
@@ -64,6 +66,9 @@ export function openRange(type) {
   let rebuildIn = 0;
   let fuse = 0; // lets a stuck acorn be seen ticking before it goes off
   let before = null; // the tally as the shot left
+  let working = null; // a demonstration throw being worked out
+  const hanging = () => state.phase === 'resolve'
+    && state.projectiles.some((p) => p.hovering && !p.dead && p.markAt === undefined);
 
   const reset = () => {
     state = rangeBattle(app.profile, type);
@@ -71,17 +76,42 @@ export function openRange(type) {
     overview(scene, state, width, height, 0, aimPixels(width) + 20);
     Object.assign(scene.camera, { x: scene.camera.tx, y: scene.camera.ty, zoom: scene.camera.tz });
     aim = press = null;
+    working = null;
     rebuildIn = 0;
     fuse = 0;
   };
   reset();
+
+  /** Lets one fly. `mark` tells a lantern where to strike without being asked. */
+  const loose = (move) => {
+    if (fury) state.sides[0].fury = FURY_MAX;
+    const events = [];
+    before = { ...state.sides[0].tally };
+    if (!fire(state, { crew: 0, ...move, fury, t: state.ringT }, events).ok) return false;
+    for (const ev of events) {
+      handleEvent(scene.fx, ev, state);
+      playEvent(ev);
+    }
+    if (def.shot.kind === 'lantern') report.textContent = 'Click, or press Space, to fire the beam.';
+    return true;
+  };
+  const onKey = (e) => {
+    if (e.key !== ' ' || e.repeat || !hanging()) return;
+    e.preventDefault();
+    strikeNow(state);
+  };
+  window.addEventListener('keydown', onKey);
 
   const local = (e) => {
     const r = canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || state.phase !== 'aim') {
+    if (e.button === 0 && hanging()) {
+      strikeNow(state);
+      return;
+    }
+    if (e.button !== 0 || state.phase !== 'aim' || working) {
       aim = press = null; // a right click thinks better of it
       return;
     }
@@ -99,16 +129,7 @@ export function openRange(type) {
       aim = null;
       return;
     }
-    if (fury) state.sides[0].fury = FURY_MAX;
-    const events = [];
-    before = { ...state.sides[0].tally };
-    if (fire(state, { crew: 0, ...aim, fury, t: state.ringT }, events).ok) {
-      ghost = aim;
-      for (const ev of events) {
-        handleEvent(scene.fx, ev, state);
-        playEvent(ev);
-      }
-    }
+    if (loose(aim)) ghost = aim;
     aim = null;
   });
 
@@ -116,13 +137,28 @@ export function openRange(type) {
   let acc = 0;
   let clock = 0;
   const frame = (now) => {
-    if (!canvas.isConnected) return; // closed
+    if (!canvas.isConnected) { // closed
+      window.removeEventListener('keydown', onKey);
+      return;
+    }
     requestAnimationFrame(frame);
     const dt = clamp((now - last) / 1000, 0, 0.12);
     last = now;
     const events = [];
+    // The demonstration is thought out a little each frame, so nothing stalls.
+    if (working && state.phase === 'aim') {
+      const start = performance.now();
+      let r = working.next();
+      while (!r.done && performance.now() - start < 9) r = working.next();
+      if (r.done) {
+        working = null;
+        const best = r.value;
+        report.textContent = def.pick;
+        if (best && loose({ angle: best.angle, power: best.power, mark: best.mark })) ghost = { angle: best.angle, power: best.power };
+      }
+    }
     if (state.phase === 'resolve') {
-      acc += dt;
+      acc += dt * paceOf(state);
       while (acc >= DT && state.phase === 'resolve') {
         acc -= DT;
         step(state, events);
@@ -167,8 +203,8 @@ export function openRange(type) {
       }
     }
 
-    const view = { cutaway: 0, selected: { side: 0, crew: 0 }, charge: aim?.power || 0, plates: { active: 0 }, shake: app.profile.settings.shake };
-    const ready = state.phase === 'aim' && state.sides[0].crew[0].alive;
+    const view = { cutaway: 0, selected: { side: 0, crew: 0 }, charge: aim?.power || 0, plates: { active: 0 }, shake: app.profile.settings.shake, alpha: Math.min(1, acc / DT) };
+    const ready = state.phase === 'aim' && state.sides[0].crew[0].alive && !working;
     if (ready) {
       const set = { last: ghost, fury };
       view.aim = aim
@@ -179,6 +215,13 @@ export function openRange(type) {
     drawScene(ctx, scene, state, view, width, height, dt);
   };
 
+  const showButton = { label: 'Show me', kind: 'green', keep: true, run: () => {
+    if (state.phase !== 'aim' || working || !state.sides[0].crew[0].alive) return;
+    aim = press = null;
+    const steady = { angle: 0, power: 0, settles: 0, blunder: 0 };
+    working = planShot(state, { skill: 0.92, hand: steady, rng: app.rng, t: state.ringT });
+    report.textContent = 'Taking aim…';
+  } };
   const furyButton = { label: 'Royal Fury: off', kind: 'plain', keep: true, run: () => {
     fury = !fury;
     const button = [...dialog.box.querySelectorAll('button')].find((b) => b.textContent.startsWith('Royal Fury'));
@@ -189,6 +232,7 @@ export function openRange(type) {
     title: `Test range: ${def.name} the ${def.title}`,
     body: [h('div', { class: 'range-stage' }, canvas), report],
     actions: [
+      showButton,
       furyButton,
       { label: 'Rebuild', kind: 'plain', keep: true, run: () => { reset(); ghost = null; } },
       { label: 'Done' },

@@ -9,7 +9,7 @@ import {
 } from './shape.js';
 import { clampWall } from './walls.js';
 import { HEROES, HERO_BY_ID, MAX_HERO_LEVEL, heroToughness } from './data/heroes.js';
-import { PERK_BY_ID, MAX_PERK_LEVEL } from './data/perks.js';
+import { PERK_BY_ID, maxPerkLevel } from './data/perks.js';
 import { wheelStats } from './data/wheels.js';
 import { CHAR_HP, MAX_FOUNDATIONS, clamp } from './config.js';
 import { fire, resolveAll } from './battle.js';
@@ -27,7 +27,7 @@ export function fitSpec(spec) {
   spec.beams = fitBeams(spec.beams, spec.rooms, MAX_FOUNDATIONS);
   const wanted = spec.perks && typeof spec.perks === 'object' ? spec.perks : {};
   const ids = fitPerks(Object.keys(wanted).filter((id) => wanted[id] > 0), wanted);
-  spec.perks = Object.fromEntries(ids.map((id) => [id, clamp(Math.round(wanted[id]), 1, MAX_PERK_LEVEL)]));
+  spec.perks = Object.fromEntries(ids.map((id) => [id, clamp(Math.round(wanted[id]), 1, maxPerkLevel(id))]));
   const wheels = wheelStats(spec.wheels?.id, spec.wheels?.level);
   spec.wheels = { id: wheels.id, level: wheels.level };
   spec.paint = String(spec.paint || 'classic').slice(0, 20);
@@ -145,7 +145,7 @@ export const perkIn = (spec, side) => Object.keys(spec.perks).find((id) => PERK_
 export function setPerk(spec, id, level) {
   const perk = PERK_BY_ID[id];
   if (!perk) return false;
-  const value = clamp(Math.round(Number(level)) || 0, 0, MAX_PERK_LEVEL);
+  const value = clamp(Math.round(Number(level)) || 0, 0, maxPerkLevel(id));
   if (value) {
     const there = perkIn(spec, perk.side);
     if (there && there !== id) delete spec.perks[there];

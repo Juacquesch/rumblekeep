@@ -1585,6 +1585,183 @@ const CREATURES = {
     ball(ctx, ox, oy, 4 + power * 2.6, 4 + power * 2.6, '#1d1038', 1.4);
     stroke(ctx, '#d9c4ff', 1, () => ctx.arc(ox, oy, 2.2 + power * 1.6, t * 6, t * 6 + 4));
   },
+
+  // Marlo: an otter who has been a captain ever since finding the hat, and the bottle.
+  otter(ctx, { t, recoil, charge }) {
+    const fur = '#9a6b48';
+    const belly = '#e9c9a0';
+    limb(ctx, fur, 5, -5, -5, -16, -4 + Math.sin(t * 2.6) * 1.6, -3);
+    feet(ctx, '#7c5236', -4, 5);
+    ball(ctx, 0.5, -10, 7.8, 8.2, fur);
+    ball(ctx, 2.4, -8.6, 4.6, 5.6, belly, 1);
+    // A sea coat, worn open.
+    blob(ctx, '#2f5f8f', -17, -4, () => {
+      ctx.moveTo(-5.6, -16);
+      ctx.quadraticCurveTo(-10.4, -8, -7, -3.4);
+      ctx.lineTo(-1.6, -4.6);
+      ctx.quadraticCurveTo(-3, -11, -0.6, -15.6);
+    }, 1.2);
+    dot(ctx, -3.6, -9, 1, '#ffd23f');
+    for (const x of [-6.6, 9.6]) ball(ctx, x, -27.6, 2.5, 2.6, fur, 1.3);
+    ball(ctx, 1.6, -22.6, 10.2, 8.8, fur);
+    ball(ctx, 4.4, -20, 6.6, 4.4, belly, 1);
+    beadEye(ctx, t, 0.4, -24);
+    beadEye(ctx, t, 8, -24);
+    cheek(ctx, -3, -20);
+    ball(ctx, 5.4, -21.4, 2, 1.4, '#4a2f22', 0.8);
+    smile(ctx, 5.2, -19.4, 1.6);
+    stroke(ctx, INK, 0.8, () => {
+      for (const y of [-20.4, -18.6]) {
+        ctx.moveTo(8.6, y);
+        ctx.lineTo(14, y - 1);
+      }
+    });
+    blob(ctx, '#27334a', -39, -29, () => {
+      ctx.moveTo(-11.6, -29.6);
+      ctx.quadraticCurveTo(-9, -36, -3, -33);
+      ctx.quadraticCurveTo(2, -41.6, 7.6, -33);
+      ctx.quadraticCurveTo(13.4, -36.4, 15, -29.4);
+      ctx.quadraticCurveTo(2, -32.4, -11.6, -29.6);
+    }, 1.4);
+    ball(ctx, 2.2, -35, 2.1, 2.1, '#f6f1e4', 0.8);
+    if (recoil < 0.4) {
+      ctx.save();
+      ctx.translate(13 - charge * 9, -11 - charge * 8);
+      ctx.rotate(-0.5 - charge * 0.7);
+      rr(ctx, -6.4, -4.4, 11.4, 8.8, 3.6);
+      inked(ctx, '#a8e6d6', 1.3);
+      rr(ctx, 4.6, -2, 4, 4, 1);
+      inked(ctx, '#c89158', 1);
+      poly(ctx, [[-4, 1], [3, 1], [1, 3], [-2.6, 3]]);
+      inked(ctx, '#8a5a34', 0.8);
+      poly(ctx, [[-0.6, -3], [2.4, 0], [-0.6, 0]]);
+      inked(ctx, '#ffffff', 0.7);
+      ctx.restore();
+    }
+    ball(ctx, 9.4 - charge * 7, -8.4 - charge * 5, 2.7, 2.6, fur, 1.2);
+    flash(ctx, 17, -15, recoil, '#8ff0d8');
+  },
+
+  // Tansy: an anteater who gave up eating them and took to herding instead.
+  anteater(ctx, { t, recoil, charge }) {
+    const fur = '#8f7f8c';
+    // The great brush of a tail.
+    blob(ctx, '#6d5c6c', -27, -2, () => {
+      ctx.moveTo(-4, -6);
+      ctx.bezierCurveTo(-22, -2, -20 + Math.sin(t * 2) * 1.4, -30, -9, -26);
+      ctx.bezierCurveTo(-13, -19, -8, -13, -3, -12);
+    }, 1.4);
+    feet(ctx, '#6d5c6c', -3.6, 5.4);
+    ball(ctx, 0.5, -10.4, 7.6, 8.2, fur);
+    stroke(ctx, '#3d3240', 3.4, () => {
+      ctx.moveTo(-6, -14.6);
+      ctx.quadraticCurveTo(-0.6, -10, 5.6, -7);
+    });
+    for (const x of [-5, 2]) ball(ctx, x, -30.4, 2.4, 3.2, fur, 1.3);
+    ball(ctx, -0.6, -23, 8.8, 8.4, fur);
+    // A long nose with a mind of its own.
+    const sniff = Math.sin(t * 5) * 0.9;
+    blob(ctx, fur, -25, -13, () => {
+      ctx.moveTo(3.4, -27);
+      ctx.quadraticCurveTo(14, -24, 18.6, -14 + sniff);
+      ctx.quadraticCurveTo(17, -11.6 + sniff, 14.6, -13.6 + sniff);
+      ctx.quadraticCurveTo(10, -19, 2.4, -17);
+    }, 1.3);
+    dot(ctx, 17, -13.4 + sniff, 1.5, '#3d3240');
+    beadEye(ctx, t, -1.6, -24.4);
+    beadEye(ctx, t, 4.4, -24.8);
+    cheek(ctx, -4.4, -20.4);
+    // A herder's straw hat.
+    ball(ctx, -1, -31, 11, 2.6, '#e8c766', 1.3, -0.08);
+    blob(ctx, '#f2d57e', -38, -31, () => {
+      ctx.moveTo(-6.4, -31.4);
+      ctx.quadraticCurveTo(-1, -40, 5, -31.8);
+    }, 1.3);
+    stroke(ctx, '#c2503a', 1.8, () => {
+      ctx.moveTo(-5.4, -32.8);
+      ctx.lineTo(4, -33.2);
+    });
+    if (recoil < 0.4) {
+      ctx.save();
+      ctx.translate(11 - charge * 10, -6 - charge * 9);
+      ctx.rotate(-charge * 0.8);
+      rr(ctx, -4.6, -5.4, 9.2, 10.4, 3.2);
+      inked(ctx, '#e4f2fb', 1.3);
+      rr(ctx, -3.6, -8, 7.2, 3, 1);
+      inked(ctx, '#b9743f', 1);
+      for (const [x, y] of [[-1.8, -0.6], [1.8, 1.8], [0, -2.8], [-1.4, 2.6]]) {
+        dot(ctx, x + Math.sin(t * 14 + y) * 0.5, y, 1.1, '#c8442f');
+      }
+      ctx.restore();
+    }
+    ball(ctx, 7.6 - charge * 6, -6.6 - charge * 6, 2.6, 2.5, fur, 1.2);
+    // One of the flock, out for a walk.
+    const at = Math.sin(t * 1.3) * 6;
+    for (const dx of [-1.8, 0, 1.8]) dot(ctx, -9 + at + dx, -1.6, 1.2, '#c8442f');
+    flash(ctx, 17, -14, recoil, '#ff8a5a');
+  },
+
+  // Glim: a firefly who lights the lamps, and does not always stop at lamps.
+  firefly(ctx, { t, recoil, charge }) {
+    ctx.translate(0, -3 + Math.sin(t * 2.6) * 1.4);
+    const shine = 0.5 + Math.sin(t * 3) * 0.2 + charge * 0.5;
+    const glow = ctx.createRadialGradient(-9, -8, 2, -9, -8, 14 + charge * 5);
+    glow.addColorStop(0, rgba('#fff3a0', Math.min(1, shine + 0.2)));
+    glow.addColorStop(1, rgba('#ffd23f', 0));
+    ctx.fillStyle = glow;
+    circle(ctx, -9, -8, 14 + charge * 5);
+    ctx.fill();
+    const beat = Math.sin(t * 20) * 0.2;
+    for (const [x, y, turn] of [[-8, -20, -0.9], [-3, -23, -0.3]]) {
+      ball(ctx, x, y, 4.4, 8.6, '#dff1ff', 1.1, turn + beat);
+    }
+    ball(ctx, -7.4, -8, 6.4, 5.6, '#ffe36e', 1.5, -0.4);
+    stroke(ctx, '#e0a722', 1.1, () => {
+      ctx.moveTo(-9.6, -12.4);
+      ctx.quadraticCurveTo(-7, -8, -9, -3.2);
+    });
+    for (const x of [-1, 4.6]) stroke(ctx, INK, 1.6, () => {
+      ctx.moveTo(x, -6);
+      ctx.lineTo(x + 1.2, -1);
+      ctx.lineTo(x + 3.4, -0.6);
+    });
+    ball(ctx, 0.6, -11, 6.4, 6.8, '#4a4466');
+    ball(ctx, 2, -23, 9.6, 9, '#5d557e');
+    for (const [x, tip] of [[-1.6, -6], [5.6, 12]]) {
+      stroke(ctx, INK, 1.2, () => {
+        ctx.moveTo(x, -31);
+        ctx.quadraticCurveTo(x - 1, -37, tip * 0.6, -38);
+      });
+      dot(ctx, tip * 0.6, -38, 1.7, '#ffe36e');
+    }
+    for (const x of [1, 8]) {
+      ball(ctx, x, -23.6, 3.2, 3.6, '#ffffff', 1);
+      beadEye(ctx, t, x + 0.5, -23.4, 0.95);
+    }
+    cheek(ctx, -2.6, -19);
+    cheek(ctx, 11, -19);
+    smile(ctx, 4.6, -19.4, 1.7);
+    // The lamplighter's pole, with the lantern at its end until it is let go.
+    ctx.save();
+    ctx.translate(8.6, -9);
+    ctx.rotate(0.35 - charge * 1.1 + recoil * 0.8);
+    stroke(ctx, INK, 3.8, () => {
+      ctx.moveTo(0, 5);
+      ctx.lineTo(1, -22);
+    });
+    stroke(ctx, '#c08a54', 1.8, () => {
+      ctx.moveTo(0, 5);
+      ctx.lineTo(1, -22);
+    });
+    if (recoil < 0.4) {
+      rr(ctx, -2.6, -29, 7.4, 8.4, 3);
+      inked(ctx, '#ffd45a', 1.3);
+      glint(ctx, 1, -25, 3 + charge * 2, '#ffffff');
+    }
+    ctx.restore();
+    ball(ctx, 8.4, -10, 2.4, 2.3, '#5d557e', 1.1);
+    flash(ctx, 16, -30, recoil, '#fff3a0');
+  },
 };
 
 /** A soft ring of colour underfoot for the creature being commanded. */

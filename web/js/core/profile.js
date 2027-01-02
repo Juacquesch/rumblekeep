@@ -1,9 +1,9 @@
 // The saved game: its default shape, and repair of anything missing or broken.
 import { HEROES, HERO_BY_ID, MAX_HERO_LEVEL } from './data/heroes.js';
 import { WHEEL_BY_ID, MAX_WHEEL_LEVEL } from './data/wheels.js';
-import { PERKS, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from './data/perks.js';
+import { PERKS, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL, maxPerkLevel } from './data/perks.js';
 import { CHEST_ORDER } from './chests.js';
-import { CURRENCIES, MAX_PLAYER_LEVEL } from './economy.js';
+import { CURRENCIES, MAX_PLAYER_LEVEL, perkCost } from './economy.js';
 import { MAX_CASTLE_LEVEL, sanitizeLoadout, fitBeams, fitPerks, fitCrew } from './castle.js';
 import { DEFAULT_MODE, cleanMode } from './data/modes.js';
 import { DEFAULT_DIFFICULTY, cleanDifficulty } from './data/difficulties.js';
@@ -162,7 +162,13 @@ export function repairProfile(raw, now = new Date()) {
   const perks = {};
   for (const perk of PERKS) {
     const lv = p.perks[perk.id];
-    if (Number.isFinite(lv) && lv >= 1) perks[perk.id] = whole(lv, 1, MAX_PERK_LEVEL);
+    if (!Number.isFinite(lv) || lv < 1) continue;
+    const top = maxPerkLevel(perk.id);
+    perks[perk.id] = whole(lv, 1, top);
+    // Levels that are no longer there are paid back (a number no game ever gave is not).
+    for (let l = top + 1; l <= lv && lv <= MAX_PERK_LEVEL; l++) {
+      for (const [k, cost] of Object.entries(perkCost(perk, l))) p.wallet[k] += cost;
+    }
   }
   p.perks = perks;
   p.equipped = fitPerks(p.equipped, perks);

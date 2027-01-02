@@ -1,5 +1,39 @@
 # Release notes
 
+## 1.16.0
+
+Every hero has their own move
+- Three new heroes, all epic: Marlo, whose ship in a bottle raises a galleon that fires down through the floors; Tansy, whose fire ants march to five rooms and go off one by one; and Glim, whose lantern sweeps their keep until you click, or press Space, to burn a beam down one column.
+- Brom's wrecking ball goes on down through two floors.
+- Ivy's thorn grows right across a floor and bursts from both ends inwards.
+- Joss's boomerang saws through a whole floor, twice.
+- Clover's carrot bomb marches three bangs along the roofs.
+- Pippa's keg bounces off walls, roofs and hills before it goes up.
+- Tock's drill bores on into the keep.
+- Zephyr's whirlwind takes the top room off every tower.
+- Dusty comes up through the floors, Vesper's bats cling and bite, Yrsa leaves rooms brittle, and Sorrel's arrow hits harder from afar.
+
+Shields and guards
+- The Ward Stone is now a real shield in front of your keep. It stands for one enemy turn and then recharges: every 4th turn at level 1, every 3rd at level 2 and every 2nd at level 3, its new top level. Anything spent above that is returned.
+- Beams, Glim's lantern, Wisp's ghost, Dusty's worm and whatever comes from behind, like Joss's boomerang on its way back, get past it.
+- The Air Defence guards for one enemy turn too. A guard that meets nothing is wasted.
+- Computer rivals play around them according to level: a Squire walks straight in, a Legend does not.
+
+Smoother to watch
+- Throws play a little slower and glide from frame to frame.
+- Timber's saw climbs in one even motion and never cuts thin air: when a tower runs out it hops over and saws down the next. Ivy's thorn, Tock's drill and Dusty's worm no longer hop.
+- Less waiting between turns.
+
+Seeing what you are choosing
+- The aim dots follow bounces, rolls and hatching, so the start of the path is the one your shot really takes.
+- Each hero's details say why you would pick them.
+- On the practice range, Show me throws a good one for you.
+
+Balance
+- Damage and the figures on the hero cards are measured again.
+
+Online play needs this version on both Macs.
+
 ## 1.15.0
 
 Destruction

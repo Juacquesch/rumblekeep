@@ -6,7 +6,7 @@ import {
   roomAt, baseOf, canBuild, crewLimit, nextCrewAt, beamLimit, buildSpots, BEAM_ROOMS, MAX_ROOMS,
 } from '../../core/shape.js';
 import { gearIcon } from '../gearicon.js';
-import { PERKS, PERK_BY_ID, STAFF, MAX_PERK_LEVEL, MAX_STAFF_LEVEL } from '../../core/data/perks.js';
+import { PERKS, PERK_BY_ID, STAFF, MAX_STAFF_LEVEL, maxPerkLevel } from '../../core/data/perks.js';
 import { WHEELS, WHEEL_BY_ID, wheelStats, MAX_WHEEL_LEVEL } from '../../core/data/wheels.js';
 import {
   priceOf, staffDiscount, buildRoom, demolishRoom, demolishBlock, refundOf, upgradeWall, upgradePerk, togglePerk,
@@ -261,11 +261,11 @@ function perkView(p, side) {
     h('div', { class: 'fit-art' }, gearIcon(id, 92)),
     h('p', { class: 'hint center' }, perk.desc),
     delta([
-      [level ? 'Now:' : 'At level 1:', facts.effect(level || 1), level && level < MAX_PERK_LEVEL ? facts.effect(level + 1) : undefined],
+      [level ? 'Now:' : 'At level 1:', facts.effect(level || 1), level && level < maxPerkLevel(id) ? facts.effect(level + 1) : undefined],
       ['Works:', facts.when.toLowerCase()],
       ['Durability:', sturdy ? `${sturdy.max} health` : 'cannot be knocked out'],
     ]),
-    level < MAX_PERK_LEVEL
+    level < maxPerkLevel(id)
       ? upgradeButton(level ? 'Level up' : 'Build', priceOf.perk(p, id), (q) => upgradePerk(q, id), level ? `${perk.name} improved.` : `${perk.name} built!`)
       : h('span', { class: 'maxed' }, icon('check', 22), 'Max'),
     level ? h('button', {

@@ -1,51 +1,50 @@
 // Flight, collisions, rings and what each kind of shot does on impact.
 import {
-  GRAVITY, DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, MAX_PROJECTILES,
-  MAX_GAP, clamp,
+  DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, MAX_GAP, clamp,
 } from './config.js';
 import { toLocal, toWorld, heroPos, cellCentre, castleWidth, gridWidth, castleHeight, halfSpan, minGap, hullRoom, mountPos } from './castle.js';
 import {
-  explode, damageCell, damageHero, eachInBlast, popBalloons, settleCastle, mendCell, iceKeep,
+  explode, damageCell, damageHero, eachInBlast, popBalloons, settleCastle, mendCell, iceKeep, strikeRoom,
 } from './damage.js';
 import { heightAt, mound, pit, carve } from './terrain.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL, heroPower } from './data/heroes.js';
 import { FIELDS, fieldRadius } from './data/fields.js';
 import { ringAt } from './rings.js';
+import { meetsShield } from './ward.js';
 import { MAX_WALL, cover, isBroken, isCut, pieceAt } from './walls.js';
 import { canStand } from './structure.js';
-import { flightOf, fly, startBurrow, burrowStep } from './flight.js';
+import {
+  flightOf, fly, bounceOff, touchGround, lightKeg, settleKeg, rollStep, burrowStep, hatches, glide,
+  SNOWBALL, DRAKE_SPEED, byKeep, lanternArrived,
+} from './flight.js';
+import {
+  ACTS, stepLantern, startWreck, startThorn, startTwister, startBore, startMaw, startLatch, startAnts,
+  startGalleon, startHover, drain,
+} from './acts.js';
+import { PLAIN_PIECE, PLAIN_CHILD, copy, addChild } from './spawn.js';
 import { noHealing } from './verdict.js';
 import { chance, range } from './rng.js';
 
-const SNOWBALL = 9; // radius of a fresh snowball
 const FROST_SPEED = 560; // the frost cannon's shot, sliding
 const FLAK_SPEED = 1500; // a counter-shot
 const FLAK_REACH = 300; // how far beyond the keep the air defence picks up a shot
-const ROLL_REACH = 1100;
 const BEE_SPEED = 310;
 const BEE_TURN = 9; // radians a second
 const BEE_LIFE = 2.6;
 const COMET_SPREAD = 420; // how wide the meteors fall
 const ARC_REACH = 200;
-const SAW_PACE = 0.17; // seconds a saw spends on each room
+const SAW_PACE = 0.28; // seconds a saw takes to climb a floor
+const SAW_HOP = 0.45; // the least time it takes to jump across to the next tower
+const SAW_BITES = 3;
 const SEEK_TURN = 1.1; // radians a second a hunting shot can swing, for each Hunter Ring
 const SEEK_SIGHT = 520;
-const SPRING = 0.68; // how much speed a springy shot keeps off the ground
 const LEECH_SHARE = 0.33;
 const PIN_PACE = 0.14; // seconds a ricocheting star takes from one room to the next
-const DRAKE_SPEED = 380;
-const DRAKE_CLIMB = 420;
 export const DRAKE_REACH = 900; // how far a hatchling flies before it tires
-const DRAKE_HEIGHT = 80; // above the roof it means to strafe
 const REBIRTH_LOOP = 82;
 const REBIRTH_SECONDS = 0.75;
 /** A beam is a straight line that lands nowhere: these rings are left for someone else. */
 const NOT_FOR_BEAMS = new Set(['bounce', 'seek', 'leech']);
-/** What the small pieces that come off a shot do not carry away with them. */
-const PLAIN_PIECE = { cluster: 0, thunder: 0, springs: 0, seek: 0, leech: 0, chill: false, kindled: false };
-/** Nor do they fly or land the way their parent did: a piece is only a piece. */
-const PLAIN_CHILD = { ...PLAIN_PIECE, loop: 0, plunge: 0, crush: 0, bullseye: 0, drip: 0, wildfire: 0, reborn: 0 };
-
 const BEAM_SECONDS = 0.8; // how long a beam holds at full draw
 const BEAM_TICK = 0.05; // how often it bites
 const BEAM_SAMPLE = 6;
@@ -91,7 +90,6 @@ export function makeProjectile(state, side, spec, x, y, angle, speed) {
     mound: spec.mound || 0,
     pitWidth: spec.pitWidth || 0,
     pitDepth: spec.pitDepth || 0,
-    bounces: spec.bounces || 0,
     pierce: spec.pierce || 0,
     bursts: spec.bursts || 0,
     hops: spec.hops || 0,
@@ -103,7 +101,6 @@ export function makeProjectile(state, side, spec, x, y, angle, speed) {
     haunt: 0, // how far a ghost has drifted through a keep
     ...PLAIN_PIECE, // what rings can add
     springs: spec.skips || 0,
-    crush: spec.crush || 0,
     bullseye: spec.bullseye || 0,
     drip: spec.drip || 0,
     wildfire: spec.wildfire || 0,
@@ -142,19 +139,6 @@ function rotate(p, angle) {
   p.vy = p.vx * sin + p.vy * cos;
   p.vx = vx;
 }
-
-function addChild(state, child) {
-  const live = state.projectiles.reduce((n, q) => n + (q.dead ? 0 : 1), 0);
-  if (live >= MAX_PROJECTILES) return false;
-  state.projectiles.push(child);
-  return true;
-}
-
-const copy = (state, p) => ({
-  ...p, doomedBy: undefined, id: state.nextId++, rings: [...p.rings], skip: [...p.skip], seen: [...p.seen],
-  // A beam split by a ring remembers the way it came.
-  ...(p.legs ? { legs: p.legs.map((leg) => ({ ...leg })), hurt: [], felled: [...p.felled], bored: [...p.bored] } : {}),
-});
 
 /** What a ring does to one shot. */
 export function enchant(state, p, type) {
@@ -338,9 +322,11 @@ function blastOf(p) {
 
 /** A shot has landed: its own trick first, then whatever the rings gave it. */
 function impact(state, p, hit, events) {
+  if (p.kind === 'arrow') longshot(p, events);
   const tally = p.leech && (p.side === 0 || p.side === 1) ? state.sides[p.side].tally : null;
   const before = tally ? tally.dmgDealt : 0;
-  p.struck = hit.type === 'room' || hit.type === 'hero';
+  // A keg that has been against a keep counts as having struck it, wherever it ends up.
+  p.struck = p.touched || hit.type === 'room' || hit.type === 'hero';
   land(state, p, hit, events);
   aftermath(state, p, events, p);
   if (tally) drain(state, p.side, (tally.dmgDealt - before) * p.leech, { x: p.x, y: p.y }, events);
@@ -368,7 +354,7 @@ function scatter(state, p, at) {
     const bit = copy(state, p);
     Object.assign(bit, {
       ...PLAIN_CHILD,
-      kind: 'bomb', dead: false, age: 0, size: 0.6, bounces: 0, pierce: 0, life: 0,
+      kind: 'bomb', dead: false, age: 0, size: 0.6, pierce: 0, life: 0,
       rolling: false, burrow: false, climb: null, leftOwn: true,
       x, y, vx: (i - (count - 1) / 2) * 105, vy: -330 - (i % 2) * 70,
       gravity: 1, windMult: 0, fuel: 0, pull: 0,
@@ -378,6 +364,22 @@ function scatter(state, p, at) {
     addChild(state, bit);
   }
 }
+
+/** An arrow hits harder the further it has come. */
+function longshot(p, events) {
+  const boost = 1 + clamp(((p.flown || 0) - 450) / 1100, 0, 0.6);
+  p.dmg *= boost;
+  p.charDmg *= boost;
+  if (boost >= 1.25) events.push({ type: 'text', x: p.x, y: p.y - 52, text: 'Longshot!', color: '#ffd23f' });
+}
+
+/** The other side's keep, if that is what a shot struck. */
+const theirs = (p, hit) => p.struck && hit.side !== undefined && hit.side !== p.side;
+
+/** A shot that crumples on landing: a small bang, whatever it then turns into. */
+const thud = (state, p, events, radius, share) => explode(
+  state, p.x, p.y, { ...blastOf(p), radius, dmg: p.dmg * share, charDmg: p.charDmg * share }, events,
+);
 
 function land(state, p, hit, events) {
   p.dead = true;
@@ -389,6 +391,8 @@ function land(state, p, hit, events) {
         pit(state.h, x, p.pitWidth, p.pitDepth);
         events.push({ type: 'drill', x, y });
         explode(state, x, y, { ...blastOf(p), radius: p.radius + p.pitWidth / 2 }, events);
+      } else if (p.struck) {
+        startBore(state, p, hit.side);
       } else {
         explode(state, x, y, blastOf(p), events);
       }
@@ -414,7 +418,7 @@ function land(state, p, hit, events) {
         repairCastle(state, p.side, x, y, p.heal * 0.6, events);
         return;
       }
-      explode(state, x, y, blastOf(p), events);
+      thud(state, p, events, 30, 0.5);
       for (let side = 0; side < 2; side++) {
         const c = state.sides[side].castle;
         if (side !== p.side && nearCastle(c, x, y, 80)) {
@@ -422,10 +426,16 @@ function land(state, p, hit, events) {
           events.push({ type: 'root', side });
         }
       }
+      if (theirs(p, hit)) startThorn(state, p, hit.side, struckRoom(state, hit).index, events);
       return;
     }
     case 'gust': {
-      explode(state, x, y, blastOf(p), events);
+      if (theirs(p, hit)) {
+        thud(state, p, events, 36, 0.5);
+        startTwister(state, p, hit.side);
+      } else {
+        explode(state, x, y, blastOf(p), events);
+      }
       events.push({ type: 'gust', x, y, radius: p.radius });
       for (let side = 0; side < 2; side++) {
         if (side === p.side) continue;
@@ -552,7 +562,32 @@ function land(state, p, hit, events) {
       shoveCastle(state, foe, Math.sign(own.x - c.x) * p.haul * give(c), p.side, events);
       return;
     }
+    case 'ball': {
+      explode(state, x, y, blastOf(p), events);
+      if (!p.struck) return;
+      statusInBlast(state, p, x, y, p.radius, events);
+      const room = struckRoom(state, hit);
+      startWreck(state, p, room.side, room.index);
+      return;
+    }
+    case 'bottle': {
+      thud(state, p, events, 32, 0.6);
+      events.push({ type: 'shatter', x, y });
+      startGalleon(state, p, events);
+      return;
+    }
+    case 'jar': {
+      thud(state, p, events, 28, 0.5);
+      events.push({ type: 'shatter', x, y });
+      if (theirs(p, hit)) startAnts(state, p, hit.side, events);
+      return;
+    }
     case 'bats': {
+      if (hit.type === 'hero') {
+        thud(state, p, events, p.radius, 0.4);
+        startLatch(state, p, hit.side, hit.index);
+        return;
+      }
       const tally = own ? state.sides[p.side].tally : null;
       const before = tally ? tally.dmgDealt : 0;
       explode(state, x, y, blastOf(p), events);
@@ -577,8 +612,11 @@ function land(state, p, hit, events) {
         events.push({ type: 'text', x, y: y - 34, text: 'Bullseye!', color: '#ffd23f' });
         damageHero(state, hit.side, hit.index, p.charDmg * p.bullseye, p.side, events);
       }
-      if (p.crush) crushThrough(state, p, hit, events);
-      if (p.drip) startDrip(state, p, hit, events);
+      if (p.kind === 'frost') embrittle(state, struckRoom(state, hit), events);
+      if (p.drip) {
+        startDrip(state, p, hit, events);
+        startOoze(state, p, hit);
+      }
       if (p.reborn) {
         // It had lost some of its heat on the way through; the second coming is whole again.
         state.delayed.push({
@@ -598,24 +636,34 @@ function struckRoom(state, hit) {
   return { side: hit.side, index, col: index % castle.cols, row: Math.floor(index / castle.cols) };
 }
 
-/** Whatever a shot does to one room and to anyone standing in it. */
-function strikeRoom(state, side, index, dmg, charDmg, source, events) {
-  const { castle, crew } = state.sides[side];
-  if (castle.cells[index].hp > 0) damageCell(state, side, index, dmg, source, events, cellCentre(castle, index));
-  crew.forEach((hero, i) => {
-    if (hero.alive && hero.cell === index) damageHero(state, side, i, charDmg * (1 - 0.4 * cover(castle.cells[index])), source, events);
-  });
+/** Frozen stone is brittle: it breaks more easily until the thrower's next turn is over. */
+function embrittle(state, { side, index }, events) {
+  const { castle } = state.sides[side];
+  if (castle.cells[index].hp <= 0) return;
+  castle.cells[index].brittle = 3;
+  events.push({ type: 'brittle', ...cellCentre(castle, index) });
 }
 
-/** An iron ball does not stop at the first floor. */
-function crushThrough(state, p, hit, events) {
+/** Acid splashes on into the rooms either side. */
+function startOoze(state, p, hit) {
   const room = struckRoom(state, hit);
-  if (room.row < 1) return;
   const { castle } = state.sides[room.side];
-  const below = room.index - castle.cols;
-  if (castle.cells[below].hp <= 0) return;
-  events.push({ type: 'crush', ...cellCentre(castle, below) });
-  strikeRoom(state, room.side, below, p.dmg * p.crush, p.charDmg * p.crush, p.side, events);
+  for (const step of [-1, 1]) {
+    const col = room.col + step;
+    if (col < 0 || col >= castle.cols || castle.cells[room.index + step].void) continue;
+    state.delayed.push({
+      t: 0.3, type: 'ooze', side: p.side, host: room.side, index: room.index + step,
+      dmg: p.dmg * 0.45, charDmg: p.charDmg * 0.4, acid: p.corrode,
+    });
+  }
+}
+
+function ooze(state, d, events) {
+  const { castle } = state.sides[d.host];
+  const cell = castle.cells[d.index];
+  events.push({ type: 'drip', ...cellCentre(castle, d.index) });
+  strikeRoom(state, d.host, d.index, d.dmg, d.charDmg, d.side, events, 'acid');
+  if (cell.hp > 0) cell.acid = Math.max(cell.acid, d.acid);
 }
 
 /** Acid that has landed on a keep goes on eating downwards, a floor on each of its owner's turns. */
@@ -640,7 +688,7 @@ function flingCrackers(state, p, events) {
     const bit = copy(state, p);
     Object.assign(bit, {
       ...PLAIN_CHILD,
-      kind: 'cracker', dead: false, age: 0, size: 0.6, bursts: 0, bounces: 0, pierce: 0, fuel: 0, pull: 0, leftOwn: true,
+      kind: 'cracker', dead: false, age: 0, size: 0.6, bursts: 0, pierce: 0, fuel: 0, pull: 0, leftOwn: true,
       x, y, vx: (i - (p.bursts - 1) / 2) * 62 + range(state.rng, -26, 26), vy: -range(state.rng, 250, 420),
       gravity: 1.1, windMult: 0, dmg: p.dmg * 0.26, charDmg: p.charDmg * 0.34, radius: 22, crater: 3,
       rings: state.fields.map((ring) => ring.id),
@@ -712,13 +760,9 @@ function hatch(state, p, events) {
 function stepDrake(state, p, events) {
   const foe = state.sides[1 - p.side].castle;
   const half = castleWidth(foe) / 2 + 10;
-  const cruise = foe.y - castleHeight(foe) - DRAKE_HEIGHT;
   p.age += DT;
-  p.y += clamp(cruise - p.y, -DRAKE_CLIMB * DT, DRAKE_CLIMB * DT);
-  p.x += p.dir * DRAKE_SPEED * DT;
+  glide(state, p, p.side);
   p.flown += DRAKE_SPEED * DT;
-  p.vx = p.dir * DRAKE_SPEED;
-  p.vy = 0;
   const along = (p.x - foe.x) * p.dir + half; // how far over the keep it has come
   const spacing = (2 * half) / p.bursts;
   if (p.dropped < p.bursts && along >= (p.dropped + 0.5) * spacing && along <= 2 * half + spacing) {
@@ -864,16 +908,6 @@ function dripDown(state, z, events) {
   return true;
 }
 
-/** Bats bring home part of the harm they did, to whoever needs it most. */
-function drain(state, side, amount, from, events) {
-  const s = state.sides[side];
-  const worst = s.crew.filter((h) => h.alive && h.hp < h.max).sort((a, b) => a.hp / a.max - b.hp / b.max)[0];
-  if (!worst || amount < 1 || noHealing(state)) return;
-  const gain = Math.min(worst.max - worst.hp, Math.round(amount));
-  worst.hp += gain;
-  events.push({ type: 'drain', from, to: heroPos(s.castle, worst), amount: gain, side });
-}
-
 function raiseShield(state, p, events) {
   const { castle } = state.sides[p.side];
   const rooms = [];
@@ -964,17 +998,8 @@ function ellipseHit(o, x, y, pad) {
   return dx * dx + dy * dy <= 1;
 }
 
-/** Reflects velocity about a normal if the shot is moving into the surface. */
-function bounceOff(p, nx, ny, keep) {
-  const len = Math.hypot(nx, ny) || 1;
-  const ux = nx / len;
-  const uy = ny / len;
-  const dot = p.vx * ux + p.vy * uy;
-  if (dot >= 0) return false;
-  p.vx = (p.vx - 2 * dot * ux) * keep;
-  p.vy = (p.vy - 2 * dot * uy) * keep;
-  return true;
-}
+/** What a ward's shield cannot hold: a ghost, and a lantern that is only light. */
+export const PASSES_SHIELDS = new Set(['phantom', 'lantern']);
 
 /** Is there still a piece of wall at this spot of a room? Gaps let shots through. */
 export function solidAt(castle, cell, local) {
@@ -1001,18 +1026,17 @@ function hitCastles(state, p, events) {
       const reach = Math.hypot(halfSpan(castle), castleHeight(castle) / 2) + 30;
       const centre = toWorld(castle, 0, top / 2);
       const d = Math.hypot(p.x - centre.x, p.y - centre.y);
+      if (!PASSES_SHIELDS.has(p.kind) && meetsShield(castle, p.px, p.py, p.x, p.y)) {
+        p.dead = true;
+        events.push({ type: 'ward', side, x: p.x, y: p.y });
+        return true;
+      }
       // Air defence picks off what flies at the keep; whatever it has aimed at never lands.
       if (castle.flak > 0 && d < reach + FLAK_REACH && (p.side === 0 || p.side === 1)
         && p.doomedBy === undefined && !p.rolling) engage(state, side, p, events);
       if (p.doomedBy === side && inside) {
         p.dead = true;
         events.push({ type: 'intercept', side, x: p.x, y: p.y });
-        return true;
-      }
-      if (d < reach && castle.ward > 0) {
-        castle.ward--;
-        p.dead = true;
-        events.push({ type: 'ward', side, x: p.x, y: p.y, cx: centre.x, cy: centre.y, r: reach });
         return true;
       }
       const gargoyle = castle.perks.gargoyle || 0;
@@ -1027,10 +1051,21 @@ function hitCastles(state, p, events) {
     }
 
     if (!inside) continue;
+    // A boomerang that comes home is simply caught.
+    if (p.kind === 'boomerang' && side === p.side) {
+      finishSlicing(state, p, events);
+      events.push({ type: 'catch', x: p.x, y: p.y });
+      return true;
+    }
     const col = clamp(Math.floor((local.x + half) / CELL_W), 0, castle.cols - 1);
     const row = clamp(Math.floor((-local.y - BASE_H) / CELL_H), 0, castle.rows - 1);
     const index = row * castle.cols + col;
     const cell = castle.cells[index];
+    if (p.kind === 'boomerang') {
+      slice(state, p, side, solidAt(castle, cell, local) ? index : hullRoom(castle, local, pad), events);
+      if (p.dead) return true;
+      continue;
+    }
     // Two can share a room once a floor has fallen in.
     const here = crew.map((_, i) => i).filter((i) => crew[i].alive && crew[i].cell === index);
 
@@ -1065,27 +1100,89 @@ function hitCastles(state, p, events) {
         events.push({ type: 'pierce', x: p.x, y: p.y });
         continue;
       }
-      if (p.kind === 'saw') startClimb(state, p, side, index);
-      else impact(state, p, { type: 'room', side, index }, events);
-      return true;
+      return strike(state, p, { type: 'room', side, index }, events);
     }
     const touched = here.find((i) => {
       const at = heroPos(castle, crew[i]);
       return !p.skip.includes(crew[i].id) && Math.hypot(p.x - at.x, p.y - at.y) <= CHAR_R + pad;
     });
-    if (touched !== undefined) {
-      if (p.kind === 'saw') startClimb(state, p, side, index);
-      else impact(state, p, { type: 'hero', side, index: touched }, events);
-      return true;
-    }
+    if (touched !== undefined) return strike(state, p, { type: 'hero', side, index: touched }, events);
     const low = hullRoom(castle, local, pad);
-    if (low >= 0 && !p.skip.includes(`${side}:${low}`)) {
-      if (p.kind === 'saw') startClimb(state, p, side, low);
-      else impact(state, p, { type: 'room', side, index: low }, events);
-      return true;
-    }
+    if (low >= 0 && !p.skip.includes(`${side}:${low}`)) return strike(state, p, { type: 'room', side, index: low }, events);
   }
   return false;
+}
+
+/** A lantern that has come to grief near enough to the other keep still goes to hang over it. */
+const drawnIn = (state, p) => p.kind === 'lantern' && byKeep(state.sides[1 - p.side].castle, p.x);
+
+/** A shot has come up against a room or a hero. Most land there; some have other ideas. */
+function strike(state, p, hit, events) {
+  const index = hit.type === 'room' ? hit.index : state.sides[hit.side].crew[hit.index].cell;
+  if (p.kind === 'saw') startClimb(state, p, hit.side, index);
+  else if (drawnIn(state, p)) startHover(state, p, events);
+  else if (p.kind === 'keg' && hit.type === 'room') knock(state, p, hit.side, index, events);
+  else if (p.kind === 'hopper' && p.hops > 0 && hit.side !== p.side) hopOff(state, p, events);
+  else impact(state, p, hit, events);
+  return true;
+}
+
+/** A powder keg comes off a wall or a roof and goes on sizzling. */
+function knock(state, p, side, index, events) {
+  const { castle } = state.sides[side];
+  lightKeg(p);
+  p.touched = true;
+  const before = toLocal(castle, p.px, p.py);
+  const roof = -(BASE_H + (Math.floor(index / castle.cols) + 1) * CELL_H);
+  if (before.y < roof + 6) {
+    p.vy = -Math.abs(p.vy) * 0.42;
+    p.vx *= 0.6;
+  } else {
+    p.vx *= -0.34;
+    p.vy *= 0.5;
+  }
+  Object.assign(p, { x: p.px, y: p.py });
+  settleKeg(p);
+  events.push({ type: 'bounce', x: p.x, y: p.y, kind: 'keg' });
+}
+
+/** A carrot bomb goes off, springs clear and comes down again further along. */
+function hopOff(state, p, events) {
+  p.hops--;
+  explode(state, p.x, p.y, { ...blastOf(p), keeps: true }, events);
+  const dir = Math.sign(p.vx) || 1;
+  Object.assign(p, { vy: -Math.max(400, Math.abs(p.vy) * 0.5), vx: dir * clamp(Math.abs(p.vx) * 0.45, 130, 340), clear: 0.2 });
+  events.push({ type: 'bounce', x: p.x, y: p.y, kind: 'ground' });
+}
+
+/** A boomerang saws through whatever room it crosses, once on the way out and once on the way back. */
+function slice(state, p, side, index, events) {
+  const { castle, crew } = state.sides[side];
+  const key = `${side}:${index}`;
+  if (index >= 0 && castle.cells[index].hp > 0 && !p.skip.includes(key)) {
+    p.skip.push(key);
+    p.cuts = (p.cuts || 0) + 1;
+    const tally = p.leech && (p.side === 0 || p.side === 1) ? state.sides[p.side].tally : null;
+    const before = tally ? tally.dmgDealt : 0;
+    damageCell(state, side, index, p.dmg, p.side, events, p);
+    if (p.burn > 0 && castle.cells[index].hp > 0) castle.cells[index].burn = Math.max(castle.cells[index].burn, p.burn);
+    if (tally) drain(state, p.side, (tally.dmgDealt - before) * p.leech, { x: p.x, y: p.y }, events);
+    events.push({ type: 'sawcut', x: p.x, y: p.y });
+  }
+  crew.forEach((hero, i) => {
+    if (!hero.alive || p.skip.includes(hero.id)) return;
+    const at = heroPos(castle, hero);
+    if (Math.hypot(p.x - at.x, p.y - at.y) > CHAR_R + 5 * p.size) return;
+    p.skip.push(hero.id);
+    damageHero(state, side, i, p.charDmg * (1 - 0.4 * cover(castle.cells[hero.cell])), p.side, events);
+  });
+  if ((p.cuts || 0) >= 6) finishSlicing(state, p, events);
+}
+
+function finishSlicing(state, p, events) {
+  p.dead = true;
+  p.struck = (p.cuts || 0) > 0;
+  aftermath(state, p, events, p);
 }
 
 /**
@@ -1165,8 +1262,8 @@ function burnAlong(state, p, events) {
           if (!inside) outside = true;
           continue;
         }
-        if (side !== p.side && shielded(state, p, side, x, y, found)) {
-          p.end.on = 'ward';
+        if (side !== p.side && swatted(state, p, side, x, y, found)) {
+          p.end.on = 'swatted';
           break trace;
         }
         if (!inside) continue;
@@ -1259,8 +1356,8 @@ function burnAlong(state, p, events) {
   if (p.end) events.push({ type: 'sear', x: p.end.x, y: p.end.y, on: p.end.on });
 }
 
-/** A war ward or a gargoyle can stop a beam, as they would anything else. */
-function shielded(state, p, side, x, y, events) {
+/** A gargoyle can swat a beam aside, as it would anything else. A ward's shield cannot. */
+function swatted(state, p, side, x, y, events) {
   const { castle } = state.sides[side];
   const top = -castleHeight(castle);
   const centre = toWorld(castle, 0, top / 2);
@@ -1268,12 +1365,6 @@ function shielded(state, p, side, x, y, events) {
   const d = Math.hypot(x - centre.x, y - centre.y);
   if (p.stoppedBy === side) return d < reach;
   if (d >= reach) return false;
-  if (castle.ward > 0) {
-    castle.ward--;
-    p.stoppedBy = side;
-    events.push({ type: 'ward', side, x, y, cx: centre.x, cy: centre.y, r: reach });
-    return true;
-  }
   const gargoyle = castle.perks.gargoyle || 0;
   if (gargoyle && !p.seen.includes(side)) {
     p.seen.push(side);
@@ -1300,27 +1391,6 @@ function stepBeam(state, p, events) {
     p.struck = p.end?.on === 'wall' || p.end?.on === 'hero';
     if (p.end) aftermath(state, p, events, p.end);
   }
-}
-
-/** One frame of a snowball on the ground: quicker downhill, slower up, bigger all the way. */
-export function rollStep(h, ball) {
-  const drop = heightAt(h, ball.x + ball.dir * 12) - heightAt(h, ball.x); // positive is downhill
-  ball.speed += ((drop / 12) * GRAVITY * 0.55 - 70) * DT;
-  ball.x += ball.dir * ball.speed * DT;
-  ball.rolled += ball.speed * DT;
-  ball.size = ball.base * (ball.steady ? 1 : Math.min(2.3, 1 + ball.rolled / 360));
-  ball.y = heightAt(h, ball.x) - SNOWBALL * ball.size;
-  return ball.speed > 45 && ball.rolled < (ball.reach || ROLL_REACH) && ball.x > 0 && ball.x < WORLD_W;
-}
-
-/** A snowball that has just touched down sets off the way it was flying. */
-export function startRoll(ball, vx) {
-  ball.rolling = true;
-  ball.dir = Math.sign(vx) || 1;
-  ball.speed = clamp(Math.abs(vx) * 0.8, 280, 720);
-  ball.rolled = 0;
-  ball.base = ball.size;
-  if (ball.kind === 'saw') Object.assign(ball, { steady: true, reach: 560 });
 }
 
 function stepRoller(state, p, events) {
@@ -1394,14 +1464,10 @@ function stepFrostball(state, p, events) {
       events.push({ type: 'bounce', x: p.x, y: heightAt(state.h, p.x), kind: 'ground' });
     }
   }
-  // A ward's dome reaches the ground, and stops this like anything else.
-  const height = castleHeight(castle);
-  const reach = Math.hypot(halfSpan(castle), height / 2) + 30;
-  const centre = toWorld(castle, 0, -height / 2);
-  if (castle.ward > 0 && Math.hypot(p.x - centre.x, p.y - centre.y) < reach) {
-    castle.ward--;
+  // A ward's shield stands on the ground, and stops this like anything else.
+  if (meetsShield(castle, p.px, p.py, p.x, p.y)) {
     p.dead = true;
-    events.push({ type: 'ward', side: foe, x: p.x, y: p.y, cx: centre.x, cy: centre.y, r: reach });
+    events.push({ type: 'ward', side: foe, x: p.x, y: p.y });
     return;
   }
   if (Math.abs(p.x - castle.x) <= (castle.base * CELL_W) / 2 + 14) {
@@ -1462,32 +1528,112 @@ function stepBee(state, p, events) {
 function startClimb(state, p, side, index) {
   const { castle } = state.sides[side];
   const cell = castle.cells[index];
+  const edge = p.vx < 0 ? 1 : 0;
+  const from = toLocal(castle, p.x, p.y);
+  const x = wallAt(castle, cell.c + edge);
   p.rolling = false;
-  p.climb = { side, col: cell.c, row: cell.r, wait: 0, cuts: 0, edge: p.vx < 0 ? 1 : 0 };
+  // `x` and `up` are where it rides, measured in the keep: first up the wall it came in by.
+  // `off` is how far it still is from there, `way` up or down, `dir` which tower comes next.
+  p.climb = { side, col: cell.c, row: cell.r, cut: [], edge, way: 1, dir: edge ? -1 : 1, x, off: from.x - x, up: -from.y, hop: null, spent: false };
+}
+
+const wallAt = (castle, column) => -gridWidth(castle) / 2 + column * CELL_W;
+const floorAt = (row) => BASE_H + row * CELL_H;
+
+/** A room with something in it for a saw: a wall still standing, or someone inside. */
+function cuttable({ castle, crew }, col, row) {
+  const index = row * castle.cols + col;
+  const cell = castle.cells[index];
+  return !cell.void && (cell.hp > 0 || crew.some((hero) => hero.alive && hero.cell === index));
+}
+
+/**
+ * The next room for a saw that has bites left: on along this tower the way it is going,
+ * else the next tower inwards, else whatever is left behind it. Never one it has cut.
+ */
+function nextCut(keep, climb) {
+  const { cols, rows } = keep.castle;
+  const fresh = (col, row) => cuttable(keep, col, row) && !climb.cut.includes(row * cols + col);
+  const along = (way) => {
+    for (let row = climb.row + way; row >= 0 && row < rows; row += way) {
+      if (fresh(climb.col, row)) return { col: climb.col, row };
+    }
+    return null;
+  };
+  const across = (dir) => {
+    for (let col = climb.col + dir; col >= 0 && col < cols; col += dir) {
+      const left = Array.from({ length: rows }, (_, row) => row).filter((row) => fresh(col, row));
+      // Having gone up one it comes down the next from the roof, and the other way about.
+      if (left.length) return { col, row: climb.way > 0 ? left[left.length - 1] : left[0], dir };
+    }
+    return null;
+  };
+  return along(climb.way) || across(climb.dir) || along(-climb.way) || across(-climb.dir);
+}
+
+/** Jumps across to the next tower: over the roofs, or a short skip along the bottom. */
+function leap(castle, climb, next) {
+  const way = -climb.way;
+  const from = { x: climb.x + climb.off, up: climb.up };
+  const to = { x: wallAt(castle, next.col + 0.5), up: floorAt(next.row + (way < 0 ? 1 : 0)) };
+  const apex = way < 0 ? Math.max(from.up + CELL_H / 2, to.up) + 22 : Math.max(from.up, to.up) + 18;
+  const lift = apex - (from.up + to.up) / 2;
+  // Timed by how far it really goes, so that a high jump is not a quick one.
+  const seconds = Math.max(SAW_HOP, (Math.abs(to.x - from.x) + 2 * apex - from.up - to.up) / 300);
+  Object.assign(climb, { col: next.col, row: next.row, way, dir: next.dir, hop: { from, to, lift, seconds, k: 0 } });
+}
+
+function sawBite(state, p, events) {
+  const climb = p.climb;
+  const keep = state.sides[climb.side];
+  const { castle, crew } = keep;
+  // It may have come down since the saw set off for it.
+  const index = climb.row * castle.cols + climb.col;
+  if (cuttable(keep, climb.col, climb.row)) {
+    const bite = 1 - 0.2 * climb.cut.length;
+    events.push({ type: 'sawcut', x: p.x, y: p.y });
+    if (castle.cells[index].hp > 0) damageCell(state, climb.side, index, p.dmg * bite, p.side, events, p);
+    crew.forEach((hero, i) => {
+      if (hero.alive && hero.cell === index) damageHero(state, climb.side, i, p.charDmg * 0.7 * bite, p.side, events);
+    });
+    climb.cut.push(index);
+  }
+  const next = climb.cut.length < SAW_BITES ? nextCut(keep, climb) : null;
+  if (!next) climb.spent = true;
+  else if (next.col !== climb.col) leap(castle, climb, next);
+  else {
+    climb.way = Math.sign(next.row - climb.row);
+    climb.row = next.row;
+  }
 }
 
 function stepSaw(state, p, events) {
   const climb = p.climb;
-  const { castle, crew } = state.sides[climb.side];
-  const lx = -gridWidth(castle) / 2 + (climb.col + climb.edge) * CELL_W;
-  ({ x: p.x, y: p.y } = toWorld(castle, lx, -(BASE_H + (climb.row + 0.5) * CELL_H)));
-  p.age += DT;
-  climb.wait -= DT;
-  if (climb.wait > 0) return;
-  climb.wait = SAW_PACE;
-  if (climb.row >= castle.rows || climb.cuts >= 3) {
-    p.dead = true;
-    return;
+  const { castle } = state.sides[climb.side];
+  const speed = CELL_H / SAW_PACE;
+  const was = { x: p.x, y: p.y };
+  const { hop } = climb;
+  if (hop) {
+    hop.k = Math.min(1, hop.k + DT / hop.seconds);
+    const { from, to, lift, k } = hop;
+    climb.x = from.x + (to.x - from.x) * k;
+    climb.off = 0;
+    climb.up = from.up + (to.up - from.up) * k + lift * 4 * k * (1 - k);
+    if (k >= 1) climb.hop = null;
+  } else {
+    climb.off *= 1 - 18 * DT;
+    climb.up += climb.way * speed * DT;
   }
-  const index = climb.row * castle.cols + climb.col;
-  const bite = 1 - 0.2 * climb.cuts;
-  events.push({ type: 'sawcut', x: p.x, y: p.y });
-  if (castle.cells[index].hp > 0) damageCell(state, climb.side, index, p.dmg * bite, p.side, events, p);
-  crew.forEach((hero, i) => {
-    if (hero.alive && hero.cell === index) damageHero(state, climb.side, i, p.charDmg * 0.7 * bite, p.side, events);
-  });
-  climb.row++;
-  climb.cuts++;
+  ({ x: p.x, y: p.y } = toWorld(castle, climb.x + climb.off, -climb.up));
+  p.vx = (p.x - was.x) / DT;
+  p.vy = (p.y - was.y) / DT;
+  p.age += DT;
+  if (hop) return;
+  const past = (climb.up - floorAt(climb.row + 0.5)) * climb.way;
+  // Done: out through the far side of the last room it cut, and gone.
+  if (climb.spent) p.dead = past >= CELL_H / 2;
+  // It bites a room as it passes the middle of it.
+  else if (past >= 0) sawBite(state, p, events);
 }
 
 function stepWorm(state, p, events) {
@@ -1508,8 +1654,10 @@ function stepWorm(state, p, events) {
   p.dead = true;
   events.push({ type: 'erupt', x: p.x, y: ground });
   // Coming up underneath a keep is a hit; wearing out in open ground is not.
-  p.struck = state.sides.some(({ castle }, side) => side !== p.side && Math.abs(p.x - castle.x) <= castleWidth(castle) / 2);
-  explode(state, p.x, ground - 22, blastOf(p), events);
+  const under = state.sides.findIndex(({ castle }, side) => side !== p.side && Math.abs(p.x - castle.x) <= castleWidth(castle) / 2);
+  p.struck = under >= 0;
+  explode(state, p.x, ground - 22, { ...blastOf(p), dmg: p.dmg * 0.6, charDmg: p.charDmg * 0.6 }, events);
+  if (p.struck) startMaw(state, p, under, p.x);
 }
 
 /** Bats swerve at whoever they can see close by. */
@@ -1602,6 +1750,7 @@ export function stepDelayed(state, d, events) {
   else if (d.type === 'comet') dropComet(state, d);
   else if (d.type === 'vortex') vortexPulse(state, d, events);
   else if (d.type === 'sap') undermine(state, d, events);
+  else if (d.type === 'ooze') ooze(state, d, events);
 }
 
 /** The mole arrives: the ground goes from under the keep and its footing is shaken. */
@@ -1622,6 +1771,17 @@ export function stepProjectile(state, p, events) {
   // Still waiting for its turn to leave.
   if (p.hold > 0) {
     p.hold -= DT;
+    return;
+  }
+  // Where it was a step ago: what came between then and now is judged by both.
+  p.px = p.x;
+  p.py = p.y;
+  if (ACTS[p.kind]) {
+    ACTS[p.kind](state, p, events);
+    return;
+  }
+  if (p.hovering) {
+    stepLantern(state, p, events);
     return;
   }
   if (p.kind === 'beam') {
@@ -1665,10 +1825,26 @@ export function stepProjectile(state, p, events) {
     return;
   }
   fly(state, p);
+  if (p.clear > 0) p.clear -= DT;
   if (p.kind === 'bats' && p.age > 0.2 && (p.side === 0 || p.side === 1)) swoop(state, p);
   if (p.seek && p.age > 0.2) hunt(state, p);
+  if (p.kind === 'arrow') p.flown = (p.flown || 0) + Math.hypot(p.vx, p.vy) * DT;
+  // On the way home a boomerang may cut the same rooms again.
+  if (p.kind === 'boomerang' && !p.back && Math.sign(p.vx) === Math.sign(p.pull)) {
+    p.back = true;
+    p.skip = [];
+  }
+  if (p.lit && p.fuse <= 0) {
+    impact(state, p, { type: 'terrain' }, events);
+    return;
+  }
+  // A lantern makes for the other keep, and sweeps over it once it is there or on its way down.
+  if (p.kind === 'lantern' && p.age > 0.3 && lanternArrived(state.sides[1 - p.side].castle, p.x, p.y, p.vy)) {
+    startHover(state, p, events);
+    return;
+  }
 
-  if (p.kind === 'egg' && p.vy >= 0 && p.age > 0.2 && (p.side === 0 || p.side === 1)) {
+  if (hatches(p) && (p.side === 0 || p.side === 1)) {
     p.dead = true;
     hatch(state, p, events);
     return;
@@ -1692,7 +1868,7 @@ export function stepProjectile(state, p, events) {
 
   if (state.balloons.length) popBalloons(state, p.x, p.y, 4 * p.size, p.side, events);
 
-  if (hitCastles(state, p, events)) return;
+  if (!(p.clear > 0) && hitCastles(state, p, events)) return;
 
   for (const o of state.obstacles) {
     if (!ellipseHit(o, p.x, p.y, 5 * p.size)) continue;
@@ -1706,7 +1882,8 @@ export function stepProjectile(state, p, events) {
         return;
       }
     } else {
-      impact(state, p, { type: 'obstacle' }, events);
+      if (drawnIn(state, p)) startHover(state, p, events);
+      else impact(state, p, { type: 'obstacle' }, events);
       return;
     }
   }
@@ -1718,44 +1895,15 @@ export function stepProjectile(state, p, events) {
     return;
   }
   if (p.y >= ground && p.x >= 0 && p.x <= WORLD_W) {
-    if (p.springs > 0) {
-      const slope = (heightAt(state.h, p.x + 8) - heightAt(state.h, p.x - 8)) / 16;
-      p.y = ground - 2;
-      if (bounceOff(p, slope, -1, SPRING)) {
-        p.springs--;
-        events.push({ type: 'bounce', x: p.x, y: p.y, kind: 'ground' });
-        return;
-      }
+    const { x } = p;
+    const how = touchGround(state, p);
+    if (how === 'hop') explode(state, x, ground - 4, { ...blastOf(p), keeps: false }, events);
+    if (how) {
+      events.push({ type: how === 'burrow' ? 'erupt' : 'bounce', x: p.x, y: how === 'burrow' ? ground : p.y, kind: how === 'roll' ? 'snow' : 'ground' });
+    } else if (drawnIn(state, p)) {
+      startHover(state, p, events);
+    } else {
+      impact(state, p, { type: 'terrain' }, events);
     }
-    if (p.kind === 'bomb' && p.bounces > 0) {
-      const slope = (heightAt(state.h, p.x + 8) - heightAt(state.h, p.x - 8)) / 16;
-      p.y = ground - 2;
-      if (bounceOff(p, slope, -1, 0.56)) {
-        p.bounces--;
-        events.push({ type: 'bounce', x: p.x, y: p.y, kind: 'ground' });
-        return;
-      }
-    }
-    if (p.kind === 'hopper' && p.hops > 0) {
-      p.hops--;
-      explode(state, p.x, ground - 4, { ...blastOf(p), keeps: false }, events);
-      p.y = ground - 6;
-      p.vy = -Math.max(430, Math.abs(p.vy) * 0.55);
-      p.vx *= 0.82;
-      events.push({ type: 'bounce', x: p.x, y: p.y, kind: 'ground' });
-      return;
-    }
-    p.y = ground;
-    if (p.kind === 'roller' || p.kind === 'saw') {
-      startRoll(p, p.vx);
-      events.push({ type: 'bounce', x: p.x, y: p.y, kind: 'snow' });
-      return;
-    }
-    if (p.kind === 'worm') {
-      startBurrow(p, p.vx);
-      events.push({ type: 'erupt', x: p.x, y: ground });
-      return;
-    }
-    impact(state, p, { type: 'terrain' }, events);
   }
 }

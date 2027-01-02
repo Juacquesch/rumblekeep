@@ -4,7 +4,7 @@ import {
   DT, MAX_ROUNDS, SUDDEN_DEATH_ROUND, OMEN_ROUNDS, FURY_MAX, WORLD_W, CELL_W, clamp,
 } from './config.js';
 import { makeRng, next, range, int, chance, pick } from './rng.js';
-import { loadGear, launchGear, loadedGear, gearThrow, GEAR_SHOTS } from './gear.js';
+import { loadGear, launchGear, loadedGear, gearThrow, GEAR_SHOTS, GEAR_GUARDS } from './gear.js';
 import { generateMap } from './mapgen.js';
 import { baseOf } from './shape.js';
 import { BIOME_BY_ID } from './data/biomes.js';
@@ -16,7 +16,7 @@ import {
 } from './castle.js';
 import { newTally, damageCell, damageHero, settleCastle, mendCell } from './damage.js';
 import { makeProjectile, stepProjectile, stepDelayed, tickHazards } from './projectiles.js';
-import { flightOf, fly } from './flight.js';
+import { flightOf, fly, touchGround, rollStep, burrowStep, hatches, glide, LANTERN_SETTLE } from './flight.js';
 import { refreshRings, offerSigils, syncSigils, clearSpent } from './rings.js';
 import { cleanMode } from './data/modes.js';
 import { standing, noHealing, poolOf } from './verdict.js';
@@ -386,7 +386,6 @@ export function shotSpec(state, side, member, fury) {
     if (spec.pitDepth) spec.pitDepth *= 1.35;
     if (spec.burn) spec.burn += 1;
     if (spec.corrode) spec.corrode += 1;
-    if (spec.bounces) spec.bounces += 1;
     if (spec.pierce) spec.pierce += 1;
     if (spec.bursts) spec.bursts += 2;
     if (spec.hops) spec.hops += 1;
@@ -431,15 +430,29 @@ const DOT_NEAR = 14; // between two aim dots at the softest pull, in world pixel
 const DOT_FAR = 38; // and at the hardest
 const DOTS_A_SECOND = 30; // a hero's `preview` seconds buy this many dots
 
-/** Dots laid along a flight, `gap` apart, until there are `count` or it meets the ground. */
-function dotted(state, p, gap, count) {
+/**
+ * Dots laid along a flight, `gap` apart, until there are `count` or it has landed. They
+ * go wherever the shot would: off a bounce, along the ground, under it, or level once an
+ * egg has hatched.
+ */
+function dotted(state, p, gap, count, side, tunnel) {
   const dots = [];
   let next = gap / 2;
   let gone = 0;
   for (let i = 0; i < 4 / DT && dots.length < count; i++) {
     const { x, y } = p;
-    fly(state, p);
-    if (p.y >= heightAt(state.h, p.x)) break;
+    if (p.rolling) {
+      if (!rollStep(state.h, p)) break;
+    } else if (p.burrow) {
+      if (burrowStep(state, p, side, tunnel)) break;
+    } else if (p.gliding) {
+      glide(state, p, side);
+    } else {
+      fly(state, p);
+      if (hatches(p)) Object.assign(p, { gliding: true, dir: Math.sign(p.vx) || 1 });
+      else if (p.y >= heightAt(state.h, p.x) && !touchGround(state, p)) break;
+    }
+    if (p.lit && p.fuse <= 0) break;
     const length = Math.hypot(p.x - x, p.y - y);
     while (dots.length < count && next <= gone + length) {
       const u = (next - gone) / length;
@@ -467,7 +480,7 @@ export function previewPath(state, crewIndex, angle, power, side = state.active)
   const origin = muzzle(state, side, member, angle);
   const gap = DOT_NEAR + ((draw - 0.15) / 0.85) * (DOT_FAR - DOT_NEAR);
   const count = Math.max(3, Math.round(sight(state, side, spec.preview) * DOTS_A_SECOND));
-  return dotted(state, flightOf(spec, origin.x, origin.y, angle, speed), gap, count);
+  return dotted(state, flightOf(spec, origin.x, origin.y, angle, speed), gap, count, side, spec.tunnel);
 }
 
 const GEAR_SIGHT = 0.5; // seconds of a castle weapon's flight that are shown
@@ -518,6 +531,8 @@ export function fire(state, action, events = []) {
     const angle = action.angle + (i - (spec.count - 1) / 2) * spread;
     const p = makeProjectile(state, side, spec, origin.x, origin.y, angle, spec.speed * power);
     p.hold = i * (spec.stream || 0); // a stream leaves one after another
+    // The computer says beforehand where its lantern is to strike; a player says when.
+    if (spec.kind === 'lantern' && Number.isFinite(action.mark)) p.markX = action.mark;
     state.projectiles.push(p);
   }
   member.revealed = true;
@@ -547,8 +562,10 @@ function finishTurn(state, events) {
   if (me.castle.rooted > 0) me.castle.rooted--;
   if (me.castle.frozen > 0) me.castle.frozen--;
   if (me.castle.iced > 0) me.castle.iced--;
-  // Air defence stands down once the throw it was armed against is over.
-  if (state.shot) state.sides[1 - side].castle.flak = 0;
+  // Brittle stone thaws a step with every turn that passes.
+  for (const { castle } of state.sides) for (const cell of castle.cells) if (cell.brittle > 0) cell.brittle--;
+  // A guard holds for one turn of the other side's, used or not, and then stands down.
+  for (const { key } of Object.values(GEAR_GUARDS)) state.sides[1 - side].castle[key] = 0;
   state.shot = null;
   if (checkOver(state, events)) return;
   if (state.round >= MAX_ROUNDS && !state.rules?.endless) {
@@ -635,6 +652,22 @@ export function skip(state, events = []) {
   state.shot = null;
   finishTurn(state, events);
   return { ok: true };
+}
+
+/**
+ * The word to a sweeping lantern: strike from where you are now, or (from a friend's
+ * screen) lantern `id` from where it was `at` seconds into its sweep. True if heard.
+ */
+export function strikeNow(state, at, id) {
+  let heard = false;
+  for (const p of state.projectiles) {
+    if (p.kind !== 'lantern' || p.dead || p.markAt !== undefined || (id !== undefined && p.id !== id)) continue;
+    // Not while it is still on its way to the keep: the beam is only ever let off over it.
+    if (at === undefined && (!p.hovering || (p.entry && p.held < LANTERN_SETTLE))) continue;
+    p.markAt = at ?? p.held;
+    heard = true;
+  }
+  return heard;
 }
 
 export function forfeit(state, side, events = []) {

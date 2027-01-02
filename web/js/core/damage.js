@@ -5,6 +5,7 @@ import { carve, heightAt } from './terrain.js';
 import { reshape, cover, shear, isCut, impactOf } from './walls.js';
 import { unsupported } from './structure.js';
 import { ICE_TURNS } from './data/perks.js';
+import { shieldedFrom } from './ward.js';
 
 const CAVE_HURT = 30; // for being in a room as its walls come down
 
@@ -104,6 +105,7 @@ export function damageCell(state, side, index, amount, source, events, at, kind 
   let total = amount * (1 - 0.05 * shields);
   if (shields) events.push({ type: 'gear', side, id: 'shields' });
   if (cell.acid > 0) total *= 1 + 0.6 * (1 - 0.18 * (castle.perks.buckets || 0));
+  if (cell.brittle > 0 && source === 1 - side) total *= 1.35;
   // A bubble shield soaks up what it can first.
   if (cell.shield > 0) {
     const soaked = Math.min(cell.shield, Math.round(total));
@@ -205,6 +207,15 @@ export function damageHero(state, side, index, amount, source, events) {
   return dealt;
 }
 
+/** Whatever a shot does to one room and to anyone standing in it. */
+export function strikeRoom(state, side, index, dmg, charDmg, source, events, kind) {
+  const { castle, crew } = state.sides[side];
+  if (castle.cells[index].hp > 0) damageCell(state, side, index, dmg, source, events, cellCentre(castle, index), kind);
+  crew.forEach((hero, i) => {
+    if (hero.alive && hero.cell === index) damageHero(state, side, i, charDmg * (1 - 0.4 * cover(castle.cells[index])), source, events);
+  });
+}
+
 export function distanceToCell(castle, cell, x, y) {
   const local = toLocal(castle, x, y);
   const r = cellRect(castle, cell);
@@ -245,15 +256,17 @@ export function explode(state, x, y, blast, events) {
   const reach = blast.keeps === false ? -1 : radius;
   // Rooms first: a wall that breaks now leaves the hero behind it fully exposed.
   // The room a blast lands on takes its full force, the rooms around it less.
+  // A ward's shield takes a blast that goes off outside it.
+  const kept = [0, 1].map((side) => side !== source && shieldedFrom(state.sides[side].castle, x, y));
   const rooms = [];
-  eachInBlast(state, x, y, reach, (side, i, d) => rooms.push({ side, i, d }));
+  eachInBlast(state, x, y, reach, (side, i, d) => kept[side] || rooms.push({ side, i, d }));
   const struck = [0, 1].map((side) => rooms.filter((r) => r.side === side).reduce((a, b) => (a && a.d <= b.d ? a : b), null));
   for (const r of rooms) {
     damageCell(state, r.side, r.i, dmg * falloff(r.d) * (r === struck[r.side] ? 1 : SPLASH), source, events, { x, y }, kind);
   }
   eachInBlast(state, x, y, reach, null, (side, i, d, shelter) => {
     // The less wall is left in front of someone, the more of the blast reaches them.
-    damageHero(state, side, i, charDmg * falloff(d) * (1 - 0.78 * shelter), source, events);
+    if (!kept[side]) damageHero(state, side, i, charDmg * falloff(d) * (1 - 0.78 * shelter), source, events);
   });
   for (const o of state.obstacles) {
     if (Math.hypot(o.x - x, o.y - y) < radius + Math.max(o.rx, o.ry) * 0.7) {

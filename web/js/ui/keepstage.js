@@ -43,7 +43,7 @@ export function castlePreview(loadout, { width = 400, height = 360, floors = 0, 
     ctx.beginPath();
     ctx.ellipse(0, 3, (castle.base * CELL_W) / 2 + 40, 9, 0, 0, Math.PI * 2);
     ctx.fill();
-    drawCastle(ctx, side, { t, cutaway, dome: false }); // the ward's bubble would be cropped
+    drawCastle(ctx, side, { t, cutaway, shield: false }); // a ward's shield would be cropped
   });
 }
 

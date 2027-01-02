@@ -16,6 +16,7 @@ Needs macOS 13 or later, Apple silicon or Intel.
 | --- | --- |
 | Aim and fire | Press on or near your hero, drag back, then let go. Dots show the start of the flight: the harder you pull, the further apart they lie. Your last throw stays as hollow dots to match. A plain click does not fire |
 | Cancel a shot | Right-click or Esc |
+| Fire Glim's beam | Click, or press Space, while the lantern sweeps. Left alone, it fires after six seconds |
 | Pick a hero | Click them or their card, or press 1 to 9 and 0, or Tab. A new turn keeps whoever you threw with; a battle starts on your most used |
 | Drive your keep | Arrow buttons, or A and D, before you shoot |
 | Look around | Drag the sky or ground (or right-drag) to pan, scroll or pinch to zoom, C shows both keeps |
@@ -41,34 +42,37 @@ Pick one before a battle. They differ in who wins when both keeps still stand af
 
 | Hero | Creature | Rarity | Their shot |
 | --- | --- | --- | --- |
-| Brom | Ogre Cannoneer | common | A heavy iron ball that crashes through into the room below. |
+| Brom | Ogre Cannoneer | common | A wrecking ball that goes on down through the two floors under the room it hits. |
 | Wren | Pixie | common | A spray of five motes of pixie dust that drift on the wind. |
 | Quill | Porcupine | rare | Eight quills flicked down the very same path, so the later ones slip through the first gap. |
-| Sorrel | Fox Archer | common | A quick flat arrow. A dead hit on a hero is a bullseye. |
-| Joss | Boomerang Joey | common | A boomerang that swings back, so it can hit the back of a keep. |
-| Clover | Bomb Bunny | common | A carrot bomb that goes off, hops on and goes off again. |
+| Sorrel | Fox Archer | common | A quick flat arrow that hits harder the farther it has flown. A dead hit on a hero is a bullseye. |
+| Joss | Boomerang Joey | common | A bladed boomerang that saws through a whole floor, turns, and saws through it again. |
+| Clover | Bomb Bunny | common | A carrot bomb that goes off, springs up and comes down again: three bangs along the roofs. |
 | Bandit | Firework Raccoon | common | A firework that flies dead straight, drops hard and throws off hopping crackers. |
 | Sela | Caped Marksman | rare | A laser from the eyes that burns through one room and into the next. |
-| Pippa | Goblin Bombardier | rare | Bouncing keg with a huge blast. |
-| Tock | Mole Tinker | rare | Drilling charge for the ground under their wheels. |
+| Pippa | Goblin Bombardier | rare | A lit keg that bounces off walls, roofs and hills before one huge bang. |
+| Tock | Mole Tinker | rare | A drill that bores on into a keep, or digs the ground from under its wheels. |
 | Hemlock | Toad Alchemist | rare | A flask of acid that weakens rooms, then eats down through the floors on your next turns. |
-| Ivy | Sapling Druid | rare | Seed that heals your heroes or snares their wheels. |
+| Ivy | Sapling Druid | rare | A thorn that grows along a floor and bursts from both ends inwards. At home it heals your heroes. |
 | Pim | Snowball Penguin | rare | A snowball that rolls along the ground into the foot of the keep. |
 | Bodil | Bear Beekeeper | rare | A hive that bursts into six bees, which go looking for heroes. |
 | Bloop | Pufferfish | rare | Floats over and bursts, flinging spikes all round. |
 | Nutmeg | Acorn Squirrel | rare | A ticking acorn that sticks, and goes off when your next turn begins. |
 | Pinch | Anchor Crab | rare | An anchor that stops at the top of its arc, drops through the roof and hauls the keep in. |
-| Vesper | Vampire Bat | rare | Three bats that swerve at heroes and heal yours with the harm they do. |
-| Dusty | Sandworm | rare | Burrows on after landing and comes up under the keep. |
+| Vesper | Vampire Bat | rare | Three bats that swerve at heroes, cling and bite, and heal yours with the harm they do. |
+| Dusty | Sandworm | rare | Burrows on after landing and comes up through the floors of the keep. |
 | Mortimer | Gnome Mason | epic | Mortar that repairs your keep, or raises a rampart just ahead of it. |
 | Ignatius | Imp Pyromancer | epic | Three fireballs whose fire climbs to the next room. |
-| Yrsa | Yeti Frostweaver | epic | Three ice lances that skip off the ground, freeze wheels and stun. |
-| Zephyr | Gale Djinn | epic | A whirlwind that loops the loop and shoves a whole keep. |
+| Yrsa | Yeti Frostweaver | epic | Three ice lances that skip, freeze wheels, stun, and leave rooms brittle. |
+| Zephyr | Gale Djinn | epic | A whirlwind that tears the top room off every tower and shoves the keep. |
 | Mirela | Star Cat | epic | A star that breaks in and ricochets from room to room. |
 | Wisp | Little Ghost | epic | Passes through walls and finds whoever is hiding. |
 | Zizi | Spark Eel | epic | A spark that arcs on to three more targets. |
 | Shelby | Shield Turtle | epic | A bubble that shields your own rooms for three turns. |
-| Timber | Buzzsaw Beaver | epic | A saw blade that rolls up and climbs the wall, cutting as it goes. |
+| Timber | Buzzsaw Beaver | epic | A saw blade that climbs the wall, cutting three rooms. Short of rooms, it saws down the next tower. |
+| Marlo | Otter Captain | epic | A ship in a bottle. Where it breaks, a galleon rises and fires three cannons straight down. |
+| Tansy | Ant Shepherd | epic | A jar of fire ants that march to five rooms and go off one after another. |
+| Glim | Lamplighter | epic | A lantern that sweeps their keep. Click, or press Space, and it burns a beam down that column. |
 | Morel | Mushroom Witch | epic | A spore cloud that keeps gnawing for three turns. |
 | Kaz | Drake Whelp | legendary | An egg whose hatchling flies on and rains fire along the roof. |
 | Thora | Storm Unicorn | legendary | Lightning straight down through the floors. |
@@ -78,7 +82,7 @@ Pick one before a battle. They differ in who wins when both keeps still stand af
 
 **Choosing your crew.** The **Heroes** screen shows your keep, opened, beside a list of every hero and the details of whoever you click, in the list or in their room. Show the list all at once, by rarity, or by type: wall breakers, hero hunters, heal and protect, and control. Tags on each row say what a hero's shot does. Press **+** to bring a hero along and the tick to send them home; when the keep is full you pick who makes way. To choose where they stand, drag them onto a room or click an empty one. The war room and Local PvP work the same way.
 
-**Test character**, in a hero's details, puts them on a practice range against a copy of your own keep, even before you have recruited them.
+**Test character**, in a hero's details, puts them on a practice range against a copy of your own keep, even before you have recruited them. **Show me** there throws a good one for you.
 
 Heroes are balanced so that no rarity runs away with a match: rarer ones play differently and hit only a shade harder, and those that heal, freeze or push hit a little softer for it. The figures on a hero's card are what one good shot does, with fire, acid, bounces and whatever it brings down counted in. Levels are what make a hero strong. The computer brings as many heroes as you do, each as rare as one of yours and never higher in level.
 
@@ -95,8 +99,9 @@ In the workshop, click a **+** to add a room and click a room to work on it.
 - Every room is a castle level and costs more than the last; ground floor rooms cost double. Tearing one down gives back half.
 - Three heroes to start, a fourth at 9 rooms, then one more for every three, up to 10.
 - There are two spots in the hull, one for offense and one for defense. Under the **Offense** and **Defense** tabs you pick what stands in each from a row of tiles. Hits on the room above a spot wear its gear down, and broken gear stays off for the rest of the battle.
-- **Offense:** Powder Cellar (more damage), Watchtower (longer aim line), War Drums (Royal Fury fills faster), Pitch Cauldron (may set a room alight), Siege Ballista (shoots a bolt every third turn), Siege Mortar (lobs a shell every fourth), Weathercock (less wind on your shots), Sapper Mole (digs under their keep every third turn) and Storm Rod (lightning every fourth).
-- **Defense:** Bulwark Base (stronger ground floor), Bucket Brigade (weaker burn and acid), Repair Crew, Anchor Chains (less shoving), Wool Bales (less harm to heroes), Shield Wall (less damage to rooms), Ward Stone and Gargoyle Sentry (stop shots), Earth Cart (fills the hole under your keep), Smoke Pots (shorter enemy aim line) and Lucky Horseshoe (saves one hero, once).
+- **Offense:** Powder Cellar (more damage), Watchtower (longer aim line), War Drums (Royal Fury fills faster), Pitch Cauldron (may set a room alight), Siege Ballista (shoots a bolt every third turn), Siege Mortar (lobs a shell every fourth), Weathercock (less wind on your shots), Sapper Mole (digs under their keep every third turn), Storm Rod (lightning every fourth) and Frost Cannon (ices the base of their keep every fourth).
+- **Defense:** Bulwark Base (stronger ground floor), Bucket Brigade (weaker burn and acid), Repair Crew, Anchor Chains (less shoving), Wool Bales (less harm to heroes), Shield Wall (less damage to rooms), Ward Stone (a shield in front of your keep), Air Defence (shoots shots out of the air), Gargoyle Sentry (now and then swats a shot away), Earth Cart (fills the hole under your keep), Smoke Pots (shorter enemy aim line) and Lucky Horseshoe (saves one hero, once).
+- The Ward Stone and the Air Defence guard for one enemy turn and then recharge, so a rival who spends that turn healing leaves them with nothing to do. The shield only covers the front: beams, ghosts and whatever comes from behind or underneath get past it.
 
 ### The computer
 
