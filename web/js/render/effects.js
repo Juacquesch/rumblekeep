@@ -605,10 +605,19 @@ export function handleEvent(fx, ev, state) {
       // Said once for the whole volley, not once a mote.
       if (!fx.parts.some((p) => p.text === 'Faerie fire!')) floatText(fx, ev.x, ev.y - 40, 'Faerie fire!', '#ffb8e4', 22);
       break;
-    case 'steal':
-      floatText(fx, ev.x, ev.y - 34, `Nabbed ${ev.amount} fury`, '#ffd23f', 20);
+    case 'steal': {
+      // One running total, rather than a label for every cracker.
+      let total = fx.parts.find((p) => p.loot);
+      if (!total) {
+        floatText(fx, ev.x, ev.y - 34, '', '#ffd23f', 20);
+        total = fx.parts.at(-1);
+        total.loot = 0;
+      }
+      total.loot += ev.amount;
+      total.text = `Nabbed ${total.loot} fury`;
       burst(fx, 8, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(60, 150), vy: Math.sin(a) * rand(60, 150) - 80, g: 420, life: rand(0.35, 0.7), color: '#ffd23f', size: rand(2.5, 4) }));
       break;
+    }
     case 'flashover':
       add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.4, size: 110, color: '#ffb13d' });
       add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.45, size: 120, color: '#ff6a2a' });
