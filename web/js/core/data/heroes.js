@@ -15,9 +15,9 @@
 //   wildfire its fires climb a room                     reborn the share of a second strike
 export const RARITIES = {
   common: { name: 'Common', color: '#b9c2cc', unlockCards: 0, dropWeight: 10 },
-  rare: { name: 'Rare', color: '#4ea8ff', unlockCards: 4, dropWeight: 5 },
-  epic: { name: 'Epic', color: '#c26bff', unlockCards: 6, dropWeight: 2 },
-  legendary: { name: 'Legendary', color: '#ffb52e', unlockCards: 8, dropWeight: 0.7 },
+  rare: { name: 'Rare', color: '#4ea8ff', unlockCards: 5, dropWeight: 5 },
+  epic: { name: 'Epic', color: '#c26bff', unlockCards: 9, dropWeight: 2 },
+  legendary: { name: 'Legendary', color: '#ffb52e', unlockCards: 14, dropWeight: 0.7 },
 };
 
 export const HEROES = [
@@ -28,8 +28,8 @@ export const HEROES = [
   },
   {
     id: 'bowyer', name: 'Wren', title: 'Pixie', rarity: 'common', starter: true, role: 'Marksman',
-    desc: 'Eight motes of pixie dust, one after another down the very same path: the first break in, the rest slip through the gap.',
-    shot: { kind: 'pixie', count: 8, spread: 0, stream: 0.065, speed: 1650, gravity: 0.75, wind: 1.4, preview: 0.36, dmg: 9, charDmg: 11, radius: 18, crater: 9 },
+    desc: 'A spray of five motes of pixie dust. They drift on the wind and slip through gaps to whoever hides behind.',
+    shot: { kind: 'pixie', count: 5, spread: 2.4, speed: 1650, gravity: 0.75, wind: 1.4, preview: 0.36, dmg: 18, charDmg: 22, radius: 18, crater: 9 },
   },
   {
     id: 'fox', name: 'Sorrel', title: 'Fox Archer', rarity: 'common', starter: true, role: 'Marksman',
@@ -39,11 +39,11 @@ export const HEROES = [
   {
     id: 'mason', name: 'Mortimer', title: 'Gnome Mason', rarity: 'epic', role: 'Support',
     desc: 'Lobs mortar. Drop it on your own keep to repair rooms, or just ahead of your wheels to throw up a rampart.',
-    shot: { kind: 'mortar', count: 1, spread: 0, speed: 1480, gravity: 1.1, wind: 0.6, preview: 0.32, dmg: 55, charDmg: 40, radius: 52, crater: 30, repair: 81, mound: 80 },
+    shot: { kind: 'mortar', count: 1, spread: 0, speed: 1480, gravity: 1.1, wind: 0.6, preview: 0.32, dmg: 62, charDmg: 46, radius: 52, crater: 30, repair: 81, mound: 80 },
   },
   {
     id: 'sharpshooter', name: 'Sela', title: 'Caped Marksman', rarity: 'rare', role: 'Marksman',
-    desc: 'One unbroken beam from the eyes, dead straight. It bores a room and scorches the ones above and below, and whoever stands in its way stops it. Out-level a wall and it cuts clean through.',
+    desc: 'One unbroken beam from the eyes, dead straight. It burns through the first room and on into the one behind, and whoever stands in its way stops it. Out-level a wall and it cuts clean through.',
     shot: { kind: 'beam', count: 1, spread: 0, speed: 2500, gravity: 0, wind: 0, preview: 0.2, dmg: 60, charDmg: 52, radius: 24, crater: 13 },
   },
   {
@@ -74,7 +74,7 @@ export const HEROES = [
   {
     id: 'beekeeper', name: 'Bodil', title: 'Bear Beekeeper', rarity: 'rare', role: 'Marksman',
     desc: 'A hive that bursts into six bees. They buzz after enemy heroes and squeeze through any gap in the walls.',
-    shot: { kind: 'hive', count: 1, spread: 0, speed: 1520, gravity: 1.0, wind: 0.7, preview: 0.32, dmg: 12, charDmg: 14, radius: 40, crater: 8, bursts: 6 },
+    shot: { kind: 'hive', count: 1, spread: 0, speed: 1520, gravity: 1.0, wind: 0.7, preview: 0.32, dmg: 11, charDmg: 12, radius: 40, crater: 8, bursts: 6 },
   },
   {
     id: 'pyromancer', name: 'Ignatius', title: 'Imp Pyromancer', rarity: 'epic', role: 'Siege',
@@ -140,6 +140,9 @@ HEROES.push(
   hero('worm', 'Dusty', 'Sandworm', 'rare', 'Trickster',
     'Lands, burrows on underground and comes up beneath the next keep, right at its foundations.',
     { kind: 'worm', speed: 1350, gravity: 1.1, wind: 0.4, preview: 0.3, dmg: 75, charDmg: 49, radius: 58, crater: 14, tunnel: 480 }),
+  hero('porcupine', 'Quill', 'Porcupine', 'rare', 'Marksman',
+    'Eight quills flicked one after another down the very same path: the first break in, the rest slip through the gap.',
+    { kind: 'quill', count: 8, stream: 0.065, speed: 1650, gravity: 0.75, wind: 1.0, preview: 0.36, dmg: 10, charDmg: 12, radius: 18, crater: 9 }),
   hero('ghost', 'Wisp', 'Little Ghost', 'epic', 'Marksman',
     'Drifts straight through walls until it finds someone hiding. Little harm to stone, plenty to heroes.',
     { kind: 'phantom', speed: 1450, gravity: 0.35, wind: 0.6, preview: 0.34, dmg: 48, charDmg: 94, radius: 30, crater: 0 }),
@@ -190,7 +193,8 @@ const TAGS = {
   phoenix: ['walls', 'Reborn', 'Pierces'],
   stargazer: ['walls', 'From above', 'Burns'],
   voidjelly: ['walls', 'Pulls keeps'],
-  bowyer: ['hunter', 'Stream', '8 shots'],
+  bowyer: ['hunter', '5 shots', 'Wind rider'],
+  porcupine: ['hunter', 'Stream', '8 shots'],
   fox: ['hunter', 'Bullseye', 'Flat shot'],
   sharpshooter: ['hunter', 'Beam'],
   beekeeper: ['hunter', 'Swarm'],
@@ -213,12 +217,13 @@ for (const def of HEROES) [def.kind, ...def.tags] = TAGS[def.id];
 // fire, acid, bounces and the rest. Measured by `node tests/balance.mjs`; run it after
 // changing any shot and copy its last line here.
 const RATING = {
-  cannoneer: [147, 34], bowyer: [126, 33], fox: [127, 60], joey: [132, 44], bunny: [81, 18], raccoon: [134, 13],
-  sharpshooter: [165, 32], bombardier: [118, 21], tinker: [150, 39], alchemist: [152, 38], druid: [116, 19], penguin: [95, 14],
-  beekeeper: [74, 15], puffer: [124, 15], squirrel: [173, 29], crab: [170, 23], bat: [84, 15], worm: [129, 31],
-  mason: [117, 24], pyromancer: [182, 9], frostweaver: [85, 10], gale: [127, 18], starcaller: [154, 42], ghost: [88, 86],
-  eel: [84, 37], turtle: [114, 19], beaver: [143, 48], myconid: [130, 53], drakekeeper: [96, 1], stormcaller: [138, 44],
-  phoenix: [193, 16], stargazer: [101, 2], voidjelly: [146, 16],
+  cannoneer: [147, 36], bowyer: [130, 23], fox: [129, 58], joey: [132, 43], bunny: [81, 19],
+  raccoon: [137, 13], sharpshooter: [274, 46], bombardier: [118, 21], tinker: [149, 37], alchemist: [155, 36],
+  druid: [114, 20], penguin: [95, 13], beekeeper: [74, 8], puffer: [123, 15], squirrel: [171, 30],
+  crab: [160, 23], bat: [81, 12], worm: [115, 37], mason: [131, 32], pyromancer: [179, 8],
+  frostweaver: [85, 11], gale: [127, 17], starcaller: [154, 43], ghost: [88, 86], eel: [82, 37],
+  turtle: [114, 18], beaver: [143, 48], myconid: [130, 51], drakekeeper: [96, 1], stormcaller: [140, 65],
+  phoenix: [193, 17], stargazer: [100, 3], voidjelly: [146, 16], porcupine: [142, 38],
 };
 export const RATING_LEVEL = 3;
 for (const def of HEROES) def.rating = RATING[def.id];

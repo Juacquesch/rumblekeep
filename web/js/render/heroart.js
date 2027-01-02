@@ -208,6 +208,62 @@ const CREATURES = {
     flash(ctx, sx + 4, sy - 3, recoil, '#ff9bd2');
   },
 
+  // Quill: a porcupine, who carries the whole quiver on its back.
+  porcupine(ctx, { t, recoil, charge }) {
+    const fur = '#8f6a4e';
+    const muzzle = '#f0cfa4';
+    const spine = '#4d372b';
+    // The spines stand up as the shot is drawn, and shiver as it leaves.
+    const bristle = 1 + charge * 0.16 + recoil * 0.2;
+    for (const [ring, reach, turn] of [[9.5, 11, 0], [7, 8, 0.035]]) {
+      for (let i = 0; i < 11; i++) {
+        const a = Math.PI * (0.84 + turn + i * 0.076);
+        const long = (reach + (i % 3) * 1.8) * bristle + Math.sin(t * 3 + i * 1.7) * 0.4;
+        const [cos, sin] = [Math.cos(a), Math.sin(a)];
+        const x0 = -2.5 + cos * ring;
+        const y0 = -15.5 + sin * ring;
+        const x1 = -2.5 + cos * (ring + long);
+        const y1 = -15.5 + sin * (ring + long);
+        poly(ctx, [[x0 - sin * 2.8, y0 + cos * 2.8], [x1, y1], [x0 + sin * 2.8, y0 - cos * 2.8]]);
+        inked(ctx, spine, 1.1);
+        stroke(ctx, '#fff1d6', 1.3, () => {
+          ctx.moveTo(x1 - cos * 4, y1 - sin * 4);
+          ctx.lineTo(x1 - cos, y1 - sin);
+        });
+      }
+    }
+    feet(ctx, '#5a3a2a', -4.5, 5.5);
+    ball(ctx, -0.5, -11, 9.4, 9.2, fur);
+    ball(ctx, 2.4, -9.4, 5.4, 6, muzzle, 1);
+    ball(ctx, 2.6, -22.5, 9.6, 8.8, muzzle);
+    blob(ctx, fur, -33, -23, () => {
+      ctx.moveTo(-7, -21);
+      ctx.bezierCurveTo(-9, -34, 9, -34.5, 11.8, -26);
+      ctx.quadraticCurveTo(6, -29.5, 3, -26);
+      ctx.quadraticCurveTo(-2.5, -28, -7, -21);
+    }, 1.3);
+    ball(ctx, -3, -30.5, 2.8, 3, fur, 1.2);
+    ball(ctx, 11.6, -20.4, 3.2, 2.7, muzzle, 1.1);
+    ball(ctx, 14.2, -21.2, 1.9, 1.7, '#3b2a2e', 0.6);
+    face(ctx, t, 2.4, -23.4, 6);
+    smile(ctx, 7.6, -18.4, 1.5);
+    // One quill held like a dart, drawn back and flicked.
+    const hand = 11 - charge * 6 + recoil * 5;
+    limb(ctx, fur, 2.4, 3, -12, hand, -11);
+    if (recoil < 0.4) {
+      stroke(ctx, INK, 3, () => {
+        ctx.moveTo(hand - 5, -11);
+        ctx.lineTo(hand + 9, -11);
+      });
+      stroke(ctx, '#fff1d6', 1.2, () => {
+        ctx.moveTo(hand - 4, -11);
+        ctx.lineTo(hand + 8, -11);
+      });
+    }
+    ball(ctx, hand, -11, 2.5, 2.5, muzzle, 1.2);
+    flash(ctx, 20, -13, recoil, '#f4dcb8');
+  },
+
   // Sorrel: a fox with a long scarf, a full quiver and a bow held out front.
   fox(ctx, { t, recoil, charge }) {
     const fur = '#e8823c';

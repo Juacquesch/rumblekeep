@@ -362,7 +362,7 @@ export function recordMatch(p, info, rng, now = new Date()) {
   const loot = {};
   for (const k of CURRENCIES) if (tally.loot[k]) loot[k] = tally.loot[k];
   const chest = info.forfeit ? null : rollChestDrop(rng, result, pay);
-  const cards = info.forfeit ? {} : rollCards(rng, Math.max(1, Math.round((result === 'win' ? 5 : 2) * pay)), null, tally.heroShots);
+  const cards = info.forfeit ? {} : rollCards(rng, Math.max(1, Math.round((result === 'win' ? 4 : 2) * pay)), null, tally.heroShots);
   summary.rewards = rewards;
   summary.loot = Object.keys(loot).length ? loot : null;
   summary.chest = chest;

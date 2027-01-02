@@ -5,11 +5,11 @@ import {
 import { heightAt, pave } from './terrain.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL, heroToughness } from './data/heroes.js';
 import { wheelStats } from './data/wheels.js';
-import { PERKS, PERK_BY_ID, MAX_PERK_LEVEL } from './data/perks.js';
+import { PERKS, PERK_BY_ID, MAX_PERK_LEVEL, wardCharges } from './data/perks.js';
 import { clampWall, wallHealth } from './walls.js';
 import { baseOf, roomAt, legalise, crewLimit, beamLimit } from './shape.js';
 
-const MOUNT_HEALTH = 0.6; // of the room above a spot in the hull
+const MOUNT_HEALTH = 0.9; // of the room above a spot in the hull
 /** The two arched spots in the hull, where gear stands: one for attack, one for defence. */
 export const PORT_W = 40;
 export const PORT_H = 34;
@@ -144,11 +144,13 @@ export function buildCastle(loadout, side, x) {
     perks: { ...loadout.perks },
     paint: loadout.paint,
     banner: loadout.banner,
-    ward: ward ? Math.ceil(ward / 2) : 0,
+    ward: wardCharges(ward),
     luck: loadout.perks.horseshoe ? 1 : 0,
     driveLeft: 0,
     rooted: 0,
     frozen: 0,
+    iced: 0, // turns left with ice on the base
+    flak: 0, // shots the air defence can still bring down
     travel: 0,
   };
   // What stands in a spot wears down along with the ground room above it. The Bulwark
@@ -169,7 +171,7 @@ export function buildCrew(loadout, castle, side) {
     const max = Math.round(CHAR_HP * heroToughness(m.level));
     return {
       id: `${side}-${i}`, type: def.id, level: m.level, hp: max, max,
-      cell: m.row * castle.cols + gridCol(castle, m.col), nudge: 0, alive: true, stun: 0, burn: 0, revealed: false,
+      cell: m.row * castle.cols + gridCol(castle, m.col), alive: true, stun: 0, burn: 0, revealed: false,
     };
   });
 }
@@ -229,7 +231,7 @@ export function cellCentre(castle, index) {
 export function heroPos(castle, member) {
   const cell = castle.cells[member.cell];
   const r = cellRect(castle, cell);
-  return toWorld(castle, (r.x0 + r.x1) / 2 + (member.nudge || 0), r.y1 - 21);
+  return toWorld(castle, (r.x0 + r.x1) / 2, r.y1 - 21);
 }
 
 export function castleHealth(castle) {

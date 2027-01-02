@@ -3,9 +3,9 @@ import {
   GRAVITY, DT, WORLD_W, WORLD_H, CELL_W, CELL_H, BASE_H, CHAR_R, MAX_PROJECTILES,
   MAX_GAP, clamp,
 } from './config.js';
-import { toLocal, toWorld, heroPos, cellCentre, castleWidth, gridWidth, castleHeight, halfSpan, minGap, hullRoom } from './castle.js';
+import { toLocal, toWorld, heroPos, cellCentre, castleWidth, gridWidth, castleHeight, halfSpan, minGap, hullRoom, mountPos } from './castle.js';
 import {
-  explode, damageCell, damageHero, eachInBlast, popBalloons, settleCastle, mendCell,
+  explode, damageCell, damageHero, eachInBlast, popBalloons, settleCastle, mendCell, iceKeep,
 } from './damage.js';
 import { heightAt, mound, pit, carve } from './terrain.js';
 import { HERO_BY_ID, MAX_HERO_LEVEL, heroPower } from './data/heroes.js';
@@ -18,6 +18,9 @@ import { noHealing } from './verdict.js';
 import { chance, range } from './rng.js';
 
 const SNOWBALL = 9; // radius of a fresh snowball
+const FROST_SPEED = 560; // the frost cannon's shot, sliding
+const FLAK_SPEED = 1500; // a counter-shot
+const FLAK_REACH = 300; // how far beyond the keep the air defence picks up a shot
 const ROLL_REACH = 1100;
 const BEE_SPEED = 310;
 const BEE_TURN = 9; // radians a second
@@ -47,22 +50,22 @@ const BEAM_SECONDS = 0.8; // how long a beam holds at full draw
 const BEAM_TICK = 0.05; // how often it bites
 const BEAM_SAMPLE = 6;
 const BEAM_REACH = 2600;
-// What a full beam does when shooter and target are evenly matched.
-const BEAM_HEAT = 1.05; // of one room's health, all of it into the one room
-const BEAM_HERO = 0.9; // of a hero's health, for one standing in its way the whole time
-const BEAM_SCORCH = 0.7; // of the same heat again, creeping into the rooms above and below
+// What a full beam does when shooter and target are evenly matched. All of it goes into the
+// rooms it actually crosses: nothing creeps into the ones above or below.
+const BEAM_HEAT = 1.5; // of one room's health: through the first and on into the one behind
+const BEAM_HERO = 0.95; // of a hero's health, for one standing in its way the whole time
 
 // Hero and wall levels are each read as a share of their own ladder, so a keep upgraded
 // alongside the hero holds up just as well, and a veteran cuts clean through timber.
 const lead = (heroLevel, wallLevel) => (heroLevel - 1) / (MAX_HERO_LEVEL - 1) - (wallLevel - 1) / (MAX_WALL - 1);
 
 /** The health a full beam burns out of walls of this level, counted in rooms. */
-export const beamHeat = (heroLevel, wallLevel) => clamp(BEAM_HEAT * 2 ** (2.4 * lead(heroLevel, wallLevel)), 0.2, 1.7);
+export const beamHeat = (heroLevel, wallLevel) => clamp(BEAM_HEAT * 2 ** (2.4 * lead(heroLevel, wallLevel)), 0.3, 2.4);
 
-/** How many rooms deep it can get: one, unless the shooter is well ahead of the wall. */
+/** How many rooms deep it can get: two, and more only when the shooter is well ahead of the wall. */
 export function beamDepth(heroLevel, wallLevel) {
   const ahead = lead(heroLevel, wallLevel);
-  return ahead >= 0.4 ? Infinity : ahead >= 0.2 ? 2 : 1;
+  return ahead >= 0.4 ? Infinity : ahead >= 0.2 ? 3 : 2;
 }
 
 /** The share of their health a hero loses to it: more the further the shooter out-levels them. */
@@ -148,7 +151,7 @@ function addChild(state, child) {
 }
 
 const copy = (state, p) => ({
-  ...p, id: state.nextId++, rings: [...p.rings], skip: [...p.skip], seen: [...p.seen],
+  ...p, doomedBy: undefined, id: state.nextId++, rings: [...p.rings], skip: [...p.skip], seen: [...p.seen],
   // A beam split by a ring remembers the way it came.
   ...(p.legs ? { legs: p.legs.map((leg) => ({ ...leg })), hurt: [], felled: [...p.felled], bored: [...p.bored] } : {}),
 });
@@ -772,7 +775,7 @@ function arc(state, p, events) {
   let from = { x: p.x, y: p.y };
   for (const t of targets.slice(0, p.bursts)) {
     events.push({ type: 'arc', from, to: t.at });
-    if (t.room !== undefined) damageCell(state, foe, t.room, p.dmg * 0.65, p.side, events, t.at);
+    if (t.room !== undefined) damageCell(state, foe, t.room, p.dmg * 0.65, p.side, events, t.at, 'chain');
     else damageHero(state, foe, t.hero, p.charDmg * 0.8 * (1 - 0.5 * cover(castle.cells[crew[t.hero].cell])), p.side, events);
     from = t.at;
   }
@@ -830,7 +833,7 @@ export function tickHazards(state, side, events) {
       explode(state, at.x, at.y, { radius: z.radius, dmg: z.dmg, charDmg: z.charDmg, crater: z.crater, source: z.side, kind: 'acorn', keeps: z.host !== undefined }, events);
     } else {
       eachInBlast(state, z.x, z.y, z.radius,
-        (s, i) => damageCell(state, s, i, z.dmg * 0.3, z.side, events),
+        (s, i) => damageCell(state, s, i, z.dmg * 0.3, z.side, events, z, z.type),
         (s, i, d, shelter) => damageHero(state, s, i, z.charDmg * 0.55 * (1 - 0.4 * shelter), z.side, events));
       events.push({ type: 'spore', x: z.x, y: z.y, radius: z.radius });
     }
@@ -943,7 +946,7 @@ function lightningStrike(state, strike, events) {
     for (let row = castle.rows - 1; row >= 0 && hits < 3; row--) {
       const index = row * castle.cols + col;
       if (castle.cells[index].hp <= 0) continue;
-      damageCell(state, side, index, strike.dmg * weights[hits], source, events);
+      damageCell(state, side, index, strike.dmg * weights[hits], source, events, cellCentre(castle, index), 'storm');
       hits++;
     }
     crew.forEach((hero, i) => {
@@ -998,6 +1001,14 @@ function hitCastles(state, p, events) {
       const reach = Math.hypot(halfSpan(castle), castleHeight(castle) / 2) + 30;
       const centre = toWorld(castle, 0, top / 2);
       const d = Math.hypot(p.x - centre.x, p.y - centre.y);
+      // Air defence picks off what flies at the keep; whatever it has aimed at never lands.
+      if (castle.flak > 0 && d < reach + FLAK_REACH && (p.side === 0 || p.side === 1)
+        && p.doomedBy === undefined && !p.rolling) engage(state, side, p, events);
+      if (p.doomedBy === side && inside) {
+        p.dead = true;
+        events.push({ type: 'intercept', side, x: p.x, y: p.y });
+        return true;
+      }
       if (d < reach && castle.ward > 0) {
         castle.ward--;
         p.dead = true;
@@ -1122,6 +1133,16 @@ function burnAlong(state, p, events) {
   const share = BEAM_TICK / BEAM_SECONDS;
   const found = [];
   let outside = false; // clear of the keep it was fired from
+  // A room already opened but still standing: the beam passes in through the slit and
+  // goes on burning at the far side of it, until there is nothing of the room left.
+  let boring = null;
+
+  /** This bite's worth of heat, into one room. */
+  const heat = (room, cellNow) => {
+    const bite = cellNow.max * beamHeat(p.level, cellNow.wall) * (p.dmg / p.dmgPlain);
+    damageCell(state, room.side, room.index, bite * share, p.side, found, { x: room.x, y: room.y }, 'beam');
+    if (p.burn > 0 && cellNow.hp > 0) cellNow.burn = Math.max(cellNow.burn, p.burn);
+  };
 
   p.end = null;
   trace: for (let n = 0; n < p.legs.length; n++) {
@@ -1153,28 +1174,28 @@ function burnAlong(state, p, events) {
         const row = clamp(Math.floor((-local.y - BASE_H) / CELL_H), 0, castle.rows - 1);
         const index = row * castle.cols + col;
         const cell = castle.cells[index];
+        if (boring && (boring.side !== side || boring.index !== index)) break trace;
         if (-local.y >= BASE_H && solidAt(castle, cell, local)) {
           p.end.on = 'wall';
           let room = { side, index, x, y };
           let spill = false;
-          if (!p.bored.some((b) => b.side === side && b.index === index)) {
+          const known = p.bored.some((b) => b.side === side && b.index === index);
+          if (!known) {
             // Too tough to get any deeper: the heat stays in the last room it opened.
             spill = p.bored.length >= beamDepth(p.level, cell.wall);
             if (spill) room = p.bored[p.bored.length - 1];
             else p.bored.push(room);
           }
+          boring = null;
           const target = state.sides[room.side].castle.cells[room.index];
           // Once that room is cut through there is no heating it from further on: its stump stays.
           if (spill && isCut(target)) break trace;
-          const bite = target.max * beamHeat(p.level, target.wall) * (p.dmg / p.dmgPlain);
-          damageCell(state, room.side, room.index, bite * share, p.side, found, { x: room.x, y: room.y }, true);
-          // Never sideways: that would be burning along the row.
-          const { cols, cells } = state.sides[room.side].castle;
-          for (const next of [room.index - cols, room.index + cols]) {
-            if (cells[next]?.hp > 0) damageCell(state, room.side, next, bite * share * BEAM_SCORCH, p.side, found, { x: room.x, y: room.y });
-          }
-          if (p.burn > 0 && target.hp > 0) target.burn = Math.max(target.burn, p.burn);
+          heat(room, target);
           break trace;
+        }
+        // Still inside a room it has opened: unless far out-levelled, that room holds it.
+        if (cell.hp > 0 && p.bored.some((b) => b.side === side && b.index === index) && beamDepth(p.level, cell.wall) !== Infinity) {
+          boring = { side, index, x, y };
         }
         // Anyone in the way takes it full on, and it goes no further.
         const struck = crew.findIndex((hero, i) => {
@@ -1183,6 +1204,7 @@ function burnAlong(state, p, events) {
           return Math.hypot(x - at.x, y - at.y) <= CHAR_R;
         });
         if (struck >= 0) {
+          boring = null;
           p.end.on = 'hero';
           const hero = crew[struck];
           const harm = hero.max * beamHurt(p.level, hero.level) * (p.charDmg / p.charPlain);
@@ -1216,6 +1238,11 @@ function burnAlong(state, p, events) {
         break trace;
       }
     }
+  }
+
+  if (boring) {
+    p.end = { x: boring.x, y: boring.y, leg: p.end.leg, on: 'wall' };
+    heat(boring, state.sides[boring.side].castle.cells[boring.index]);
   }
 
   // Damage numbers are added up and shown once, when the beam goes out.
@@ -1309,6 +1336,80 @@ function stepRoller(state, p, events) {
   }
   if (hitCastles(state, p, events)) return;
   if (!going || state.obstacles.some((o) => ellipseHit(o, p.x, p.y, 5 * p.size))) impact(state, p, { type: 'terrain' }, events);
+}
+
+/** Sends a counter-shot up from under the keep at one incoming shot. */
+function engage(state, side, target, events) {
+  const { castle } = state.sides[side];
+  const mount = castle.mounts.find((m) => m.id === 'airdefence' && m.hp > 0);
+  if (!mount) return;
+  const from = mountPos(castle, mount);
+  const spec = { kind: 'interceptor', gravity: 0, wind: 0, dmg: 0, charDmg: 0, radius: 0, crater: 0 };
+  const q = makeProjectile(state, side, spec, from.x, from.y - 14, Math.atan2(target.y - from.y, target.x - from.x), FLAK_SPEED);
+  q.target = target.id;
+  if (!addChild(state, q)) return;
+  castle.flak--;
+  target.doomedBy = side;
+  events.push({ type: 'intercepting', side, x: from.x, y: from.y - 14 });
+}
+
+/** A counter-shot chases its mark until the two meet and both are gone. */
+function stepInterceptor(state, q, events) {
+  const target = state.projectiles.find((p) => p.id === q.target && !p.dead);
+  q.age += DT;
+  if (!target || q.age > 2) {
+    q.dead = true;
+    events.push({ type: 'fizzle', x: q.x, y: q.y });
+    return;
+  }
+  const dx = target.x - q.x;
+  const dy = target.y - q.y;
+  const d = Math.hypot(dx, dy);
+  if (d <= FLAK_SPEED * DT + 12) {
+    q.dead = true;
+    target.dead = true;
+    events.push({ type: 'intercept', side: q.side, x: target.x, y: target.y });
+    return;
+  }
+  q.vx = (dx / d) * FLAK_SPEED;
+  q.vy = (dy / d) * FLAK_SPEED;
+  q.x += q.vx * DT;
+  q.y += q.vy * DT;
+}
+
+/** The frost cannon's shot: down to the ground, then along it to the foot of the enemy keep. */
+function stepFrostball(state, p, events) {
+  const foe = 1 - p.side;
+  const { castle } = state.sides[foe];
+  p.age += DT;
+  if (p.sliding) {
+    p.x += p.dir * FROST_SPEED * DT;
+    p.y = heightAt(state.h, p.x) - SNOWBALL;
+    p.vx = p.dir * FROST_SPEED;
+    p.vy = 0;
+  } else {
+    fly(state, p);
+    if (p.y >= heightAt(state.h, p.x) - SNOWBALL) {
+      p.sliding = true;
+      events.push({ type: 'bounce', x: p.x, y: heightAt(state.h, p.x), kind: 'ground' });
+    }
+  }
+  // A ward's dome reaches the ground, and stops this like anything else.
+  const height = castleHeight(castle);
+  const reach = Math.hypot(halfSpan(castle), height / 2) + 30;
+  const centre = toWorld(castle, 0, -height / 2);
+  if (castle.ward > 0 && Math.hypot(p.x - centre.x, p.y - centre.y) < reach) {
+    castle.ward--;
+    p.dead = true;
+    events.push({ type: 'ward', side: foe, x: p.x, y: p.y, cx: centre.x, cy: centre.y, r: reach });
+    return;
+  }
+  if (Math.abs(p.x - castle.x) <= (castle.base * CELL_W) / 2 + 14) {
+    p.dead = true;
+    iceKeep(state, foe, p, p.side, events, p);
+    return;
+  }
+  if (p.x < -250 || p.x > WORLD_W + 250 || p.age > 12) p.dead = true;
 }
 
 /** A burst hive: bees spill up and out, each with a hero in mind. */
@@ -1466,7 +1567,7 @@ function dropComet(state, d) {
 
 function vortexPulse(state, d, events) {
   eachInBlast(state, d.x, d.y, d.keeps ? d.radius : -1,
-    (s, i) => damageCell(state, s, i, d.dmg, d.side, events, d),
+    (s, i) => damageCell(state, s, i, d.dmg, d.side, events, d, 'vortex'),
     (s, i, dist, shelter) => damageHero(state, s, i, d.charDmg * (1 - 0.5 * shelter), d.side, events));
   if (!d.last) return;
   explode(state, d.x, d.y, { radius: d.radius * 0.6, dmg: d.dmg * 2.5, charDmg: d.charDmg * 2, crater: 20, source: d.side, kind: 'vortex', keeps: d.keeps }, events);
@@ -1480,8 +1581,13 @@ function vortexPulse(state, d, events) {
 /** A castle weapon follows its thrower, with whatever the whole throw has been blessed by. */
 function launch(state, d, events) {
   const p = makeProjectile(state, d.side, d.spec, d.x, d.y, d.angle, d.speed);
+  const roll = p.kind === 'frostball';
+  if (roll) {
+    p.dir = Math.sign(state.sides[1 - d.side].castle.x - d.x) || 1;
+    p.utility = d.spec.utility;
+  }
   if (!addChild(state, p)) return;
-  for (const boon of state.shot?.boons || []) {
+  for (const boon of (!roll && state.shot?.boons) || []) {
     p.rings.push(boon.id);
     enchant(state, p, boon.type);
   }
@@ -1506,7 +1612,7 @@ function undermine(state, d, events) {
   pit(state.h, d.x, 100, d.depth);
   castle.cells.forEach((cell, i) => {
     if (cell.r !== 0 || cell.hp <= 0 || Math.abs(cellCentre(castle, i).x - d.x) > 80) return;
-    damageCell(state, foe, i, d.dmg, d.side, events);
+    damageCell(state, foe, i, d.dmg, d.side, events, cellCentre(castle, i), 'drill');
   });
   settleCastle(state, foe, d.side, events);
 }
@@ -1520,6 +1626,14 @@ export function stepProjectile(state, p, events) {
   }
   if (p.kind === 'beam') {
     stepBeam(state, p, events);
+    return;
+  }
+  if (p.kind === 'interceptor') {
+    stepInterceptor(state, p, events);
+    return;
+  }
+  if (p.kind === 'frostball') {
+    stepFrostball(state, p, events);
     return;
   }
   if (p.kind === 'bee') {

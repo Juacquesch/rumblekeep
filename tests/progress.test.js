@@ -185,7 +185,7 @@ test('chests open instantly, once each', () => {
 
 test('enough cards unlock a hero', () => {
   const p = fresh();
-  assert.equal(addCards(p, 'sharpshooter', 3), false);
+  assert.equal(addCards(p, 'sharpshooter', 4), false);
   assert.equal(addCards(p, 'sharpshooter', 2), true);
   assert.equal(p.cards.sharpshooter, 1);
   assert.ok(p.heroes.sharpshooter.unlocked);

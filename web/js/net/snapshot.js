@@ -3,7 +3,7 @@ import { TERRAIN_COLS } from '../core/terrain.js';
 import { HERO_BY_ID } from '../core/data/heroes.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { FIELDS } from '../core/data/fields.js';
-import { MAX_WALL } from '../core/walls.js';
+import { MAX_WALL, WHOLE } from '../core/walls.js';
 import { PERK_BY_ID } from '../core/data/perks.js';
 import { MIN_BASE, MAX_BASE, MAX_FLOORS, MAX_CREW } from '../core/shape.js';
 import { MODE_BY_ID } from '../core/data/modes.js';
@@ -36,7 +36,7 @@ export function validState(s) {
         && side.castle.cols === side.castle.base + 2
         && side.castle.base >= MIN_BASE && side.castle.base <= MAX_BASE
         && side.castle.rows >= 1 && side.castle.rows <= MAX_FLOORS
-        && side.castle.cells.every((c) => c.wall >= 1 && c.wall <= MAX_WALL && c.broken >= 0 && c.broken <= 0xffff)
+        && side.castle.cells.every((c) => c.wall >= 1 && c.wall <= MAX_WALL && c.broken >= 0 && c.broken <= WHOLE)
         && side.castle.mounts.length <= 8
         && side.castle.mounts.every((m) => !!PERK_BY_ID[m.id] && m.col >= 1 && m.col <= side.castle.base && m.hp >= 0 && m.max >= m.hp)
         && Array.isArray(side.loaded) && side.loaded.every((id) => !!PERK_BY_ID[id])

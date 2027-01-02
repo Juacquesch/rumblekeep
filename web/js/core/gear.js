@@ -6,6 +6,7 @@ import { GRAVITY } from './config.js';
 import { mountPos, cellCentre, castleWidth, castleHeight } from './castle.js';
 import { heightAt } from './terrain.js';
 import { pick, chance } from './rng.js';
+import { wardCharges, flakCharges, ICE_TURNS } from './data/perks.js';
 
 export const GEAR_SHOTS = {
   ballista: {
@@ -26,7 +27,17 @@ export const GEAR_WORKS = {
   stormrod: { every: 4, dmg: (level) => 12 + 5 * level, charDmg: (level) => 8 + 3 * level },
 };
 
-const ALL = { ...GEAR_SHOTS, ...GEAR_WORKS };
+/** Goes with the throw too, but finds its own way there along the ground. */
+export const GEAR_ROLLS = {
+  frostcannon: { every: 4, dmg: (level) => 5 + 3 * level, utility: (level) => 0.3 + 0.08 * level },
+};
+
+/** Arms instead of loading, and answers the other side's throw. */
+export const GEAR_GUARDS = {
+  airdefence: { every: 3 },
+};
+
+const ALL = { ...GEAR_SHOTS, ...GEAR_WORKS, ...GEAR_ROLLS, ...GEAR_GUARDS };
 /** A weapon's throw is this much stronger than the least that would reach: always enough. */
 const REACH = 1.12;
 const LAG = 0.3; // seconds after the hero that a weapon follows
@@ -37,18 +48,55 @@ export function turnsToShot(id, turns) {
   return (every - (turns % every)) % every;
 }
 
+/**
+ * How each specialty fitted under a keep stands, for the badges under its owner's banner.
+ * `count` of `of` are to hand now; a timed one also says how many of the owner's turns
+ * until it is again (`wait`) out of how many it takes (`every`). Ice on the base comes
+ * first, with the turns it has left.
+ */
+export function utilityStatus(state, side) {
+  const me = state.sides[side];
+  const iced = me.castle.iced || 0;
+  const fitted = me.castle.mounts.map(({ id, hp, max }) => {
+    const level = me.castle.perks[id] || 0;
+    const status = { id, level, health: Math.max(0, hp / max), broken: !level, ready: false };
+    if (!level) return status;
+    if (ALL[id]) {
+      const { every } = ALL[id];
+      const guard = !!GEAR_GUARDS[id];
+      const count = guard ? me.castle.flak : me.loaded.includes(id) ? 1 : 0;
+      const ready = count > 0 && !iced;
+      return {
+        ...status, ready, count, of: guard ? flakCharges(level) : 1, every,
+        wait: count > 0 ? 0 : turnsToShot(id, me.turns) || every, frozen: iced > 0,
+      };
+    }
+    if (id === 'ward') return { ...status, ready: me.castle.ward > 0, count: me.castle.ward, of: wardCharges(level) };
+    if (id === 'horseshoe') return { ...status, ready: me.castle.luck > 0, count: me.castle.luck > 0 ? 1 : 0, of: 1 };
+    return status;
+  });
+  return iced ? [{ id: 'ice', count: iced, of: ICE_TURNS }, ...fitted] : fitted;
+}
+
 /** At the start of a turn whatever is due is loaded, and stays so until a throw is made. */
 export function loadGear(state, side, events) {
   const me = state.sides[side];
+  if (me.castle.iced > 0) return; // frozen stiff
   for (const id of Object.keys(ALL)) {
-    if (!me.castle.perks[id] || me.loaded.includes(id) || turnsToShot(id, me.turns) !== 0) continue;
-    me.loaded.push(id);
+    const level = me.castle.perks[id];
+    if (!level || turnsToShot(id, me.turns) !== 0) continue;
+    if (GEAR_GUARDS[id]) me.castle.flak = flakCharges(level);
+    else if (me.loaded.includes(id)) continue;
+    else me.loaded.push(id);
     events.push({ type: 'gearready', side, id });
   }
 }
 
-/** What will go off with this side's next throw. Gear broken since it loaded will not. */
-export const loadedGear = (state, side) => state.sides[side].loaded.filter((id) => state.sides[side].castle.perks[id]);
+/** What will go off with this side's next throw. Gear broken since it loaded will not, nor iced gear. */
+export function loadedGear(state, side) {
+  const { loaded, castle } = state.sides[side];
+  return castle.iced > 0 ? [] : loaded.filter((id) => castle.perks[id]);
+}
 
 const gearPos = (castle, id) => {
   const mount = castle.mounts.find((m) => m.id === id);
@@ -93,9 +141,19 @@ function work(state, side, id, events) {
 /** Sets off everything loaded, as the throw at `angle` goes. */
 export function launchGear(state, side, angle, events) {
   const me = state.sides[side];
+  if (me.castle.iced > 0) return; // it stays loaded until it thaws
   for (const id of loadedGear(state, side)) {
     if (GEAR_WORKS[id]) {
       work(state, side, id, events);
+      continue;
+    }
+    if (GEAR_ROLLS[id]) {
+      const roll = GEAR_ROLLS[id];
+      const level = me.castle.perks[id];
+      const from = gearPos(me.castle, id);
+      const spec = { kind: 'frostball', gravity: 1, wind: 0, radius: 0, crater: 0, dmg: roll.dmg(level), charDmg: 0, utility: roll.utility(level) };
+      // Down at the ground just ahead, then off along it.
+      state.delayed.push({ t: LAG, type: 'launch', side, id, spec, x: from.x, y: from.y, angle: me.castle.facing > 0 ? 0.3 : Math.PI - 0.3, speed: 430 });
       continue;
     }
     const gear = GEAR_SHOTS[id];

@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createBattle, skip, fire, resolveAll, shotSpec, previewPath } from '../web/js/core/battle.js';
+import { createBattle, skip, fire, step, resolveAll, shotSpec, previewPath } from '../web/js/core/battle.js';
 import { damageHero, damageCell } from '../web/js/core/damage.js';
 import { heightAt, carve, fill, TERRAIN_COLS } from '../web/js/core/terrain.js';
 import { PERKS } from '../web/js/core/data/perks.js';
-import { turnsToShot, GEAR_WORKS } from '../web/js/core/gear.js';
+import { turnsToShot, utilityStatus, GEAR_WORKS, GEAR_ROLLS, GEAR_GUARDS } from '../web/js/core/gear.js';
 import { castleHealth } from '../web/js/core/castle.js';
 
 const loadout = (perks = {}) => ({
@@ -35,8 +35,8 @@ const lob = (st) => {
 };
 
 test('each spot has its own choice of gear, with a name and a side', () => {
-  assert.equal(PERKS.filter((p) => p.side === 'offense').length, 9);
-  assert.equal(PERKS.filter((p) => p.side === 'defense').length, 11);
+  assert.equal(PERKS.filter((p) => p.side === 'offense').length, 10);
+  assert.equal(PERKS.filter((p) => p.side === 'defense').length, 12);
   assert.equal(new Set(PERKS.map((p) => p.id)).size, PERKS.length);
 });
 
@@ -111,3 +111,70 @@ test('a horseshoe that has been knocked out saves nobody', () => {
   damageHero(st, 0, crew.findIndex((h) => h.alive), 9999, 1, []);
   assert.ok(crew.some((h) => !h.alive));
 });
+
+test('the frost cannon ices their base, batters what is fitted there and freezes it for two turns', () => {
+  const st = battle({ frostcannon: 5 }, { ballista: 2 });
+  turns(st, GEAR_ROLLS.frostcannon.every);
+  const foe = st.sides[1];
+  const mount = foe.castle.mounts[0];
+  const floor = () => foe.castle.cells.slice(0, foe.castle.cols).reduce((n, c) => n + c.hp, 0);
+  const before = floor();
+  const events = [];
+  assert.ok(fire(st, { crew: 0, angle: -Math.PI / 2, power: 0.15 }, events).ok);
+  resolveAll(st, events);
+  assert.ok(events.some((e) => e.type === 'iced' && e.side === 1), 'the ice arrived');
+  assert.ok(floor() < before, 'the ground floor cracks with the cold');
+  assert.ok(mount.hp <= mount.max * 0.3, `the ballista is badly hurt: ${mount.hp} of ${mount.max}`);
+  assert.ok(foe.castle.frozen > 0, 'the wheels are stuck');
+  assert.equal(utilityStatus(st, 1)[0].id, 'ice');
+  assert.equal(utilityStatus(st, 1)[0].count, 2);
+  // Two of their turns go by before the ice is gone.
+  for (const left of [1, 0]) {
+    skip(st);
+    resolveAll(st);
+    assert.equal(foe.castle.iced, left);
+    skip(st);
+    resolveAll(st);
+  }
+});
+
+test('a ward swallows the ice like any other shot', () => {
+  const st = battle({ frostcannon: 3 }, { ward: 3 });
+  turns(st, GEAR_ROLLS.frostcannon.every);
+  const events = [];
+  assert.ok(fire(st, { crew: 0, angle: -Math.PI / 2, power: 0.15 }, events).ok);
+  resolveAll(st, events);
+  assert.ok(events.some((e) => e.type === 'ward'));
+  assert.equal(st.sides[1].castle.iced, 0);
+});
+
+/** An aim for the first hero that does land on the other keep, found by trying. */
+function onTarget() {
+  for (let elevation = 20; elevation <= 70; elevation += 2) {
+    for (let power = 0.4; power <= 1; power += 0.04) {
+      const st = battle();
+      turns(st, GEAR_GUARDS.airdefence.every + 1);
+      const events = [];
+      fire(st, { crew: 0, angle: (-elevation * Math.PI) / 180, power }, events);
+      resolveAll(st, events);
+      if (st.sides[1].tally.dmgTaken > 20) return { angle: (-elevation * Math.PI) / 180, power };
+    }
+  }
+  return assert.fail('no shot reaches the other keep');
+}
+
+test('air defence arms every third turn and shoots down what comes at the keep', () => {
+  const aim = onTarget();
+  const st = battle({}, { airdefence: 1 });
+  turns(st, 3);
+  assert.equal(st.sides[1].castle.flak, 0, 'not yet: they have had two turns');
+  turns(st, 4);
+  assert.equal(st.sides[1].castle.flak, 1, 'armed for the throw after their third');
+  const events = [];
+  assert.ok(fire(st, { crew: 0, ...aim }, events).ok);
+  for (let n = 0; n < 4000 && st.phase === 'resolve'; n++) step(st, events);
+  assert.ok(events.some((e) => e.type === 'intercept'), 'shot down');
+  assert.equal(st.sides[1].tally.dmgTaken, 0, 'nothing got through');
+  assert.equal(st.sides[1].castle.flak, 0, 'and it stands down');
+});
+

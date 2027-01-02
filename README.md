@@ -42,12 +42,13 @@ Pick one before a battle. They differ in who wins when both keeps still stand af
 | Hero | Creature | Rarity | Their shot |
 | --- | --- | --- | --- |
 | Brom | Ogre Cannoneer | common | A heavy iron ball that crashes through into the room below. |
-| Wren | Pixie | common | Eight motes of pixie dust down one path: the first break in, the rest slip through. |
+| Wren | Pixie | common | A spray of five motes of pixie dust that drift on the wind. |
+| Quill | Porcupine | rare | Eight quills flicked down the very same path, so the later ones slip through the first gap. |
 | Sorrel | Fox Archer | common | A quick flat arrow. A dead hit on a hero is a bullseye. |
 | Joss | Boomerang Joey | common | A boomerang that swings back, so it can hit the back of a keep. |
 | Clover | Bomb Bunny | common | A carrot bomb that goes off, hops on and goes off again. |
 | Bandit | Firework Raccoon | common | A firework that flies dead straight, drops hard and throws off hopping crackers. |
-| Sela | Caped Marksman | rare | A laser from the eyes that bores into a room and scorches its neighbours above and below. |
+| Sela | Caped Marksman | rare | A laser from the eyes that burns through one room and into the next. |
 | Pippa | Goblin Bombardier | rare | Bouncing keg with a huge blast. |
 | Tock | Mole Tinker | rare | Drilling charge for the ground under their wheels. |
 | Hemlock | Toad Alchemist | rare | A flask of acid that weakens rooms, then eats down through the floors on your next turns. |
@@ -79,7 +80,7 @@ Pick one before a battle. They differ in who wins when both keeps still stand af
 
 **Test character**, in a hero's details, puts them on a practice range against a copy of your own keep, even before you have recruited them.
 
-Heroes are balanced so that no rarity runs away with a match: rarer ones play differently and hit only a shade harder, and those that heal, freeze or push hit a little softer for it. The figures on a hero's card are what one good shot does, with fire, acid and bounces counted in. Levels are what make a hero strong. The computer brings as many heroes as you do, each as rare as one of yours and never higher in level.
+Heroes are balanced so that no rarity runs away with a match: rarer ones play differently and hit only a shade harder, and those that heal, freeze or push hit a little softer for it. The figures on a hero's card are what one good shot does, with fire, acid, bounces and whatever it brings down counted in. Levels are what make a hero strong. The computer brings as many heroes as you do, each as rare as one of yours and never higher in level.
 
 ### The laser
 
@@ -115,11 +116,13 @@ Thirteen of them, each with its own ground, weather and music: Verdant Vale, Fro
 ### The twists
 
 - **Wandering rings and hazards** drift about between the keeps. Every ring a shot flies through counts, so they stack: split it, split it again, then make it all mighty. Rings marked **ALL** (might, blaze, leech) bless every shot of that throw, castle weapons included. Others add a bounce, a homing nose, a burst of bomblets, frost or a lightning strike. Clouds hex, slow, shrink or bounce you back. A ring is gone once used, and one nobody uses is gone after two rounds, so the sky never fills up.
-- **Castle weapons** (ballista, mortar, sapper mole, storm rod) load every few turns and go off with your own throw, on the same angle. A blue line shows where the loaded ones will fly.
+- **Castle weapons** (ballista, mortar, sapper mole, storm rod, frost cannon) load every few turns and go off with your own throw. The ballista and mortar follow your angle, and a blue line shows where they will fly. The frost cannon sends ice along the ground to the foot of their keep: it cracks the ground floor, batters their gear and freezes wheels and weapons for two turns.
+- **Air defence** arms every third turn and shoots down what flies at your keep on their next throw: one shot at level 1, up to three at level 5.
+- **Badges** under each banner show every utility, what is ready and how many turns until it is.
 - **Ground sigils**: yours alone, and only for that turn. Drive onto it to raise its ring in front of your keep; the other side gets one on their turn.
-- **Walls break piece by piece.** A gap can show who is hiding behind it, and a shot through the gap hits them.
-- **Cave-ins.** Take out the rooms underneath, or cut through them, and the ones above come down, unless a solid room beside them can hold them. A wall with no way left from floor to ceiling is cut: its lower part stays, but it holds nothing up. Heroes caught in it are hurt and ride down with the rubble.
-- **Foundations.** Buy up to three in the workshop (100, 5,000 and 30,000 guilders, unlocked at 6, 12 and 18 rooms) and lay each under an upper room. Whatever happens below, that room and those above it stay up.
+- **Walls break piece by piece,** where they are hit and in a shape that suits the shot: a crater, a narrow hole, a slit, ice shards. A gap can show who is hiding behind it, and a shot through the gap hits them.
+- **Cave-ins.** Take out the rooms underneath, or cut through them, and the ones above crumble, unless a room beside them, walled right down to the ground, can hold them. A wall with no way left from floor to ceiling is cut: its lower part stays, but it holds nothing up. Crumbled rooms keep their floors: whoever is inside is hurt and stays there, in plain view. A fallen hero leaves a headstone.
+- **Foundations.** Buy up to three in the workshop (100, 5,000 and 30,000 guilders, unlocked at 6, 12 and 18 rooms) and lay each under an upper room. Whatever happens below, that room and those straight above it stay up.
 - **Omens** at rounds 7, 13 and 19: meteors, gales, a low moon, fog, blessings, quakes or a treasure drake.
 - **Royal Fury** builds as you deal and take damage.
 - **Treasure balloons** drift past; pop one for extra loot.
@@ -127,7 +130,7 @@ Thirteen of them, each with its own ground, weather and music: Verdant Vale, Fro
 
 ### Between battles
 
-Wood builds rooms and perks, stone fortifies the walls one room at a time (timber up to adamant), guilders pay the workers, and diamonds go on wheels, war gear and workers. Every hero can drop from battles and chests (legendaries from silver chests up), mostly for the ones you actually use. Upgrades are instant. Daily and weekly quests are sized to your level, every win moves you along the season pass, whose thirtieth step brings a legendary hero, and trophies raise your rank.
+Wood builds rooms and perks, stone fortifies the walls one room at a time (timber up to adamant), guilders pay the workers, and diamonds go on wheels, war gear and workers. Every hero can drop from battles and chests (legendaries from silver chests up), mostly for the ones you actually use. A new one joins once you have 5 cards for a rare, 9 for an epic or 14 for a legendary. Upgrades are instant. Daily and weekly quests are sized to your level, every win moves you along the season pass, whose thirtieth step brings a legendary hero, and trophies raise your rank.
 
 ## Online PvP
 

@@ -1,7 +1,8 @@
 // Picking what goes on a keep: a row of tiles, each thing drawn as it looks, and the
 // facts about it in a few words.
 import { h, icon } from './dom.js';
-import { GEAR_SHOTS, GEAR_WORKS } from '../core/gear.js';
+import { GEAR_SHOTS, GEAR_WORKS, GEAR_ROLLS, GEAR_GUARDS } from '../core/gear.js';
+import { flakCharges } from '../core/data/perks.js';
 import { drawRunningGear } from '../render/castleart.js';
 
 export const SPOTS = { offense: 'Offense', defense: 'Defense' };
@@ -17,6 +18,8 @@ export const PERK_FACTS = {
   vane: { when: 'Always on', effect: (l) => `Wind moves shots ${15 * l}% less` },
   sapper: { when: `With your throw, every ${GEAR_WORKS.sapper.every} turns`, effect: (l) => `Digs ${GEAR_WORKS.sapper.depth(l)} deep under them` },
   stormrod: { when: `With your throw, every ${GEAR_WORKS.stormrod.every} turns`, effect: (l) => `${GEAR_WORKS.stormrod.dmg(l)} lightning damage` },
+  frostcannon: { when: `With your throw, every ${GEAR_ROLLS.frostcannon.every} turns`, effect: (l) => `Ices their base, ${Math.round(100 * GEAR_ROLLS.frostcannon.utility(l))}% off utilities` },
+  airdefence: { when: `Arms every ${GEAR_GUARDS.airdefence.every} turns`, effect: (l) => `Shoots down ${flakCharges(l)} shot${l > 2 ? 's' : ''}` },
   groundworks: { when: 'Each of your turns', effect: (l) => `Fills ${8 + 5 * l} deep of hole` },
   smoke: { when: 'Always on', effect: (l) => `Enemy aim line ${12 * l}% shorter` },
   horseshoe: { when: 'Once a battle', effect: (l) => `Saves a hero with ${5 + 7 * l} health` },

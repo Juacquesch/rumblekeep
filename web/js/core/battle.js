@@ -171,7 +171,7 @@ function burnAndRecover(state, side, events) {
       cell.burn--;
       const p = cellCentre(castle, i);
       events.push({ type: 'burn', x: p.x, y: p.y });
-      damageCell(state, side, i, 12 * soften, 1 - side, events);
+      damageCell(state, side, i, 12 * soften, 1 - side, events, p, 'fire');
     }
   });
   crew.forEach((hero, i) => {
@@ -546,6 +546,9 @@ function finishTurn(state, events) {
   for (const hero of me.crew) if (hero.stun > 0) hero.stun--;
   if (me.castle.rooted > 0) me.castle.rooted--;
   if (me.castle.frozen > 0) me.castle.frozen--;
+  if (me.castle.iced > 0) me.castle.iced--;
+  // Air defence stands down once the throw it was armed against is over.
+  if (state.shot) state.sides[1 - side].castle.flak = 0;
   state.shot = null;
   if (checkOver(state, events)) return;
   if (state.round >= MAX_ROUNDS && !state.rules?.endless) {

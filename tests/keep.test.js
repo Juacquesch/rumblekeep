@@ -125,17 +125,19 @@ test('the widest keeps still start apart and cannot be driven into each other', 
   }
 });
 
-test('a hero who falls onto another scrambles on to a room of their own', () => {
-  const crew = [{ type: 'cannoneer', level: 5, col: 0, row: 0 }, { type: 'bowyer', level: 5, col: 0, row: 1 }];
+test('a cut across a whole floor crumbles everything above, but for the column on a foundation', () => {
+  const crew = [{ type: 'cannoneer', level: 5, col: 0, row: 2 }, { type: 'bowyer', level: 5, col: 3, row: 2 }];
+  const rooms = [...block(4, 3), { c: -1, r: 1, w: 1 }, { c: 4, r: 1, w: 1 }];
   const st = createBattle({ seed: 4, biomeId: 'vale', first: 0, sides: [
-    { loadout: { castleLevel: 8, rooms: block(3, 3), crew } },
-    { loadout: { castleLevel: 8, rooms: block(3, 3), crew } },
+    { loadout: { castleLevel: 8, rooms, crew } },
+    { loadout: { castleLevel: 8, rooms, crew, beams: [{ col: 2, row: 1 }] } },
   ] });
   const { castle, crew: heroes } = st.sides[1];
-  assert.equal(new Set(heroes.map((h) => h.cell)).size, 2);
-  // The ground room goes: the one upstairs comes down on whoever stands in the rubble.
-  damageCell(st, 1, indexOf(castle, 0, 0), 9999, 0, []);
+  const where = heroes.map((h) => h.cell);
+  const post = castle.cells.findIndex((c) => c.beam);
+  for (let c = 0; c < 4; c++) damageCell(st, 1, indexOf(castle, c, 0), 9999, 0, []);
+  const left = castle.cells.map((c, i) => (c.hp > 0 ? i : -1)).filter((i) => i >= 0);
+  assert.deepEqual(left, [post, post + castle.cols], 'the post and what stands straight on it');
+  assert.deepEqual(heroes.map((h) => h.cell), where, 'the crew keep their floors');
   assert.ok(heroes.every((h) => h.alive));
-  assert.equal(new Set(heroes.map((h) => h.cell)).size, 2, 'one room, one hero');
-  assert.ok(heroes.every((h) => h.nudge === 0));
 });

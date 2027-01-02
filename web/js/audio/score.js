@@ -1,4 +1,4 @@
-// The tunes: laid-back loops of electric piano, round bass, brushed drums and a
+// The tunes: laid-back loops of electric piano, round bass, warm hand drums and a
 // mallet hook. Pure arithmetic, so a test can read them without a sound card.
 //
 // A loop is 32 bars in four parts: it opens, finds its groove, lifts, then takes a
@@ -104,16 +104,16 @@ export function notesAt(name, index, tense = false) {
     if (s === 14) play('bass', 2, 0.1, bar % 2 ? bass + 10 : bass + 12);
   } else if (s === 10) play('bass', 4, 0.11, bass + 7);
 
-  // Drums, brushed and unhurried.
+  // Drums, warm and unhurried: a soft kick under a hand drum. Nothing bright, nothing that clicks.
   if (part === 1 || part === 2) {
-    if (s === 0 || s === 10 || (s === 7 && bar % 2)) play('kick', 1, s ? 0.15 : 0.2);
-    if (s === 4 || s === 12) play('rim', 1, 0.075);
-    if (s % 2 === 0) play('shaker', 1, s % 4 === 2 ? 0.032 : 0.018);
-    if (part === 2 && s % 4 === 3) play('shaker', 1, 0.014);
+    if (s === 0 || s === 10 || (s === 7 && bar % 2)) play('kick', 1, s ? 0.13 : 0.17);
+    if (s === 4 || s === 12) play('drum', 1, 0.11);
+    if (s === 14) play('drum', 1, 0.045);
+    if (part === 2 && s === 7 && !(bar % 2)) play('drum', 1, 0.04);
   } else {
-    if (part === 3 && s === 0) play('kick', 1, 0.13);
-    if (part === 3 && s === 12) play('rim', 1, 0.045);
-    if (s % 4 === 2) play('shaker', 1, 0.018);
+    if (part === 3 && s === 0) play('kick', 1, 0.12);
+    if (part === 3 && s === 12) play('drum', 1, 0.07);
+    if (part === 0 && bar >= 4 && s === 8) play('drum', 1, 0.055);
   }
   // A roll on the toms to bring it round.
   if ((bar % 8 === 7) && part !== 0 && s >= 10 && s % 2 === 0) play('tom', 2, 0.05 + (s - 10) * 0.008, key - 12 + (s - 10));
@@ -134,7 +134,7 @@ export function notesAt(name, index, tense = false) {
   if (tense) {
     if (s % 4 === 0) play('kick', 1, 0.11);
     if (s % 2 === 0) play('pluck', 1, s % 8 === 0 ? 0.055 : 0.036, bass + 24);
-    if (s % 2 === 1) play('shaker', 1, 0.02);
+    if (s % 4 === 2) play('drum', 1, 0.05);
   }
   return out;
 }

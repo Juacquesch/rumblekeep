@@ -127,13 +127,15 @@ function words(ctx, text, x, y, size, color) {
   ctx.fillText(text, x, y);
 }
 
-/** Strength and angle, in small print, just past the keep: clear of it, the drag and the dots. */
-function figures(ctx, aim, W) {
-  const { hero, front, angle, power, facing, weak, matched, last } = aim;
-  const down = elevationOf(angle, facing) < -5;
-  const x = clamp(front + facing * 10, facing > 0 ? 8 : 92, facing > 0 ? W - 92 : W - 8);
-  const y = hero.y + (down ? -40 : 28);
-  ctx.textAlign = facing > 0 ? 'left' : 'right';
+/**
+ * Strength and angle, in small print, in one fixed spot: straight under your own keep,
+ * going wherever it goes. Only the cards along the bottom of the screen can push it up.
+ */
+function figures(ctx, aim, W, H) {
+  const { foot, angle, power, facing, weak, matched, last } = aim;
+  const x = clamp(foot.x, 70, W - 70);
+  const y = Math.min(foot.y + 22, H - (last ? 146 : 132));
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   if (weak) {
@@ -145,11 +147,11 @@ function figures(ctx, aim, W) {
 }
 
 /**
- * aim: { hero, front, angle, power, facing, weak, matched, spread (null for one shot, else half
+ * aim: { hero, foot (under the middle of the keep), angle, power, facing, weak, matched, spread (null for one shot, else half
  * the scatter in radians), dots, ghost (dots of the last throw), gear (paths of the weapons), last, idle }, with
  * every point in screen pixels.
  */
-export function drawAim(ctx, aim, W, zoom) {
+export function drawAim(ctx, aim, W, H, zoom) {
   const scale = clamp(zoom, 0.75, 1.15);
   ctx.save();
   if (aim.ghost) shadow(ctx, aim.ghost, scale);
@@ -159,7 +161,7 @@ export function drawAim(ctx, aim, W, zoom) {
     for (const path of aim.gear || []) weapons(ctx, path);
     dots(ctx, aim.dots, aim.matched ? GOLD : '#ffffff', scale);
     ctx.globalAlpha = 1;
-    figures(ctx, aim, W);
+    figures(ctx, aim, W, H);
   }
   ctx.restore();
 }

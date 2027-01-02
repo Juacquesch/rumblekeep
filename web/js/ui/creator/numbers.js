@@ -36,7 +36,7 @@ export function keepNumbers(ctx, { castle, crew }, project, scale, onlyHurt = fa
   for (const hero of crew) {
     if (!hero.alive || (onlyHurt && hero.hp >= hero.max)) continue;
     const r = cellRect(castle, castle.cells[hero.cell]);
-    const at = toWorld(castle, (r.x0 + r.x1) / 2 + (hero.nudge || 0), r.y0);
+    const at = toWorld(castle, (r.x0 + r.x1) / 2, r.y0);
     const p = project(at.x, at.y);
     pill(ctx, `♥${Math.ceil(hero.hp)}`, p.x, p.y + inset, size, '#ff9db0', 'center');
   }

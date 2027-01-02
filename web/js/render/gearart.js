@@ -326,6 +326,46 @@ const ART = {
     line(ctx, [[-3.5, -14], [0, -13], [3.5, -14]], INK, 1.4, 0);
     if (swipe) line(ctx, [[10, -8], [18 + swipe * 4, -14]], '#9aa0b4', 3.4);
   },
+  // A stubby cannon of blue ice, tipped at the ground, with icicles on its lip.
+  frostcannon(ctx, { t, age }) {
+    const kick = age < 0.5 ? (1 - age / 0.5) * 4 : 0;
+    shape(ctx, [[-15, 0], [-11, -10], [6, -10], [10, 0]], WOOD_DARK);
+    ctx.save();
+    ctx.translate(-kick, -15);
+    ctx.rotate(0.22);
+    box(ctx, -12, -7, 24, 13, 6, '#9fd0ee', 2);
+    for (const x of [-5, 2]) line(ctx, [[x, -6], [x, 5]], '#5f98bd', 2.4, 0);
+    box(ctx, 9, -9, 7, 17, 2, '#dff4ff', 1.8);
+    dot(ctx, -12, -0.5, 3.6, '#7fb6d8');
+    for (const [x, h] of [[10, 7], [14, 5]]) shape(ctx, [[x - 2, 8], [x + 2, 8], [x, 8 + h]], '#eafaff', 1);
+    ctx.restore();
+    dot(ctx, -3, -5, 5.5, IRON, 1.8);
+    dot(ctx, -3, -5, 1.8, STEEL, 0);
+    const glint = Math.max(0, Math.sin(t * 2.1) - 0.85) * 6;
+    if (glint > 0.05) {
+      star(ctx, 14, -24, 6 * glint, 4, 0.25);
+      inked(ctx, '#ffffff', 0);
+    }
+    puff(ctx, 18, -8, age, 0.8, '#dff6ff');
+  },
+  // A red launcher on a turntable, its two darts tilted at the sky and swinging slowly.
+  airdefence(ctx, { t, age }) {
+    shape(ctx, [[-14, 0], [-10, -7], [10, -7], [14, 0]], '#8f8a9a');
+    box(ctx, -6, -13, 12, 7, 2, IRON);
+    const kick = age < 0.4 ? (1 - age / 0.4) * 4 : 0;
+    ctx.save();
+    ctx.translate(0, -16);
+    ctx.rotate(-0.78 + Math.sin(t * 0.9) * 0.16);
+    ctx.translate(-kick, 0);
+    box(ctx, -10, -9, 16, 18, 3, '#d9473b', 2);
+    for (const y of [-4.5, 4.5]) {
+      box(ctx, -3, y - 3, 14, 6, 3, '#eceff6', 1.4);
+      shape(ctx, [[11, y - 3], [17, y], [11, y + 3]], '#d9473b', 1.4);
+    }
+    ctx.restore();
+    dot(ctx, 0, -14, 3, BRASS);
+    puff(ctx, 12, -27, age, 0.6, '#e8e4f0');
+  },
   // A rooster on a post, turning with the air.
   vane(ctx, { t, age }) {
     shape(ctx, [[-10, 0], [-6, -4], [6, -4], [10, 0]], '#8f8a9a');

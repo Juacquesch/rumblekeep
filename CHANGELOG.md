@@ -1,5 +1,32 @@
 # Release notes
 
+## 1.15.0
+
+Destruction
+- A wall breaks where it is hit, and the hole takes its shape from what hit it: a blast, a crush, a pierce, a slash, a shatter, a melt or a beam.
+- Everything a cut leaves unsupported crumbles, from the bottom up, and the roofs come off. Only a column with a foundation, and the rooms right above it, stay standing. You can see into what is left.
+- A hero who falls leaves a headstone.
+- Sela's beam hurts only the rooms it actually crosses, and burns through the first into the one behind.
+
+Castle utilities
+- Badges under each banner show how many are ready, how many turns until the next, and what is worn or broken.
+- New: the Frost Cannon (offense) sends ice along the ground to their base. It freezes wheels and weapons for two turns and batters their utilities.
+- New: Air Defence (defense) shoots down what flies at you, every third turn.
+- Utilities can take more punishment.
+
+Heroes, chests and cards
+- Wren's shots fan out again.
+- New hero: Quill, a rare porcupine who sends eight quills down one path.
+- Wooden, Silver and Golden Chests hold less, and a win brings four cards instead of five.
+- New heroes take more cards: 5 for a rare, 9 for an epic and 14 for a legendary. Everyone you already have stays yours.
+- Bodil's bees sting a little less and Mortimer's mortar hits a little harder. The figures on the hero cards are measured again.
+
+Aiming and sound
+- Strength and angle sit in one spot, right under your keep.
+- The ticking is gone from the music. A warm hand drum plays instead.
+
+Online play needs this version on both Macs.
+
 ## 1.14.1
 
 Balance

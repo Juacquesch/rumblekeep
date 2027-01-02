@@ -714,6 +714,29 @@ export function drawProjectile(ctx, p, t) {
         inked(ctx, '#e2574c', 1.8);
       }
       break;
+    case 'frostball': {
+      // A tumbling lump of ice, all points.
+      ctx.rotate(p.x / 11);
+      const halo = ctx.createRadialGradient(0, 0, 3, 0, 0, 20);
+      halo.addColorStop(0, 'rgba(210,244,255,0.75)');
+      halo.addColorStop(1, 'rgba(170,220,255,0)');
+      ctx.fillStyle = halo;
+      circle(ctx, 0, 0, 20);
+      ctx.fill();
+      star(ctx, 0, 0, 13, 7, 0.62);
+      inked(ctx, '#bfe8ff', 2.4);
+      circle(ctx, -2.5, -2.5, 3.6);
+      inked(ctx, '#ffffff', 0);
+      break;
+    }
+    case 'interceptor':
+      ctx.rotate(a);
+      poly(ctx, [[-9, -3.5], [4, -3.5], [11, 0], [4, 3.5], [-9, 3.5], [-6, 0]]);
+      inked(ctx, '#eceff6', 2);
+      poly(ctx, [[4, -3.5], [11, 0], [4, 3.5]]);
+      inked(ctx, '#d9473b', 1.4);
+      flame(ctx, -10, 3, 8, t, p.id);
+      break;
     case 'bombard':
       circle(ctx, 0, 0, 11);
       inked(ctx, '#3b3f4c', 2.8);
@@ -741,6 +764,20 @@ export function drawProjectile(ctx, p, t) {
       inked(ctx, '#ffffff', 1.4, hue);
       break;
     }
+    case 'quill':
+      ctx.rotate(a);
+      for (const [width, color] of [[4.6, INK], [2.2, '#6a4a36']]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-14, 0);
+        ctx.lineTo(8, 0);
+        ctx.stroke();
+      }
+      poly(ctx, [[5, -2.6], [15, 0], [5, 2.6]]);
+      inked(ctx, '#fff1d6', 1.4);
+      break;
     case 'mortar':
       ctx.rotate(t * 5);
       rr(ctx, -9, -8, 18, 16, 6);
@@ -1144,7 +1181,7 @@ export function drawProjectile(ctx, p, t) {
 }
 
 export const TRAIL_COLORS = {
-  ball: 'rgba(220,220,230,0.55)', pixie: 'rgba(255,180,230,0.75)', arrow: 'rgba(255,230,195,0.6)',
+  ball: 'rgba(220,220,230,0.55)', pixie: 'rgba(255,180,230,0.75)', arrow: 'rgba(255,230,195,0.6)', quill: 'rgba(240,222,196,0.55)',
   mortar: 'rgba(200,180,140,0.55)', bomb: 'rgba(90,90,100,0.5)', drill: 'rgba(230,160,80,0.5)',
   acid: 'rgba(150,230,60,0.65)', bloom: 'rgba(130,230,130,0.7)', fire: 'rgba(255,140,40,0.75)',
   frost: 'rgba(180,235,255,0.75)', gust: 'rgba(255,255,255,0.55)', egg: 'rgba(130,230,200,0.6)',
@@ -1160,6 +1197,7 @@ export const TRAIL_COLORS = {
   saw: 'rgba(220,230,240,0.5)', spore: 'rgba(180,230,110,0.65)', comet: 'rgba(255,220,150,0.85)',
   vortex: 'rgba(170,110,255,0.8)',
   siegebolt: 'rgba(255,233,176,0.8)', bombard: 'rgba(90,85,100,0.6)',
+  frostball: 'rgba(215,244,255,0.9)', interceptor: 'rgba(255,150,130,0.7)',
 };
 
 export { shade };

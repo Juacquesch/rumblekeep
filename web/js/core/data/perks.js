@@ -9,6 +9,7 @@ export const PERKS = [
   { id: 'vane', side: 'offense', name: 'Weathercock', desc: 'The wind pushes your shots 15% less per level.' },
   { id: 'sapper', side: 'offense', gear: true, name: 'Sapper Mole', desc: 'Every third turn it sets off with your throw, and digs the ground out from under the enemy.' },
   { id: 'stormrod', side: 'offense', gear: true, name: 'Storm Rod', desc: 'Every fourth turn your throw calls lightning onto the tallest part of their keep, past wards and gargoyles.' },
+  { id: 'frostcannon', side: 'offense', gear: true, name: 'Frost Cannon', desc: 'Every fourth turn your throw also sends ice sliding along the ground to their base. It cracks the ground floor, batters their utilities and freezes wheels and weapons for two turns.' },
   { id: 'bulwark', side: 'defense', name: 'Bulwark Base', desc: 'Ground floor +10% health per level.' },
   { id: 'buckets', side: 'defense', name: 'Bucket Brigade', desc: 'Burn and acid 18% weaker per level.' },
   { id: 'crew', side: 'defense', name: 'Repair Crew', desc: 'Each of your turns, patches the most damaged room (+7 health per level).' },
@@ -20,10 +21,18 @@ export const PERKS = [
   { id: 'horseshoe', side: 'defense', gear: true, name: 'Lucky Horseshoe', desc: 'Once a battle, a hero who would be knocked out stays standing.' },
   { id: 'ward', side: 'defense', gear: true, name: 'Ward Stone', desc: 'A magic dome that swallows enemy shots: 1 shot at level 1, 2 at level 3, 3 at level 5.' },
   { id: 'gargoyle', side: 'defense', gear: true, name: 'Gargoyle Sentry', desc: 'Each incoming shot has a 6% chance per level of being swatted away.' },
+  { id: 'airdefence', side: 'defense', gear: true, name: 'Air Defence', desc: 'Every third turn it arms against their next throw and shoots down what comes at your keep: one at level 1, two from level 3, three at level 5. Beams and anything along or under the ground get past.' },
 ];
 
 export const PERK_BY_ID = Object.fromEntries(PERKS.map((p) => [p.id, p]));
 export const MAX_PERK_LEVEL = 5;
+
+/** How many shots a Ward Stone of this level swallows. */
+export const wardCharges = (level) => (level ? Math.ceil(level / 2) : 0);
+/** How many shots an Air Defence of this level brings down each time it arms. */
+export const flakCharges = (level) => (level ? Math.ceil(level / 2) : 0);
+/** How many of its owner's turns a keep stays iced. */
+export const ICE_TURNS = 2;
 
 export const STAFF = [
   { id: 'builder', name: 'Master Builder', desc: 'Castle and fortification upgrades cost 5% less per level.' },

@@ -18,7 +18,7 @@ import { castleHealth } from '../core/castle.js';
 import { standing, noHealing, throwsLeft } from '../core/verdict.js';
 import { MODE_BY_ID, CROWNS } from '../core/data/modes.js';
 import { MIN_POWER, aimPixels, heroScreen as heroOnScreen, pull, aimOverlay, idleOverlay } from './slingshot.js';
-import { weaponGauge } from './weapongauge.js';
+import { utilityBadges } from './utilities.js';
 import { HERO_BY_ID, RARITIES, KINDS } from '../core/data/heroes.js';
 import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { BANNER_BY_ID } from '../core/data/cosmetics.js';
@@ -122,16 +122,19 @@ function fighterPanel(side, i, mine) {
   const faces = side.crew.map((m) => h('div', { class: 'face', title: HERO_BY_ID[m.type].name }, heroPortrait(m.type, 26)));
   const fury = bar(0, '', 'fury');
   const score = h('div', { class: 'score' });
+  const utils = utilityBadges();
   const el = h('div', { class: `fighter${i ? ' right' : ''}` },
     crest(side.castle.banner),
     h('div', { class: 'body' },
       h('div', { class: 'name' }, h('b', null, side.name), mine ? h('em', null, 'YOU') : null, score),
       hp,
-      h('div', { class: `under${faces.length > 7 ? ' many' : ''}` }, faces, fury)));
+      h('div', { class: `under${faces.length > 7 ? ' many' : ''}` }, faces, fury)),
+    utils.el);
   let last = null;
   let scored = '';
   return {
     el,
+    utils,
     update(s, active, mode, now, at) {
       el.classList.toggle('on', active);
       // What the mode counts besides health: destruction done, or crowns held.
@@ -277,8 +280,7 @@ register('battle', (root, params) => {
   ring.setAttribute('class', 'ring');
   ring.innerHTML = `<circle class="track-c" cx="34" cy="34" r="29"/><circle class="fill-c" cx="34" cy="34" r="29" stroke-dasharray="${FUEL_RING}"/>`;
   const fuelText = h('small', null, 'FUEL');
-  const weapon = weaponGauge();
-  const drivePad = h('div', { class: 'drive-pad' }, drives[0], h('div', { class: 'fuel-ring' }, ring, icon('wheel', 36), fuelText), drives[1], weapon.el);
+  const drivePad = h('div', { class: 'drive-pad' }, drives[0], h('div', { class: 'fuel-ring' }, ring, icon('wheel', 36), fuelText), drives[1]);
 
   const hand = h('div', { class: 'hand' });
 
@@ -1106,7 +1108,7 @@ register('battle', (root, params) => {
       skipAction.button.disabled = !live;
       updateCoach(live);
     }
-    weapon.update(state, side);
+    fighters.forEach((f, i) => f.utils.update(state, i));
     const fill = ring.lastChild;
     if (fill) fill.style.strokeDashoffset = String(FUEL_RING * (1 - fuelLeft()));
   }

@@ -226,7 +226,7 @@ export function drawScene(ctx, scene, state, view, W, H, dt) {
 
   drawAmbient(ctx, bg, camera, W, H, t, state.wind);
   if (view.plates) drawPlates(ctx, state, camera, W, H, view.plates.active);
-  if (view.aim) drawAim(ctx, view.aim, W, camera.zoom);
+  if (view.aim) drawAim(ctx, view.aim, W, H, camera.zoom);
   if (view.lesson) drawLesson(ctx, view.lesson);
 
   if (fx.flash > 0) {

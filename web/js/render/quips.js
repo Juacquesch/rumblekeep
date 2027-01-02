@@ -1,6 +1,7 @@
 // What the creatures say. Each has a few lines for firing, getting hurt and going down.
 export const QUIPS = {
   bowyer: { fire: ['Sparkle time!', 'Dust you later!', 'Tinkerboom!'], hurt: ['My wings!', 'Rude!'], down: ['Clap… to revive me'] },
+  porcupine: { fire: ['Point taken!', 'Stick around!', 'In a row!'], hurt: ['Ow, my good side!', 'Prickly!'], down: ['Gone all soft…'] },
   cannoneer: { fire: ['BROM SMASH!', 'Big boom!', 'Catch!'], hurt: ['Ow. Again.', 'Brom felt that'], down: ['Brom nap now…'] },
   fox: { fire: ['Got you in my sights!', 'Straight and true!'], hurt: ['Not the tail!'], down: ['Missed one…'] },
   mason: { fire: ['Mind your heads!', 'Fresh mortar!', 'Gnome delivery!'], hurt: ['My hat!', 'Watch the beard!'], down: ['Tell my garden…'] },

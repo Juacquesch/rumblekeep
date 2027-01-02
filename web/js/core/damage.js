@@ -1,13 +1,12 @@
 // Everything that hurts: rooms, heroes, explosions and falls.
-import { CHAR_R, FURY_MAX, CELL_W } from './config.js';
+import { CHAR_R, FURY_MAX, CELL_W, CELL_H, clamp } from './config.js';
 import { toLocal, cellRect, cellCentre, heroPos, settle, mountPos } from './castle.js';
 import { carve, heightAt } from './terrain.js';
-import { reshape, cover, shear, isCut } from './walls.js';
-import { unsupported, hasFloor } from './structure.js';
+import { reshape, cover, shear, isCut, impactOf } from './walls.js';
+import { unsupported } from './structure.js';
+import { ICE_TURNS } from './data/perks.js';
 
-// A cave-in hurts whoever was in the room, and more for every floor they then drop.
-const CAVE_HURT = 30;
-const FALL_HURT = 20;
+const CAVE_HURT = 30; // for being in a room as its walls come down
 
 export const newTally = () => ({
   shots: 0, hits: 0, dmgDealt: 0, dmgTaken: 0, roomsSmashed: 0, heroesDefeated: 0, heroesLost: 0,
@@ -32,15 +31,38 @@ function credit(state, source, targetSide, amount) {
   }
 }
 
-/** The perks under a ground-floor room take what the room takes. At nothing they are gone. */
+/** Harm to one thing fitted under the hull. At nothing it is gone, and its perk with it. */
+function wearMount(castle, side, mount, amount, events) {
+  mount.hp = Math.max(0, mount.hp - amount);
+  if (mount.hp > 0) return;
+  delete castle.perks[mount.id];
+  if (mount.id === 'ward') castle.ward = 0;
+  if (mount.id === 'airdefence') castle.flak = 0;
+  events.push({ type: 'perkdown', side, id: mount.id, ...mountPos(castle, mount) });
+}
+
+/** The perks under a ground-floor room take what the room takes. */
 function wearMounts(castle, side, column, amount, events) {
   for (const mount of castle.mounts) {
-    if (mount.col !== column || mount.hp <= 0) continue;
-    mount.hp = Math.max(0, mount.hp - amount);
-    if (mount.hp > 0) continue;
-    delete castle.perks[mount.id];
-    if (mount.id === 'ward') castle.ward = 0;
-    events.push({ type: 'perkdown', side, id: mount.id, ...mountPos(castle, mount) });
+    if (mount.col === column && mount.hp > 0) wearMount(castle, side, mount, amount, events);
+  }
+}
+
+/**
+ * Ice takes a keep by the base: the ground floor cracks with the cold, what is fitted
+ * under the hull takes the worst of it, and wheels and weapons freeze for a while.
+ */
+export function iceKeep(state, side, { dmg, utility }, source, events, at) {
+  const { castle } = state.sides[side];
+  castle.iced = ICE_TURNS;
+  castle.frozen = Math.max(castle.frozen, ICE_TURNS);
+  castle.flak = 0;
+  events.push({ type: 'iced', side, x: at.x, y: at.y });
+  for (const mount of castle.mounts) {
+    if (mount.hp > 0) wearMount(castle, side, mount, Math.round(mount.max * utility), events);
+  }
+  for (let i = 0; i < castle.cols; i++) {
+    if (castle.cells[i].hp > 0) damageCell(state, side, i, dmg, source, events, cellCentre(castle, i), 'frost');
   }
 }
 
@@ -57,10 +79,23 @@ export function mendCell(cell, amount) {
   const before = cell.hp;
   cell.hp = Math.min(cell.max, cell.hp + Math.round(amount));
   reshape(cell);
+  // A new wall, or a whole one, carries no old marks.
+  if (before <= 0 || cell.hp >= cell.max) delete cell.scars;
   return cell.hp - before;
 }
 
-export function damageCell(state, side, index, amount, source, events, at, blade = false) {
+/** Remembers the last few places a wall was struck, and how, for the marks drawn on it. */
+function scar(cell, struck, kind) {
+  const mark = impactOf(kind)[1];
+  // Kept on the wall itself, and as whole numbers that survive being sent to a friend.
+  const lx = Math.round(clamp(struck[0], 0, CELL_W)) + 0;
+  const ly = Math.round(clamp(struck[1], 0, CELL_H)) + 0;
+  const seen = (cell.scars || []).filter(([x, y, was]) => was !== mark || Math.hypot(x - lx, y - ly) > 12);
+  cell.scars = [...seen, [lx, ly, mark]].slice(-3);
+}
+
+/** Takes health from a room. `at` is where it was struck and `kind` by what. */
+export function damageCell(state, side, index, amount, source, events, at, kind = at?.kind) {
   const castle = state.sides[side].castle;
   const cell = castle.cells[index];
   if (!cell || cell.hp <= 0 || !(amount > 0)) return 0;
@@ -80,7 +115,9 @@ export function damageCell(state, side, index, amount, source, events, at, blade
   const dealt = Math.min(cell.hp, Math.max(1, Math.round(total)));
   const whole = !isCut(cell);
   cell.hp -= dealt;
-  reshape(cell, ...inRoom(castle, cell, at), blade);
+  const struck = inRoom(castle, cell, at);
+  reshape(cell, ...struck, kind);
+  if (at) scar(cell, struck, kind);
   // A wall cut right through: whatever stood on the cut comes away with it.
   const lost = dealt + shear(cell);
   const cut = whole && cell.hp > 0 && isCut(cell);
@@ -109,71 +146,28 @@ export function damageCell(state, side, index, amount, source, events, at, blade
 }
 
 /**
- * A room holds one hero. Whoever comes down on top of another scrambles on to the nearest
- * spot that is free, rubble included: sideways or down rather than back up.
+ * Brings down the walls of every room that has lost its support. Floors stay, so whoever
+ * was inside stays too: shaken, and with nothing left in front of them.
  */
-function scramble(castle, crew, fallen) {
-  for (const hero of fallen) {
-    const taken = new Set(crew.filter((other) => other.alive && other !== hero).map((other) => other.cell));
-    if (!taken.has(hero.cell)) continue;
-    const here = castle.cells[hero.cell];
-    const cost = (cell) => Math.abs(cell.c - here.c) + (cell.r > here.r ? 3 * (cell.r - here.r) : here.r - cell.r) + (cell.hp > 0 ? 0 : 0.5);
-    let best = -1;
-    castle.cells.forEach((cell, i) => {
-      if (cell.void || taken.has(i) || !(cell.hp > 0 || hasFloor(castle, i))) return;
-      if (best < 0 || cost(cell) < cost(castle.cells[best])) best = i;
-    });
-    if (best >= 0) hero.cell = best;
-  }
-}
-
-/** Only when a keep is so far gone that there is no spot left do two stand side by side. */
-function makeRoom(crew) {
-  const together = new Map();
-  for (const hero of crew) {
-    if (hero.alive) together.set(hero.cell, [...(together.get(hero.cell) || []), hero]);
-  }
-  for (const group of together.values()) {
-    group.forEach((hero, k) => { hero.nudge = (k - (group.length - 1) / 2) * 18; });
-  }
-}
-
-/** Brings down every room that has lost its support, and drops whoever had no floor left. */
 export function caveIn(state, side, source, events) {
   const { castle, crew } = state.sides[side];
   const rooms = unsupported(castle).map((index) => {
     const cell = castle.cells[index];
-    const lost = cell.hp;
-    Object.assign(cell, { hp: 0, burn: 0, acid: 0 });
+    const { hp: lost, broken, wall } = cell;
+    Object.assign(cell, { hp: 0, burn: 0, acid: 0, shield: 0 });
     reshape(cell);
-    return { index, lost, wall: cell.wall, ...cellCentre(castle, index) };
+    // How it looked a moment ago, for whoever has to draw it falling.
+    return { index, lost, wall, broken, row: cell.r, ...cellCentre(castle, index) };
   });
-  if (rooms.length) {
-    const lost = rooms.reduce((n, room) => n + room.lost, 0);
-    events.push({ type: 'collapse', side, rooms, amount: lost });
-    credit(state, source, side, lost);
-    if ((source === 0 || source === 1) && source !== side) state.sides[source].tally.roomsSmashed += rooms.length;
-  }
+  if (!rooms.length) return;
+  const lost = rooms.reduce((n, room) => n + room.lost, 0);
+  events.push({ type: 'collapse', side, rooms, amount: lost });
+  credit(state, source, side, lost);
+  if ((source === 0 || source === 1) && source !== side) state.sides[source].tally.roomsSmashed += rooms.length;
   const caved = new Set(rooms.map((room) => room.index));
-  const fallen = [];
-  const hurt = crew.map((hero) => {
-    if (!hero.alive) return 0;
-    const inside = caved.has(hero.cell);
-    let floors = 0;
-    while (castle.cells[hero.cell].hp <= 0 && !hasFloor(castle, hero.cell)) {
-      // Off an overhang, one tumbles in towards the keep on the way down.
-      const column = hero.cell % castle.cols;
-      if (column === 0) hero.cell++;
-      else if (column === castle.cols - 1) hero.cell--;
-      hero.cell -= castle.cols;
-      floors++;
-    }
-    if (floors) fallen.push(hero);
-    return (inside ? CAVE_HURT : 0) + FALL_HURT * floors;
+  crew.forEach((hero, i) => {
+    if (hero.alive && caved.has(hero.cell)) damageHero(state, side, i, CAVE_HURT, source, events);
   });
-  scramble(castle, crew, fallen);
-  makeRoom(crew);
-  hurt.forEach((amount, i) => damageHero(state, side, i, amount, source, events));
 }
 
 export function damageHero(state, side, index, amount, source, events) {
@@ -255,7 +249,7 @@ export function explode(state, x, y, blast, events) {
   eachInBlast(state, x, y, reach, (side, i, d) => rooms.push({ side, i, d }));
   const struck = [0, 1].map((side) => rooms.filter((r) => r.side === side).reduce((a, b) => (a && a.d <= b.d ? a : b), null));
   for (const r of rooms) {
-    damageCell(state, r.side, r.i, dmg * falloff(r.d) * (r === struck[r.side] ? 1 : SPLASH), source, events, { x, y });
+    damageCell(state, r.side, r.i, dmg * falloff(r.d) * (r === struck[r.side] ? 1 : SPLASH), source, events, { x, y }, kind);
   }
   eachInBlast(state, x, y, reach, null, (side, i, d, shelter) => {
     // The less wall is left in front of someone, the more of the blast reaches them.

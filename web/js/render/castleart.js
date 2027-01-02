@@ -3,8 +3,8 @@ import { CELL_W, CELL_H, BASE_H } from '../core/config.js';
 import { PAINT_BY_ID, BANNER_BY_ID } from '../core/data/cosmetics.js';
 import { heroPos, halfSpan, portX, PORT_W, PORT_H, BASE_PORT_Y } from '../core/castle.js';
 import { towerColumns } from '../core/shape.js';
-import { grounded, hasFloor, holds } from '../core/structure.js';
-import { wallMaterial, cover, isBroken, isCut, brokenCount, PIECES } from '../core/walls.js';
+import { footholds, holds } from '../core/structure.js';
+import { wallMaterial, cover, isBroken, isCut, brokenCount, PIECES_X, PIECES_Y } from '../core/walls.js';
 import { rr, circle, poly, inked, shade, noise, star, flame, trailing, INK } from './draw.js';
 import { drawHero } from './heroart.js';
 import { drawGear, gearAge } from './gearart.js';
@@ -220,19 +220,18 @@ function window_(ctx, x, y, w, paint) {
   line(ctx, wx, y + 27, wx + 16, y + 27, INK, 1.8);
 }
 
-/** The corners of a room's sixteen pieces, jittered so breaks look torn. */
+/** The corners of a room's pieces, jittered so breaks look torn. */
 function lattice(x, y, seed) {
   const points = [];
-  for (let j = 0; j <= PIECES; j++) {
-    for (let i = 0; i <= PIECES; i++) {
-      const inside = (k) => k > 0 && k < PIECES;
+  for (let j = 0; j <= PIECES_Y; j++) {
+    for (let i = 0; i <= PIECES_X; i++) {
       points.push([
-        x + (i * CELL_W) / PIECES + (inside(i) ? (noise(seed + i, j) - 0.5) * 9 : 0),
-        y + (j * CELL_H) / PIECES + (inside(j) ? (noise(seed + j + 31, i) - 0.5) * 8 : 0),
+        x + (i * CELL_W) / PIECES_X + (i > 0 && i < PIECES_X ? (noise(seed + i, j) - 0.5) * 6 : 0),
+        y + (j * CELL_H) / PIECES_Y + (j > 0 && j < PIECES_Y ? (noise(seed + j + 31, i) - 0.5) * 6 : 0),
       ]);
     }
   }
-  return (i, j) => points[j * (PIECES + 1) + i];
+  return (i, j) => points[j * (PIECES_X + 1) + i];
 }
 
 // The four sides of a piece: which neighbour lies there and which corners it spans.
@@ -241,8 +240,8 @@ const SIDES = [[0, -1, [0, 0], [1, 0]], [1, 0, [1, 0], [1, 1]], [0, 1, [1, 1], [
 /** Traces the pieces of wall that are still up. */
 function standingPath(ctx, cell, at) {
   ctx.beginPath();
-  for (let j = 0; j < PIECES; j++) {
-    for (let i = 0; i < PIECES; i++) {
+  for (let j = 0; j < PIECES_Y; j++) {
+    for (let i = 0; i < PIECES_X; i++) {
       if (isBroken(cell, i, j)) continue;
       ctx.moveTo(...at(i, j));
       ctx.lineTo(...at(i + 1, j));
@@ -255,13 +254,13 @@ function standingPath(ctx, cell, at) {
 
 /** Ink around what is left: torn edges beside gaps, and the room's outline. */
 function brokenEdges(ctx, cell, at, width) {
-  for (let j = 0; j < PIECES; j++) {
-    for (let i = 0; i < PIECES; i++) {
+  for (let j = 0; j < PIECES_Y; j++) {
+    for (let i = 0; i < PIECES_X; i++) {
       if (isBroken(cell, i, j)) continue;
       for (const [dx, dy, a, b] of SIDES) {
         const x = i + dx;
         const y = j + dy;
-        const outside = x < 0 || y < 0 || x >= PIECES || y >= PIECES;
+        const outside = x < 0 || y < 0 || x >= PIECES_X || y >= PIECES_Y;
         if (!outside && !isBroken(cell, x, y)) continue;
         const from = at(i + a[0], j + a[1]);
         const to = at(i + b[0], j + b[1]);
@@ -272,15 +271,98 @@ function brokenEdges(ctx, cell, at, width) {
 }
 
 /** The highest row of a wall that still has a piece in it. */
-const topRow = (cell) => [0, 1, 2, 3].find((j) => [0, 1, 2, 3].some((i) => !isBroken(cell, i, j))) ?? PIECES;
+function topRow(cell) {
+  for (let j = 0; j < PIECES_Y; j++) {
+    for (let i = 0; i < PIECES_X; i++) if (!isBroken(cell, i, j)) return j;
+  }
+  return PIECES_Y;
+}
 
 /** Everything of a room from a ragged line along one row of pieces down to its floor. */
 function belowPath(ctx, at, row) {
   ctx.beginPath();
-  for (let i = 0; i <= PIECES; i++) ctx.lineTo(...at(i, row));
-  ctx.lineTo(...at(PIECES, PIECES));
-  ctx.lineTo(...at(0, PIECES));
+  for (let i = 0; i <= PIECES_X; i++) ctx.lineTo(...at(i, row));
+  ctx.lineTo(...at(PIECES_X, PIECES_Y));
+  ctx.lineTo(...at(0, PIECES_Y));
   ctx.closePath();
+}
+
+/** What the last few hits left on a wall: cracks, soot, frost, acid, splinters. */
+function marks(ctx, cell, x, y) {
+  if (!cell.scars) return;
+  // About the size of the hole the pieces gone so far would make, so the mark rims it.
+  const hole = 5.8 * Math.sqrt(brokenCount(cell));
+  cell.scars.forEach(([lx, ly, mark], n) => {
+    const cx = x + lx;
+    const cy = y + ly;
+    const seed = lx * 7 + ly * 13 + n;
+    const glow = (r, inner, outer) => {
+      const g = ctx.createRadialGradient(cx, cy, Math.max(1, hole * 0.4), cx, cy, r);
+      g.addColorStop(0, inner);
+      g.addColorStop(1, outer);
+      ctx.fillStyle = g;
+      circle(ctx, cx, cy, r);
+      ctx.fill();
+    };
+    /** Jagged lines running out from the rim of the hole. */
+    const cracks = (count, length, color, width) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      for (let k = 0; k < count; k++) {
+        const a = (k / count) * Math.PI * 2 + noise(seed, k) * 0.9;
+        const from = hole * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * from, cy + Math.sin(a) * from);
+        for (let step = 1; step <= 3; step++) {
+          const d = from + (length * step) / 3;
+          const bend = a + (noise(seed + step, k) - 0.5) * 0.8;
+          ctx.lineTo(cx + Math.cos(bend) * d, cy + Math.sin(bend) * d);
+        }
+        ctx.stroke();
+      }
+    };
+    if (mark === 'scorch') {
+      glow(hole + 15, 'rgba(24,10,8,0.8)', 'rgba(24,10,8,0)');
+      for (let k = 0; k < 7; k++) {
+        const a = noise(seed, k) * Math.PI * 2;
+        const d = hole * 0.8 + noise(seed, k + 9) * 11;
+        ctx.fillStyle = k % 3 ? 'rgba(20,8,6,0.55)' : 'rgba(255,150,60,0.7)';
+        circle(ctx, cx + Math.cos(a) * d, cy + Math.sin(a) * d, 1 + noise(seed, k + 20) * 1.6);
+        ctx.fill();
+      }
+    } else if (mark === 'frost') {
+      glow(hole + 16, 'rgba(232,250,255,0.9)', 'rgba(170,220,255,0)');
+      cracks(6, 10, 'rgba(255,255,255,0.9)', 1.3);
+      for (let k = 0; k < 4; k++) {
+        const a = noise(seed, k + 3) * Math.PI * 2;
+        star(ctx, cx + Math.cos(a) * (hole + 5), cy + Math.sin(a) * (hole + 5), 3.5, 6, 0.35);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+      }
+    } else if (mark === 'acid') {
+      glow(hole + 12, 'rgba(150,220,50,0.6)', 'rgba(120,190,40,0)');
+      for (let k = 0; k < 6; k++) {
+        const a = noise(seed, k) * Math.PI * 2;
+        const d = hole * 0.75 + noise(seed, k + 5) * 9;
+        const px = cx + Math.cos(a) * d;
+        const py = cy + Math.sin(a) * d;
+        circle(ctx, px, py, 1.6 + noise(seed, k + 11) * 2);
+        inked(ctx, '#8fd63a', 1);
+        rect(ctx, px - 1, py, 2, 4 + noise(seed, k + 17) * 8, 'rgba(143,214,58,0.8)');
+      }
+    } else if (mark === 'gash') {
+      const reach = hole + 13;
+      ctx.lineCap = 'round';
+      line(ctx, cx - reach * 0.45, cy - reach, cx + reach * 0.45, cy + reach, INK, 3);
+      line(ctx, cx - reach * 0.45 + 2.5, cy - reach, cx + reach * 0.45 + 2.5, cy + reach, 'rgba(255,240,210,0.45)', 1.2);
+    } else if (mark === 'hole') {
+      glow(hole + 7, 'rgba(20,10,16,0.7)', 'rgba(20,10,16,0)');
+      cracks(7, 7, 'rgba(20,10,16,0.75)', 1.5);
+    } else {
+      glow(hole + 8, 'rgba(20,10,16,0.35)', 'rgba(20,10,16,0)');
+      cracks(5, 14, 'rgba(20,10,16,0.75)', 1.5);
+    }
+  });
 }
 
 function interior(ctx, x, y, w, h, seed) {
@@ -307,15 +389,75 @@ function rubble(ctx, level, x, y, count, seed) {
   }
 }
 
-/** What is left on the floor where a room has been destroyed: broken stubs and rubble. */
-function ruin(ctx, level, x, y, seed, heap) {
-  rect(ctx, x + 2, y + CELL_H - 5, CELL_W - 4, 5, '#5b3b22');
-  for (const [px, k] of [[x + 2, 1], [x + CELL_W - 8, 2]]) {
-    const height = 14 + noise(seed, k) * 22;
-    poly(ctx, [[px, y + CELL_H], [px, y + CELL_H - height], [px + 3, y + CELL_H - height + 6], [px + 6, y + CELL_H - height + 1], [px + 6, y + CELL_H]]);
-    inked(ctx, '#7a5030', 1.8);
+/**
+ * All that is left of a room that has gone: the dark inside of the keep, the floor it
+ * stood on and the broken ends of its timbers. Whoever was in it is left in plain view.
+ */
+function skeleton(ctx, level, x, y, seed, open) {
+  const floor = y + CELL_H;
+  ctx.beginPath();
+  ctx.moveTo(x, floor);
+  if (open) {
+    // Nothing above: the back wall is torn off short and ragged.
+    for (let i = 0; i <= 5; i++) ctx.lineTo(x + (i * CELL_W) / 5, y + 7 + noise(seed, i + 70) * 17);
+  } else {
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + CELL_W, y);
   }
-  rubble(ctx, level, x, y, heap, seed);
+  ctx.lineTo(x + CELL_W, floor);
+  ctx.closePath();
+  inked(ctx, '#352a48', 1.6);
+  for (let i = 0; i < 3; i++) rect(ctx, x + 9 + i * 17, y + 24, 8, CELL_H - 30, 'rgba(255,255,255,0.045)');
+  for (let i = 0; i < 4; i++) {
+    rect(ctx, x + 6 + noise(seed, i + 30) * (CELL_W - 20), y + 24 + noise(seed, i + 35) * (CELL_H - 40), 9, 4, 'rgba(255,255,255,0.08)');
+  }
+  // The posts of the timber frame, snapped where there is no longer anything on them.
+  for (const [px, k] of [[x, 1], [x + CELL_W - 5, 2]]) {
+    const top = open ? floor - 16 - noise(seed, k) * 22 : y;
+    poly(ctx, [[px, floor], [px, top + (open ? 5 : 0)], [px + 2.5, top], [px + 5, top + (open ? 7 : 0)], [px + 5, floor]]);
+    inked(ctx, '#5a3d30', 1.6);
+  }
+  // Stubs of the wall that stood here.
+  for (const [px, dir, k] of [[x + 5, 1, 3], [x + CELL_W - 5, -1, 4]]) {
+    const height = 7 + noise(seed, k) * 11;
+    poly(ctx, [[px, floor - 4], [px, floor - 4 - height], [px + dir * 4, floor - 2 - height * 0.6], [px + dir * 9, floor - 4]]);
+    inked(ctx, shade(wallColor(level), -0.2), 1.4);
+  }
+  rubble(ctx, level, x, y - 2, 3, seed);
+  rr(ctx, x - 1, floor - 5, CELL_W + 2, 6, 2);
+  inked(ctx, '#8a5a34', 1.8);
+}
+
+// When each fallen hero was first seen lying, so that the stone can rise out of the floor.
+const buried = new WeakMap();
+
+/** Where someone fell: a little headstone, which comes up once the ghost has left. */
+function tombstone(ctx, hero, x, floor) {
+  const now = performance.now();
+  if (!buried.has(hero)) buried.set(hero, now);
+  const k = Math.min(1, Math.max(0, ((now - buried.get(hero)) / 1000 - 0.45) / 0.45));
+  if (k <= 0) return;
+  // A little overshoot as it settles.
+  const grow = 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2;
+  ctx.save();
+  ctx.translate(x, floor);
+  ctx.scale(1, grow);
+  ctx.beginPath();
+  ctx.moveTo(-10, 0);
+  ctx.lineTo(-10, -15);
+  ctx.arc(0, -15, 10, Math.PI, 0);
+  ctx.lineTo(10, 0);
+  ctx.closePath();
+  inked(ctx, '#b9b6c6', 2.2);
+  rect(ctx, 4, -17, 4, 15, 'rgba(40,30,60,0.22)');
+  ctx.fillStyle = '#453a58';
+  ctx.font = '900 8px "Trebuchet MS", system-ui';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('RIP', 0, -12);
+  rr(ctx, -14, -3, 28, 5, 2.5);
+  inked(ctx, '#6b4a34', 1.6);
+  ctx.restore();
 }
 
 /** A foundation: a brass-bound girder under a room, on iron legs once the floor below is gone. */
@@ -603,7 +745,7 @@ function battlements(ctx, cell, x, top) {
   const color = shade(MATERIAL_COLORS[base], 0.08);
   for (let k = 0; k < 3; k++) {
     const dx = 3 + k * 20;
-    if (isBroken(cell, Math.min(PIECES - 1, Math.floor(((dx + 7) / CELL_W) * PIECES)), 0)) continue;
+    if (isBroken(cell, Math.min(PIECES_X - 1, Math.floor(((dx + 7) / CELL_W) * PIECES_X)), 0)) continue;
     if (base === 0) {
       for (const sx of [dx, dx + 7]) {
         poly(ctx, [[x + sx, top + 1], [x + sx, top - 9], [x + sx + 3.5, top - 15], [x + sx + 7, top - 9], [x + sx + 7, top + 1]]);
@@ -618,6 +760,13 @@ function battlements(ctx, cell, x, top) {
 }
 
 const towerHeight = (big) => (big ? 42 : 32);
+
+/** What kind of roof a column wears: a tall tower, a tower, or battlements. */
+function roofKind(castle, col) {
+  const towers = towerColumns(castle.cells.filter((cell) => !cell.void));
+  if (!towers.has(col)) return 'merlons';
+  return Math.abs(col - (castle.cols - 1) / 2) < 1 ? 'big' : 'tower';
+}
 
 /**
  * A tower top: a stone lip and a pointed roof. Once the room under it is nearly
@@ -793,28 +942,11 @@ function heroBar(ctx, x, y, hero, trail) {
   ctx.fillText(String(hero.hp), x, y + 5);
 }
 
-// Where each hero was last drawn standing, so that a fall can be watched.
-const footing = new WeakMap();
-
-function fallingTo(hero, floor) {
-  const now = performance.now();
-  const seen = footing.get(hero);
-  if (!seen || floor <= seen.y) {
-    footing.set(hero, { y: floor, v: 0, at: now });
-    return floor;
-  }
-  const dt = Math.min(0.05, (now - seen.at) / 1000);
-  seen.v += 1400 * dt;
-  seen.y = Math.min(floor, seen.y + seen.v * dt);
-  seen.at = now;
-  return seen.y;
-}
-
 function hero_(ctx, castle, x, y, hero, i, opts) {
   const { t, selected, charge = 0, firing, cheer } = opts;
   // Winners hop for joy, each in their own time.
   const hop = cheer ? Math.abs(Math.sin(t * 7 + i * 1.9)) * 11 : 0;
-  drawHero(ctx, hero.type, x + CELL_W / 2 - 2 * castle.facing + (hero.nudge || 0), fallingTo(hero, y + CELL_H - 5) - hop, {
+  drawHero(ctx, hero.type, x + CELL_W / 2 - 2 * castle.facing, y + CELL_H - 5 - hop, {
     facing: castle.facing,
     t,
     phase: i * 1.7,
@@ -836,14 +968,16 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
   const at = lattice(x, y, seed);
   // A wall cut right through leaves a stump: nothing of the room shows above it.
   const stump = !gone && isCut(cell) ? topRow(cell) : 0;
-  const lid = y + (stump * CELL_H) / PIECES;
+  const lid = y + (stump * CELL_H) / PIECES_Y;
   if (gone) {
-    // Where the room below has gone too, this one fell with it and left only air.
     const above = castle.cells[index + castle.cols];
-    if (hasFloor(castle, index)) {
-      ruin(ctx, cell.wall, x, y, seed, above && above.hp <= 0 ? 13 : 8);
-    }
+    skeleton(ctx, cell.wall, x, y, seed, !above || above.void);
   } else if (torn || cutaway) {
+    if (stump) {
+      // Through the cut the timber frame shows, which is what the floors above stand on.
+      const above = castle.cells[index + castle.cols];
+      skeleton(ctx, cell.wall, x, y, seed, !above || above.void);
+    }
     ctx.save();
     if (stump) {
       belowPath(ctx, at, stump);
@@ -851,7 +985,7 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
     }
     interior(ctx, x, y, CELL_W, CELL_H, seed);
     ctx.restore();
-    rubble(ctx, cell.wall, x, y, Math.min(7, Math.floor(brokenCount(cell) / 2)), seed);
+    rubble(ctx, cell.wall, x, y, Math.min(7, Math.floor(brokenCount(cell) / 4)), seed);
   }
 
   const front = () => {
@@ -862,8 +996,9 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
     }
     if (cutaway) ctx.globalAlpha = 0.2;
     drawWall(ctx, cell.wall, x, y, CELL_W, CELL_H, seed, t, paint);
+    marks(ctx, cell, x, y);
     ctx.restore();
-    if (torn) brokenEdges(ctx, cell, at, cutaway ? 1.4 : 2.6);
+    if (torn) brokenEdges(ctx, cell, at, cutaway ? 1.4 : 2.2);
   };
   // Your own walls are see-through: the faint wall goes behind your heroes, so that
   // no window or seam ever runs across a face. Everyone else's stands in front.
@@ -878,8 +1013,8 @@ function room(ctx, castle, cell, index, occupants, opts, paint) {
       ctx.strokeRect(x + 2, y + 2, CELL_W - 4, CELL_H - 4);
     }
     hero_(ctx, castle, x, y, hero, i, opts);
-    if (hero.stun > 0) frozenSolid(ctx, x + CELL_W / 2 + (hero.nudge || 0), y + CELL_H - 3, CELL_W - 18, CELL_H - 9, opts.t);
-    if (hero.burn > 0) flame(ctx, x + CELL_W / 2 + (hero.nudge || 0), y + CELL_H - 6, 18, t, index);
+    if (hero.stun > 0) frozenSolid(ctx, x + CELL_W / 2, y + CELL_H - 3, CELL_W - 18, CELL_H - 9, opts.t);
+    if (hero.burn > 0) flame(ctx, x + CELL_W / 2, y + CELL_H - 6, 18, t, index);
   }
 
   if (!cutaway && !gone) front();
@@ -926,8 +1061,10 @@ export function drawCastle(ctx, side, opts = {}) {
   undercarriage(ctx, castle, t);
 
   const heroAt = new Map();
+  const fallen = [];
   crew.forEach((hero, i) => {
-    if (hero.alive) heroAt.set(hero.cell, [...(heroAt.get(hero.cell) || []), { hero, i }]);
+    if (!hero.alive) fallen.push(hero);
+    else heroAt.set(hero.cell, [...(heroAt.get(hero.cell) || []), { hero, i }]);
   });
 
   const acting = { t, cutaway, selected, charge, firing, cheer, tidy };
@@ -936,18 +1073,25 @@ export function drawCastle(ctx, side, opts = {}) {
   });
 
   // Braces and foundations go on last, over the edges of the rooms they carry.
-  const firm = grounded(castle);
+  const held = footholds(castle);
+  const firm = (i) => held[i] === 'wall' && holds(castle.cells[i]);
   castle.cells.forEach((cell, index) => {
     if (cell.void) return;
     const x = -half + cell.c * CELL_W;
     const y = -(BASE_H + (cell.r + 1) * CELL_H);
-    if (cell.hp > 0 && !firm[index]) brace(ctx, x, y, cell.c > 0 && firm[index - 1] && !isCut(castle.cells[index - 1]) ? -1 : 1);
+    if (held[index] === 'side') brace(ctx, x, y, cell.c > 0 && firm(index - 1) ? -1 : 1);
     if (cell.beam) foundation(ctx, castle, cell, index, x, y);
   });
 
   plinth(ctx, castle);
   roofworks(ctx, castle, paint, t);
   spots(ctx, castle, paint, t, tidy);
+  // Over the walls, so that nobody's headstone is hidden by what is still standing.
+  for (const hero of fallen) {
+    const cell = castle.cells[hero.cell];
+    if (!cell || cell.void) continue;
+    tombstone(ctx, hero, -half + cell.c * CELL_W + CELL_W / 2, -(BASE_H + cell.r * CELL_H) - 4);
+  }
 
   // Bubble shields sit over their rooms, thinning as they soak up harm.
   castle.cells.forEach((cell) => {
@@ -1030,5 +1174,57 @@ export function drawHeroBars(ctx, side, opts) {
       poly(ctx, [[p.x - 8, p.y - 62 + bounce], [p.x + 8, p.y - 62 + bounce], [p.x, p.y - 50 + bounce]]);
       inked(ctx, '#ffe066', 2);
     }
+  });
+}
+
+const debrisPictures = new Map();
+const PICTURE_SCALE = 2;
+
+/** Draws something once, off screen, and keeps it for the debris cut from it. */
+function picture(key, width, height, paint) {
+  if (typeof document === 'undefined') return null;
+  let image = debrisPictures.get(key);
+  if (!image) {
+    image = document.createElement('canvas');
+    image.width = width * PICTURE_SCALE;
+    image.height = height * PICTURE_SCALE;
+    const ctx = image.getContext('2d');
+    ctx.scale(PICTURE_SCALE, PICTURE_SCALE);
+    paint(ctx);
+    if (debrisPictures.size > 160) debrisPictures.clear();
+    debrisPictures.set(key, image);
+  }
+  return image;
+}
+
+/** A room's wall as it looks whole, with the corners of its pieces (0,0 is its top left). */
+export function wallPicture(castle, level, index) {
+  const seed = castle.side * 97 + index * 13;
+  const paint = PAINT_BY_ID[castle.paint] || PAINT_BY_ID.classic;
+  const image = picture(`wall:${level}:${castle.paint}:${seed}`, CELL_W, CELL_H, (ctx) => drawWall(ctx, level, 0, 0, CELL_W, CELL_H, seed, 0, paint));
+  return image && { image, at: lattice(0, 0, seed) };
+}
+
+// Room for the tallest roof: the picture's bottom edge sits a little under the top of the room.
+export const ROOF_W = CELL_W + 12;
+export const ROOF_H = 66;
+export const ROOF_BELOW = 2;
+
+/** The roof of a column as it stood, for when it is thrown off. */
+export function roofPicture(castle, col, level) {
+  const kind = roofKind(castle, col);
+  const paint = PAINT_BY_ID[castle.paint] || PAINT_BY_ID.classic;
+  return picture(`roof:${level}:${castle.paint}:${kind}`, ROOF_W, ROOF_H, (ctx) => {
+    const cell = { wall: level, hp: 1, max: 1, broken: 0 };
+    if (kind === 'merlons') battlements(ctx, cell, 6, ROOF_H - ROOF_BELOW);
+    else towerTop(ctx, cell, 6, ROOF_H - ROOF_BELOW, kind === 'big', paint);
+  });
+}
+
+/** For each column, the room carrying a roof just now (with its wall's level), or null. */
+export function roofsOf(castle) {
+  return Array.from({ length: castle.cols }, (_, col) => {
+    const cell = topOf(castle, col);
+    return cell && holds(cell) ? { cell, level: cell.wall } : null;
   });
 }

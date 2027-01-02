@@ -21,14 +21,6 @@ function softNoise(ac, seconds = 2) {
   return buffer;
 }
 
-/** Bright noise, for the shaker alone. */
-function hiss(ac, seconds = 1) {
-  const buffer = ac.createBuffer(1, Math.ceil(ac.sampleRate * seconds), ac.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  return buffer;
-}
-
 /** A small warm room: decaying noise with its top end rolled off. */
 function room(ac, seconds = 1.8) {
   const length = Math.ceil(ac.sampleRate * seconds);
@@ -72,7 +64,7 @@ function buildGraph(ac) {
   const music = gain(volume.music * 0.55, tame);
   const sfxSend = gain(volume.sfx, convolver);
   const musicSend = gain(volume.music * 0.55, convolver);
-  return { ac, sfx, music, sfxSend, musicSend, noise: softNoise(ac), hiss: hiss(ac) };
+  return { ac, sfx, music, sfxSend, musicSend, noise: softNoise(ac) };
 }
 
 export function setVolumes(sfx, music) {
@@ -117,10 +109,10 @@ function tone(g, { at = 0, freq, to, type = 'sine', len = 0.2, gain = 0.2, attac
 }
 
 /** A breath of filtered noise: thumps, rumbles, water and air. */
-function air(g, { at = 0, len = 0.3, gain = 0.2, from = 900, to = 120, type = 'lowpass', attack = 0.012, wet = 0, music = false, bright = false }) {
+function air(g, { at = 0, len = 0.3, gain = 0.2, from = 900, to = 120, type = 'lowpass', attack = 0.012, wet = 0, music = false }) {
   const t = g.ac.currentTime + at;
   const src = g.ac.createBufferSource();
-  src.buffer = bright ? g.hiss : g.noise;
+  src.buffer = g.noise;
   const filter = g.ac.createBiquadFilter();
   filter.type = type;
   filter.frequency.setValueAtTime(from, t);
@@ -136,7 +128,7 @@ function air(g, { at = 0, len = 0.3, gain = 0.2, from = 900, to = 120, type = 'l
     send.gain.value = wet;
     amp.connect(send).connect(music ? g.musicSend : g.sfxSend);
   }
-  src.start(t, Math.random() * (bright ? 0.5 : 0.8));
+  src.start(t, Math.random() * 0.8);
   src.stop(t + len + 0.02);
 }
 
@@ -356,7 +348,7 @@ export async function renderSound(name, seconds = 2.5, sampleRate = 44100) {
   return (await ac.startRendering()).getChannelData(0);
 }
 
-const FIRE_SOUNDS = { ball: 'cannon', arrow: 'twang', bomb: 'cannon', mortar: 'cannon', pixie: 'pixie', beam: 'beam', drill: 'cannon', egg: 'cannon', roller: 'cannon', hive: 'buzz', phoenix: 'phoenix',
+const FIRE_SOUNDS = { ball: 'cannon', arrow: 'twang', bomb: 'cannon', mortar: 'cannon', pixie: 'pixie', quill: 'twang', beam: 'beam', drill: 'cannon', egg: 'cannon', roller: 'cannon', hive: 'buzz', phoenix: 'phoenix',
   boomerang: 'whoosh', hopper: 'whoosh', rocket: 'rocket', puffer: 'blub', acorn: 'whoosh', anchor: 'clank', bats: 'squeak',
   worm: 'cannon', phantom: 'spooky', chain: 'zap', bubble: 'blub', saw: 'sawcut', vortex: 'void', pinball: 'whoosh', frost: 'whoosh',
 };
@@ -367,7 +359,7 @@ export function playEvent(ev) {
       play('snap');
       play(FIRE_SOUNDS[ev.kind] || 'magic');
       break;
-    case 'explosion': play(ev.kind === 'pixie' || ev.kind === 'arrow' ? 'hit' : 'boom'); break;
+    case 'explosion': play(['pixie', 'arrow', 'quill'].includes(ev.kind) ? 'hit' : 'boom'); break;
     case 'sear': if (ev.on !== 'air') play('sizzle'); break;
     case 'breach': play('crack'); break;
     case 'damage': if (ev.target === 'room') play('crumble'); break;
@@ -375,7 +367,10 @@ export function playEvent(ev) {
     case 'perkdown': play('crack'); break;
     case 'gearwork': play(ev.id === 'sapper' ? 'crumble' : 'zap'); break;
     case 'lucky': play('heal'); break;
-    case 'gearshot': play(ev.id === 'mortar' ? 'cannon' : 'twang'); break;
+    case 'gearshot': play(ev.id === 'mortar' || ev.id === 'frostcannon' ? 'cannon' : 'twang'); break;
+    case 'intercepting': play('rocket'); break;
+    case 'intercept': play('hit'); break;
+    case 'iced': play('crack'); play('ward'); break;
     case 'death': play('death'); break;
     case 'lightning': play('thunder'); break;
     case 'splash': play('splash'); break;
@@ -456,12 +451,13 @@ const VOICES = {
   whistle: (g, f, e) => whistle(g, f, e),
   pluck: (g, f, { at, len, gain }) => tone(g, { at, freq: f, type: 'triangle', len: Math.max(0.09, len * 0.8), gain, attack: 0.004, wet: 0.25, music: true }),
   tom: (g, f, { at, gain }) => tone(g, { at, freq: f, to: f * 0.65, len: 0.2, gain, attack: 0.004, wet: 0.2, music: true }),
-  kick: (g, f, { at, gain }) => tone(g, { at, freq: 118, to: 44, len: 0.2, gain, attack: 0.004, music: true }),
-  rim: (g, f, { at, gain }) => {
-    air(g, { at, len: 0.11, gain: gain * 1.6, from: 1900, to: 1300, type: 'bandpass', attack: 0.003, wet: 0.3, music: true, bright: true });
-    tone(g, { at, freq: 430, to: 320, type: 'triangle', len: 0.05, gain: gain * 0.6, attack: 0.002, music: true });
+  // Both drums start gently and stay above the rumble that small speakers choke on.
+  kick: (g, f, { at, gain }) => tone(g, { at, freq: 104, to: 58, len: 0.22, gain, attack: 0.012, music: true }),
+  // A hand drum: a round note that sags a little, and the soft slap of the skin.
+  drum: (g, f, { at, gain }) => {
+    tone(g, { at, freq: 176, to: 112, len: 0.3, gain, attack: 0.014, wet: 0.25, music: true });
+    air(g, { at, len: 0.1, gain: gain * 0.7, from: 480, to: 220, attack: 0.012, wet: 0.2, music: true });
   },
-  shaker: (g, f, { at, gain }) => air(g, { at, len: 0.055, gain, from: 5200, to: 5600, type: 'highpass', attack: 0.012, music: true, bright: true }),
 };
 
 /** Sounds one sixteenth of a song, `at` seconds from now. */

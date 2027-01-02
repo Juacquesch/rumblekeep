@@ -4,16 +4,16 @@ import { BIOME_BY_ID } from '../core/data/biomes.js';
 import { CELL_W, CELL_H } from '../core/config.js';
 import { cellRect, toWorld, mountPos } from '../core/castle.js';
 import { heightAt } from '../core/terrain.js';
-import { PIECES } from '../core/walls.js';
+import { PIECES_X, PIECES_Y, PIECE_COUNT } from '../core/walls.js';
 import { FIELDS } from '../core/data/fields.js';
 import { circle, inked, rgba, star, flame, INK, poly } from './draw.js';
 import { TRAIL_COLORS } from './worldart.js';
-import { wallColor } from './castleart.js';
+import { wallColor, wallPicture, roofPicture, roofsOf, ROOF_W, ROOF_H, ROOF_BELOW } from './castleart.js';
 import { speechBubble } from './life.js';
 import { gearActs } from './gearart.js';
 import { quip } from './quips.js';
 
-const MAX_PARTICLES = 700;
+const MAX_PARTICLES = 900;
 const PALETTES = {
   puffer: ['#fff0b0', '#ffcc4d', '#bfe9ff'],
   anchor: ['#dfe8f5', '#8fa6c8', '#ffffff'],
@@ -29,34 +29,105 @@ const PALETTES = {
 const rand = (a, b) => a + Math.random() * (b - a);
 
 export function createEffects() {
-  return { parts: [], shake: 0, flash: 0, masks: new WeakMap() };
+  // `masks` and `roofs` remember how each keep looked a frame ago; `late` holds back what is about to fall.
+  return { parts: [], shake: 0, flash: 0, masks: new WeakMap(), roofs: new WeakMap(), late: new WeakMap() };
 }
 
-const MAX_CHUNKS_A_FRAME = 64;
+const MAX_CHUNKS_A_FRAME = 120;
 
-/** Every piece of wall that has just been knocked out flies off as a block of its own. */
+/**
+ * A bit of a wall come loose, cut from the wall's own picture so that it keeps the look
+ * of where it was. It hangs where it is until `t` comes up to zero.
+ */
+function masonry(fx, castle, wall, pieces, lx, ly, at, color, motion) {
+  if (!wall) return add(fx, { type: 'chunk', x: at.x, y: at.y, g: 900, size: 10, color, life: 1.4, ...motion });
+  const quads = pieces.map(([i, j]) => [wall.at(i, j), wall.at(i + 1, j), wall.at(i + 1, j + 1), wall.at(i, j + 1)].map(([x, y]) => [x - lx, y - ly]));
+  add(fx, {
+    type: 'masonry', x: at.x, y: at.y, g: 900, rot: 0, tilt: castle.tilt, color, life: rand(1.1, 1.8),
+    image: wall.image, ix: -lx, iy: -ly, iw: CELL_W, ih: CELL_H, quads, ...motion,
+  });
+}
+
+/** The roof of a column that no longer carries it goes tumbling off. */
+function throwRoof(fx, state, castle, col, { cell, level }) {
+  const image = roofPicture(castle, col, level);
+  if (!image) return;
+  const rect = cellRect(castle, cell);
+  const at = toWorld(castle, rect.x0 + CELL_W / 2, rect.y0 + ROOF_BELOW - ROOF_H / 2);
+  const out = Math.sign(rect.x0 + CELL_W / 2) || (Math.random() < 0.5 ? -1 : 1);
+  add(fx, {
+    type: 'masonry', x: at.x, y: at.y, g: 800, rot: 0, tilt: castle.tilt, color: wallColor(level), life: rand(1.8, 2.4),
+    image, ix: -ROOF_W / 2, iy: -ROOF_H / 2, iw: ROOF_W, ih: ROOF_H, quads: null, slab: true,
+    t: -(fx.late.get(cell) || 0), vx: out * rand(50, 130), vy: -rand(120, 240), vr: out * rand(1.5, 4),
+    floor: heightAt(state.h, at.x + out * rand(40, 130)) - 16,
+  });
+}
+
+/**
+ * Takes note of what each keep has just lost: every piece of wall knocked out comes
+ * away by itself, outward from the blow, and a roof with nothing under it flies off.
+ */
 export function shed(fx, state) {
   let room = MAX_CHUNKS_A_FRAME;
   for (const { castle } of state.sides) {
-    for (const cell of castle.cells) {
+    const roofs = roofsOf(castle);
+    fx.roofs.get(castle)?.forEach((roof, col) => {
+      if (roof && !roofs[col]) throwRoof(fx, state, castle, col, roof);
+    });
+    fx.roofs.set(castle, roofs);
+
+    castle.cells.forEach((cell, index) => {
       const before = fx.masks.get(cell);
       fx.masks.set(cell, cell.broken);
       const fresh = before === undefined ? 0 : cell.broken & ~before;
-      if (!fresh) continue;
+      if (!fresh) return;
+      const wall = wallPicture(castle, cell.wall, index);
       const rect = cellRect(castle, cell);
-      for (let k = 0; k < PIECES * PIECES && room > 0; k++) {
+      // Outward from where the wall was struck, the nearest pieces first.
+      const [sx, sy] = cell.scars?.at(-1) || [CELL_W / 2, CELL_H / 2];
+      for (let k = 0; k < PIECE_COUNT && room > 0; k++) {
         if (!(fresh >> k & 1)) continue;
         room--;
-        const dx = (k % PIECES) + 0.5 - PIECES / 2;
-        const dy = Math.floor(k / PIECES) + 0.5 - PIECES / 2;
-        const at = toWorld(castle, rect.x0 + ((k % PIECES) + 0.5) * (CELL_W / PIECES), rect.y0 + (Math.floor(k / PIECES) + 0.5) * (CELL_H / PIECES));
-        add(fx, {
-          type: 'chunk', x: at.x, y: at.y, vx: dx * rand(40, 95) + rand(-45, 45), vy: dy * 40 - rand(40, 230),
-          g: 900, vr: rand(-9, 9), life: rand(1.1, 2), size: rand(9, 14), color: wallColor(cell.wall),
-          floor: heightAt(state.h, at.x + rand(-40, 40)) - 3,
+        const i = k % PIECES_X;
+        const j = Math.floor(k / PIECES_X);
+        const lx = (i + 0.5) * (CELL_W / PIECES_X);
+        const ly = (j + 0.5) * (CELL_H / PIECES_Y);
+        const away = Math.hypot(lx - sx, ly - sy) || 1;
+        const kick = Math.max(0.15, 1 - away / 55); // the nearer the blow, the harder thrown
+        const at = toWorld(castle, rect.x0 + lx, rect.y0 + ly);
+        masonry(fx, castle, wall, [[i, j]], lx, ly, at, wallColor(cell.wall), {
+          t: -Math.min(0.22, away * 0.0038 + rand(0, 0.03)),
+          vx: ((lx - sx) / away) * rand(60, 170) * kick + rand(-22, 22),
+          vy: ((ly - sy) / away) * 60 * kick - rand(10, 70) - 140 * kick,
+          vr: rand(-8, 8), floor: heightAt(state.h, at.x + rand(-40, 40)) - 3,
         });
       }
+    });
+  }
+}
+
+// A falling room comes apart in six blocks: which pieces go into each.
+const BLOCKS = [[0, 2, 0, 2], [2, 4, 0, 2], [4, 6, 0, 2], [0, 2, 2, 5], [2, 4, 2, 5], [4, 6, 2, 5]];
+
+/** A room whose walls are coming down: it shudders, then slumps away block by block. */
+function topple(fx, state, castle, fallen, wait) {
+  const wall = wallPicture(castle, fallen.wall, fallen.index);
+  const rect = cellRect(castle, castle.cells[fallen.index]);
+  const out = Math.sign(rect.x0 + CELL_W / 2) || (Math.random() < 0.5 ? -1 : 1); // spilling away from the middle
+  for (const [i0, i1, j0, j1] of BLOCKS) {
+    const pieces = [];
+    for (let i = i0; i < i1; i++) {
+      for (let j = j0; j < j1; j++) if (!(fallen.broken >> (j * PIECES_X + i) & 1)) pieces.push([i, j]);
     }
+    if (!pieces.length) continue;
+    const lx = ((i0 + i1) / 2) * (CELL_W / PIECES_X);
+    const ly = ((j0 + j1) / 2) * (CELL_H / PIECES_Y);
+    const at = toWorld(castle, rect.x0 + lx, rect.y0 + ly);
+    masonry(fx, castle, wall, pieces, lx, ly, at, wallColor(fallen.wall), {
+      t: -(wait + (j0 ? 0 : 0.07) + rand(0, 0.05)), life: rand(1.6, 2.4), slab: true,
+      vx: out * rand(15, 85) + rand(-25, 25), vy: -rand(0, 80), vr: out * rand(0.4, 3.2),
+      floor: heightAt(state.h, at.x + out * rand(0, 60)) - 7,
+    });
   }
 }
 
@@ -121,8 +192,11 @@ export function trail(fx, p) {
   if (p.kind === 'beam' || p.kind === 'bee' || p.burrow || p.climb || p.hold > 0) return;
   add(fx, {
     type: 'puff', x: p.x, y: p.y, life: 0.42,
-    size: (p.kind === 'pixie' ? 2.5 : 4.5) * p.size, color: TRAIL_COLORS[p.kind] || TRAIL_COLORS.ball,
+    size: (p.kind === 'pixie' || p.kind === 'quill' ? 2.5 : 4.5) * p.size, color: TRAIL_COLORS[p.kind] || TRAIL_COLORS.ball,
   });
+  if (p.kind === 'frostball' && Math.random() < 0.6) {
+    add(fx, { type: 'spark', x: p.x, y: p.y + 6, vx: rand(-30, 30), vy: rand(-60, -10), g: 220, life: rand(0.35, 0.8), color: '#eafaff', size: rand(2.5, 4.5) });
+  }
   if (p.kind === 'pixie' && Math.random() < 0.5) {
     add(fx, { type: 'spark', x: p.x, y: p.y, vx: rand(-25, 25), vy: rand(-10, 45), life: 0.6, color: ['#ff9bd2', '#ffe066', '#9fe8ff'][p.id % 3], size: 3 });
   }
@@ -137,6 +211,7 @@ function stirGear(ev, state) {
   else if (ev.type === 'turn') gearActs(state.sides[ev.side]?.castle, 'watchtower');
   else if (ev.type === 'damage') gearActs(state.sides[1 - ev.side]?.castle, 'drums'); // fury grows with harm done
   else if (ev.type === 'ward' || ev.type === 'gargoyle') gearActs(state.sides[ev.side]?.castle, ev.type);
+  else if (ev.type === 'intercepting') gearActs(state.sides[ev.side]?.castle, 'airdefence');
 }
 
 export function handleEvent(fx, ev, state) {
@@ -144,21 +219,28 @@ export function handleEvent(fx, ev, state) {
   stirGear(ev, state);
   switch (ev.type) {
     case 'collapse': {
+      const castle = state.sides[ev.side].castle;
+      const lowest = Math.min(...ev.rooms.map((room) => room.row));
       let top = Infinity;
       for (const room of ev.rooms) {
         top = Math.min(top, room.y);
-        burst(fx, 9, room.x, room.y, () => ({
-          type: 'smoke', x: room.x + rand(-28, 28), y: room.y + rand(-20, 24), vx: rand(-45, 45), vy: rand(-20, 45),
-          life: rand(0.9, 1.9), size: rand(12, 26), color: 'rgba(196,178,160,0.6)',
+        const cell = castle.cells[room.index];
+        fx.masks.set(cell, cell.broken); // it comes down in blocks, not piece by piece
+        // From the bottom up, each floor a moment after the one below it.
+        const wait = 0.06 + (room.row - lowest) * 0.13;
+        fx.late.set(cell, wait);
+        topple(fx, state, castle, room, wait);
+        burst(fx, 6, room.x, room.y, () => ({
+          type: 'smoke', x: room.x + rand(-28, 28), y: room.y + rand(-10, 26), vx: rand(-40, 40), vy: rand(-20, 35),
+          life: rand(0.9, 1.7), size: rand(11, 22), color: 'rgba(196,178,160,0.55)', t: -(wait + rand(0, 0.1)),
         }));
       }
-      const castle = state.sides[ev.side].castle;
-      burst(fx, 22, castle.x, castle.y, () => ({
+      burst(fx, 18, castle.x, castle.y, () => ({
         type: 'smoke', x: castle.x + rand(-110, 110), y: castle.y - rand(0, 30), vx: rand(-90, 90), vy: rand(-45, 0),
-        life: rand(1, 2.2), size: rand(14, 30), color: 'rgba(170,150,135,0.55)',
+        life: rand(1, 2.2), size: rand(14, 30), color: 'rgba(170,150,135,0.5)', t: -rand(0.25, 0.6),
       }));
       floatText(fx, castle.x, top - 92, 'CAVE IN!', '#ffb13d', 40);
-      fx.shake = Math.max(fx.shake, 26);
+      fx.shake = Math.max(fx.shake, 22);
       break;
     }
     case 'explosion': {
@@ -166,6 +248,7 @@ export function handleEvent(fx, ev, state) {
       const palette = ev.kind === 'frost' ? ['#dff6ff', '#8fd8ff', '#ffffff']
         : ev.kind === 'acid' ? ['#c9ff6a', '#7ac62b', '#eaffc4']
           : ev.kind === 'arrow' ? ['#fff4d6', '#e8a860', '#ffffff']
+          : ev.kind === 'quill' ? ['#fff1d6', '#c9a57c', '#ffffff']
           : ev.kind === 'bloom' ? ['#8fe07a', '#ffe066', '#ffffff']
             : ev.kind === 'storm' ? ['#b9a8ff', '#fff6a8', '#ffffff']
               : ev.kind === 'roller' ? ['#ffffff', '#cfeeff', '#9fd6ff']
@@ -181,7 +264,7 @@ export function handleEvent(fx, ev, state) {
         g: 440, life: rand(0.25, 0.75), color: palette[Math.floor(rand(0, 3))], size: rand(2.5, 6.5),
       }));
       if (r > 70) fx.flash = Math.max(fx.flash, 0.14);
-      if (ev.kind !== 'pixie') {
+      if (ev.kind !== 'pixie' && ev.kind !== 'quill') {
         burst(fx, Math.min(16, r / 6), ev.x, ev.y, (a) => ({
           type: 'smoke', x: ev.x + Math.cos(a) * rand(0, r * 0.5), y: ev.y + Math.sin(a) * rand(0, r * 0.4),
           vx: Math.cos(a) * 24, vy: rand(-55, -10), life: rand(0.6, 1.3), size: rand(r * 0.14, r * 0.3),
@@ -216,7 +299,7 @@ export function handleEvent(fx, ev, state) {
       break;
     }
     case 'breach':
-      burst(fx, 18, ev.x, ev.y, () => ({
+      burst(fx, 8, ev.x, ev.y, () => ({
         type: 'debris', vx: rand(-200, 200), vy: rand(-340, -40), g: 900, life: rand(0.7, 1.4),
         color: wallColor(ev.wall), size: rand(6, 13),
       }));
@@ -249,7 +332,8 @@ export function handleEvent(fx, ev, state) {
       break;
     }
     case 'sever':
-      floatText(fx, ev.x, ev.y - 40, 'Cut through!', '#fff1b8', 24);
+      // Said once, however many rooms the one shot goes through.
+      if (!fx.parts.some((p) => p.type === 'text' && p.text === 'Cut through!' && p.t < 0.6)) floatText(fx, ev.x, ev.y - 40, 'Cut through!', '#fff1b8', 24);
       break;
     case 'sigil':
     case 'claim': {
@@ -343,7 +427,32 @@ export function handleEvent(fx, ev, state) {
     case 'gearready': {
       const { castle } = state.sides[ev.side];
       const mount = castle.mounts.find((m) => m.id === ev.id);
-      if (mount) floatText(fx, mountPos(castle, mount).x, mountPos(castle, mount).y - 30, 'Loaded', '#9fe3ff', 18);
+      if (mount) floatText(fx, mountPos(castle, mount).x, mountPos(castle, mount).y - 30, ev.id === 'airdefence' ? 'Armed' : 'Loaded', '#9fe3ff', 18);
+      break;
+    }
+    case 'intercepting':
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.2, size: 26, color: '#ffd0c4' });
+      burst(fx, 5, ev.x, ev.y, () => ({ type: 'smoke', vx: rand(-40, 40), vy: rand(-40, 10), life: rand(0.35, 0.7), size: rand(5, 10), color: 'rgba(225,220,230,0.55)' }));
+      break;
+    case 'intercept':
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.24, size: 42, color: '#ffd0a0' });
+      add(fx, { type: 'ring', x: ev.x, y: ev.y, life: 0.32, size: 40, color: '#ffffff' });
+      burst(fx, 14, ev.x, ev.y, (a) => ({ type: 'spark', vx: Math.cos(a) * rand(60, 220), vy: Math.sin(a) * rand(60, 220), g: 380, life: rand(0.25, 0.6), color: ['#ffffff', '#ffd23f', '#ff6a4a'][Math.floor(rand(0, 3))], size: rand(2.5, 5) }));
+      if (!fx.parts.some((p) => p.type === 'text' && p.text === 'Shot down!' && p.t < 0.5)) floatText(fx, ev.x, ev.y - 16, 'Shot down!', '#ffb8a8', 22);
+      break;
+    case 'fizzle':
+      burst(fx, 3, ev.x, ev.y, () => ({ type: 'smoke', vx: rand(-20, 20), vy: rand(-20, 20), life: rand(0.3, 0.6), size: rand(4, 8), color: 'rgba(225,220,230,0.5)' }));
+      break;
+    case 'iced': {
+      const { castle } = state.sides[ev.side];
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.35, size: 90, color: '#dff6ff' });
+      add(fx, { type: 'ring', x: castle.x, y: castle.y - 20, life: 0.6, size: 150, color: '#bfe8ff' });
+      burst(fx, 46, castle.x, castle.y, () => ({
+        type: 'spark', x: castle.x + rand(-130, 130), y: castle.y - rand(0, 30), vx: rand(-40, 40), vy: rand(-190, -40),
+        g: 260, life: rand(0.5, 1.2), color: rand(0, 1) < 0.5 ? '#ffffff' : '#a8e0ff', size: rand(3, 7), t: -rand(0, 0.25),
+      }));
+      floatText(fx, castle.x, castle.y - 120, 'ICED!', '#cdeeff', 38);
+      fx.shake = Math.max(fx.shake, 14);
       break;
     }
     case 'gear':
@@ -374,7 +483,7 @@ export function handleEvent(fx, ev, state) {
       break;
     case 'gearshot':
       gearActs(state.sides[ev.side].castle, ev.id);
-      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.22, size: ev.id === 'mortar' ? 46 : 28, color: '#ffe9b0' });
+      add(fx, { type: 'flash', x: ev.x, y: ev.y, life: 0.22, size: ev.id === 'mortar' || ev.id === 'frostcannon' ? 46 : 28, color: ev.id === 'frostcannon' ? '#dff6ff' : '#ffe9b0' });
       burst(fx, ev.id === 'mortar' ? 12 : 4, ev.x, ev.y, () => ({ type: 'smoke', vx: rand(-40, 40), vy: rand(-60, -5), life: rand(0.4, 0.8), size: rand(5, 11), color: 'rgba(225,220,230,0.55)' }));
       break;
     case 'burn':
@@ -480,6 +589,7 @@ export function handleEvent(fx, ev, state) {
 }
 
 export function updateEffects(fx, dt) {
+  const landed = [];
   fx.shake = Math.max(0, fx.shake - dt * 36);
   fx.flash = Math.max(0, fx.flash - dt * 1.6);
   for (const p of fx.parts) {
@@ -491,6 +601,10 @@ export function updateEffects(fx, dt) {
     p.rot += p.vr * dt;
     // Blocks of masonry hit the ground, hop once or twice and lie where they land.
     if (p.floor !== undefined && p.y > p.floor && p.vy > 0) {
+      if (p.slab) {
+        p.slab = false;
+        landed.push(p);
+      }
       p.y = p.floor;
       p.vx *= 0.55;
       p.vr *= 0.4;
@@ -499,11 +613,16 @@ export function updateEffects(fx, dt) {
     }
   }
   fx.parts = fx.parts.filter((p) => p.t < p.life);
+  // A big block breaks up where it lands, in a puff of its own dust.
+  for (const { x, y, color } of landed) {
+    add(fx, { type: 'smoke', x, y, vx: rand(-20, 20), vy: rand(-30, -8), life: rand(0.5, 1), size: rand(9, 15), color: 'rgba(196,178,160,0.5)' });
+    for (let i = 0; i < 2; i++) add(fx, { type: 'debris', x, y, vx: rand(-150, 150), vy: rand(-230, -70), g: 900, life: rand(0.4, 0.8), color, size: rand(4, 8) });
+  }
 }
 
 export function drawEffects(ctx, fx, t) {
   for (const p of fx.parts) {
-    if (p.t < 0) continue;
+    if (p.t < 0 && p.type !== 'masonry') continue; // loose masonry is still where it was
     const k = 1 - p.t / p.life;
     ctx.save();
     switch (p.type) {
@@ -525,6 +644,28 @@ export function drawEffects(ctx, fx, t) {
         circle(ctx, p.x, p.y, p.size * (0.4 + 0.6 * k));
         ctx.fill();
         break;
+      case 'masonry': {
+        ctx.globalAlpha = Math.min(1, (p.life - p.t) * 2.5);
+        // It shudders just before it goes.
+        const shiver = p.t < 0 && p.t > -0.14 ? Math.sin(p.t * 160 + p.x) * 0.9 : 0;
+        ctx.translate(p.x + shiver, p.y);
+        ctx.rotate(p.tilt + p.rot);
+        if (p.quads) {
+          ctx.beginPath();
+          for (const quad of p.quads) {
+            quad.forEach(([x, y], n) => (n ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+            ctx.closePath();
+          }
+          if (p.t >= 0) {
+            ctx.strokeStyle = INK;
+            ctx.lineWidth = 2.4;
+            ctx.stroke(); // the inner half is painted over, which leaves an outline
+          }
+          ctx.clip();
+        }
+        ctx.drawImage(p.image, p.ix, p.iy, p.iw, p.ih);
+        break;
+      }
       case 'chunk':
         ctx.globalAlpha = Math.min(1, k * 4);
         ctx.translate(p.x, p.y);

@@ -12,7 +12,7 @@ import { generateMap } from '../web/js/core/mapgen.js';
 import { HERO_BY_ID } from '../web/js/core/data/heroes.js';
 import { BIOMES, BIOME_BY_ID } from '../web/js/core/data/biomes.js';
 import { ringAt, syncSigils, standsOn, RING_ROUNDS } from '../web/js/core/rings.js';
-import { brokenCount, missingPieces, isBroken, isCut, reshape } from '../web/js/core/walls.js';
+import { brokenCount, missingPieces, isBroken, isCut, reshape, cover, PIECE_COUNT, PIECES_X, PIECES_Y, WHOLE } from '../web/js/core/walls.js';
 import { makeRng, range } from '../web/js/core/rng.js';
 import { FIELDS } from '../web/js/core/data/fields.js';
 import { HEROES, KINDS } from '../web/js/core/data/heroes.js';
@@ -449,12 +449,12 @@ test('a wall loses pieces in step with its health and gets them back when mended
     assert.ok(brokenCount(cell) > last);
     last = brokenCount(cell);
   }
-  assert.ok(brokenCount(cell) >= 13, 'at a fifth of its health, four fifths of the wall is gone');
+  assert.ok(brokenCount(cell) >= 24, 'at a fifth of its health, four fifths of the wall is gone');
   mendCell(cell, cell.max * 0.5);
   assert.equal(brokenCount(cell), missingPieces(cell));
   assert.ok(brokenCount(cell) < last);
   damageCell(st, 1, 1, 9999, 0, []);
-  assert.equal(brokenCount(cell), 16);
+  assert.equal(brokenCount(cell), PIECE_COUNT);
 });
 
 test('shots fly through a gap and reach whoever is behind it', () => {
@@ -473,8 +473,8 @@ test('shots fly through a gap and reach whoever is behind it', () => {
   // Blow out the side facing the enemy.
   const face = { x: castle.x + castle.facing * 80, y: castle.y - 50 };
   damageCell(st, 1, 1, cell.max * 0.7, 0, events, face);
-  const facing = castle.facing > 0 ? 3 : 0;
-  assert.ok(isBroken(cell, facing, 1) && isBroken(cell, facing, 2), 'the gap opens on the side that was hit');
+  const facing = castle.facing > 0 ? PIECES_X - 1 : 0;
+  assert.ok(isBroken(cell, facing, 2) && isBroken(cell, facing, 3), 'the gap opens on the side that was hit');
   assert.ok(cell.hp > 0, 'the room still stands');
 });
 
@@ -551,7 +551,7 @@ test('a room with no column under it hangs from a solid neighbour, or caves in',
   assert.ok(!standing(0, 1), 'its only neighbour is itself only hanging');
   assert.ok(standing(1, 1), 'still held by the solid column beside it');
   assert.ok(events.some((e) => e.type === 'collapse' && e.rooms.some((r) => r.index === at(0, 1))));
-  assert.equal(castle.cells[at(0, 1)].broken, 0xffff);
+  assert.equal(castle.cells[at(0, 1)].broken, WHOLE);
 });
 
 test('taking out the whole bottom row brings the keep down', () => {
@@ -563,19 +563,20 @@ test('taking out the whole bottom row brings the keep down', () => {
   assert.equal(st.result.winner, 0);
 });
 
-test('whoever is upstairs rides a cave-in down and is hurt by it', () => {
+test('whoever is upstairs stays there when the walls come down, shaken and in plain view', () => {
   const { castle, crew, at, smash } = tallBattle();
   const upstairs = crew.find((h) => castle.cells[h.cell].r === 1);
-  const column = castle.cells[upstairs.cell].c - 1;
-  const ground = at(column, 0);
+  const room = upstairs.cell;
+  const column = castle.cells[room].c - 1;
   const before = upstairs.hp;
-  // Both rooms of the hero's column and of the one beside it, from the ground.
+  // The ground floor under the hero's column and under the one beside it.
   smash(column, 0);
   smash(column === 0 ? 1 : column - 1, 0);
-  assert.equal(upstairs.cell, ground, 'on the rubble at the bottom');
-  assert.equal(before - upstairs.hp, 50);
-  const crowd = crew.filter((h) => h.alive && h.cell === ground);
-  assert.equal(new Set(crowd.map((h) => h.nudge)).size, crowd.length, 'nobody stands inside anyone else');
+  assert.equal(upstairs.cell, room, 'nobody moves');
+  assert.equal(castle.cells[room].hp, 0);
+  assert.equal(before - upstairs.hp, 30);
+  assert.equal(cover(castle.cells[room]), 0, 'nothing in front of them');
+  assert.ok(at(column, 0) !== room);
 });
 
 test('a foundation keeps everything above it standing', () => {
@@ -583,7 +584,7 @@ test('a foundation keeps everything above it standing', () => {
   castle.cells[at(0, 1)].beam = true;
   for (const c of [0, 1, 2]) smash(c, 0);
   assert.ok(standing(0, 1), 'resting on its foundation');
-  assert.ok(standing(1, 1), 'and carrying the room beside it');
+  assert.ok(!standing(1, 1), 'but a post carries nothing beside it');
   assert.ok(!standing(2, 1));
 });
 
@@ -592,7 +593,7 @@ function slice(st, column, share) {
   const castle = st.sides[1].castle;
   const spot = cellCentre(castle, column);
   const events = [];
-  damageCell(st, 1, column, castle.cells[column].max * share, 0, events, { x: spot.x - 28, y: spot.y }, true);
+  damageCell(st, 1, column, castle.cells[column].max * share, 0, events, { x: spot.x - 28, y: spot.y }, 'beam');
   return events;
 }
 
@@ -603,10 +604,10 @@ test('a wall sliced right through drops everything on the cut and keeps what was
   const events = slice(st, at(0, 0), 0.6);
   const cell = castle.cells[at(0, 0)];
   assert.ok(isCut(cell) && cell.hp > 0, 'a stump is left');
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < PIECES_X; i++) {
     assert.ok(isBroken(cell, i, 0), 'nothing above the cut');
     assert.ok(isBroken(cell, i, 1));
-    assert.ok(!isBroken(cell, i, 3), 'the foot of the wall stays');
+    assert.ok(!isBroken(cell, i, PIECES_Y - 1), 'the foot of the wall stays');
   }
   assert.equal(brokenCount(cell), missingPieces(cell));
   assert.ok(!standing(0, 1), 'the room on it came down');
@@ -678,16 +679,28 @@ function beamShot({ shooter = 1, wall = 1, guard = null } = {}) {
   if (guard !== null) Object.assign(crew[0], { cell: castle.cols + 1 + guard });
   assert.ok(fire(st, { crew: 0, angle: 0, power: 1, t: 0 }).ok);
   resolveAll(st);
-  const row = castle.cells.filter((c) => c.r === 1 && !c.void);
-  return { touched: row.filter((c) => c.broken).length, broken: row.map((c) => brokenCount(c)), hurt: crew[0].max - crew[0].hp };
+  const floor = (r) => castle.cells.filter((c) => c.r === r && !c.void);
+  const row = floor(1);
+  return {
+    touched: row.filter((c) => c.broken).length, broken: row.map((c) => brokenCount(c)), hurt: crew[0].max - crew[0].hp,
+    below: floor(0).map((c) => c.max - c.hp), above: floor(2).map((c) => c.hp / c.max),
+  };
 }
 
-test('an evenly matched beam bores one room, not the row', () => {
+test('an evenly matched beam burns through one room and into the next, not the whole row', () => {
   for (const [shooter, wall] of [[1, 1], [8, 6], [15, 11]]) {
     const { touched, broken } = beamShot({ shooter, wall });
-    assert.ok(broken[0] >= 7, `level ${shooter} tears open the first room of wall ${wall}: ${broken}`);
-    assert.equal(touched, 1, `level ${shooter} gets no further against wall ${wall}: ${broken}`);
+    assert.equal(broken[0], PIECE_COUNT, `level ${shooter} opens the first room of wall ${wall}: ${broken}`);
+    assert.ok(broken[1] > 0 && broken[1] < PIECE_COUNT, `level ${shooter} bites into the one behind: ${broken}`);
+    assert.equal(touched, 2, `level ${shooter} gets no further against wall ${wall}: ${broken}`);
   }
+});
+
+test('a beam hurts only the rooms it crosses', () => {
+  const { below, above } = beamShot({ shooter: 8, wall: 6 });
+  assert.deepEqual(below, [0, 0, 0, 0], 'nothing below it is touched');
+  // Rooms above are either untouched or down for want of support, never scorched.
+  assert.ok(above.every((share) => share === 1 || share === 0), `${above}`);
 });
 
 test('a veteran beam cuts clean through timber', () => {

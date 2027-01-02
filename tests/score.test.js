@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { SONGS, LOOP, STEPS, notesAt, stepSeconds, hertz } from '../web/js/audio/score.js';
 import { BIOMES } from '../web/js/core/data/biomes.js';
 
-const VOICES = ['keys', 'pad', 'bass', 'mallet', 'whistle', 'pluck', 'tom', 'kick', 'rim', 'shaker'];
+// No rim shot and no shaker: their ticking was what grated.
+const VOICES = ['keys', 'pad', 'bass', 'mallet', 'whistle', 'pluck', 'tom', 'kick', 'drum'];
 const whole = (name, tense) => Array.from({ length: LOOP }, (_, i) => notesAt(name, i, tense));
 
 test('every world and the menu has a song of its own', () => {
