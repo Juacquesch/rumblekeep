@@ -260,6 +260,7 @@ export function handleEvent(fx, ev, state) {
           : ev.kind === 'arrow' ? ['#fff4d6', '#e8a860', '#ffffff']
           : ev.kind === 'quill' ? ['#fff1d6', '#c9a57c', '#ffffff']
           : ev.kind === 'bloom' ? ['#8fe07a', '#ffe066', '#ffffff']
+          : ev.kind === 'thorn' ? ['#b9e37a', '#3a7233', '#b0493c']
             : ev.kind === 'storm' ? ['#b9a8ff', '#fff6a8', '#ffffff']
               : ev.kind === 'roller' ? ['#ffffff', '#cfeeff', '#9fd6ff']
               : ev.kind === 'hive' ? ['#ffd65a', '#f2a018', '#fff2b0']
@@ -278,7 +279,7 @@ export function handleEvent(fx, ev, state) {
         burst(fx, Math.min(16, r / 6), ev.x, ev.y, (a) => ({
           type: 'smoke', x: ev.x + Math.cos(a) * rand(0, r * 0.5), y: ev.y + Math.sin(a) * rand(0, r * 0.4),
           vx: Math.cos(a) * 24, vy: rand(-55, -10), life: rand(0.6, 1.3), size: rand(r * 0.14, r * 0.3),
-          color: ev.kind === 'frost' ? 'rgba(220,240,255,0.55)' : 'rgba(70,60,70,0.45)',
+          color: ev.kind === 'frost' ? 'rgba(220,240,255,0.55)' : ev.kind === 'thorn' ? 'rgba(90,130,60,0.4)' : 'rgba(70,60,70,0.45)',
         }));
       }
       fx.shake = Math.max(fx.shake, Math.min(22, r / 4.4));

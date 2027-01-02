@@ -9,6 +9,7 @@ import { wallMaterial, cover, isBroken, isCut, brokenCount, PIECES_X, PIECES_Y }
 import { rr, circle, poly, inked, shade, noise, star, flame, trailing, INK } from './draw.js';
 import { drawHero } from './heroart.js';
 import { drawGear, gearAge } from './gearart.js';
+import { prickle, roseLeaf, roseStem } from './actart.js';
 import { frostKeep, frozenSolid } from './frost.js';
 
 // Timber, stone, iron, steel, mithril, adamant.
@@ -1126,15 +1127,17 @@ export function drawCastle(ctx, side, opts = {}) {
     frostKeep(ctx, { half: base, xs: axles(castle.base), r, hover: castle.wheels.id === 'balloons', t });
   }
   if (castle.rooted > 0) {
-    ctx.strokeStyle = '#3f9a35';
-    ctx.lineWidth = 5;
+    // Rose stems up out of the ground, round the wheels.
     for (let i = 0; i < 4; i++) {
       const x = -base + 10 + i * ((base * 2 - 20) / 3);
-      ctx.beginPath();
-      ctx.moveTo(x, 6);
-      ctx.quadraticCurveTo(x + 18, -14, x, -BASE_H);
-      ctx.quadraticCurveTo(x - 10, -BASE_H - 14, x + 6, -BASE_H - 18);
-      ctx.stroke();
+      const lean = i % 2 ? -1 : 1;
+      const points = Array.from({ length: 13 }, (_, n) => {
+        const k = n / 12;
+        return [x + Math.sin(k * 5.2) * 11 * lean, 6 - k * (BASE_H + 20)];
+      });
+      for (const n of [3, 6, 9]) prickle(ctx, points[n][0], points[n][1], n % 2 ? 1 : -1, lean, 0.8);
+      roseStem(ctx, points, 0.7);
+      roseLeaf(ctx, points[8][0], points[8][1], lean > 0 ? -0.5 : Math.PI + 0.5, 0.7);
     }
   }
   ctx.restore();

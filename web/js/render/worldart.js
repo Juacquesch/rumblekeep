@@ -6,7 +6,7 @@ import { FIELDS, fieldRadius } from '../core/data/fields.js';
 import { heightAt, TERRAIN_COLS } from '../core/terrain.js';
 import { ringAt, ringClock, standsOn } from '../core/rings.js';
 import { rr, circle, poly, inked, pill, shade, rgba, noise, star, flame, INK } from './draw.js';
-import { drawAct } from './actart.js';
+import { drawAct, prickle, roseLeaf, roseStem } from './actart.js';
 
 const EDGE = 1400; // scenery continues past the playable edges
 
@@ -822,25 +822,17 @@ export function drawProjectile(ctx, p, t, state) {
       rr(ctx, -3, -12, 6, 8, 2);
       inked(ctx, '#cfe8ee', 1.8);
       break;
-    case 'bloom':
-      // A thorn: a long curved spike, point first, with two prickles and a leaf still on it.
+    case 'bloom': {
+      // A sprig of rose thorn, point first, with its leaf still on it.
       ctx.rotate(a);
-      poly(ctx, [[-6, -3], [-11, -11], [0, -4]]);
-      inked(ctx, '#4f9a3a', 1.6);
-      poly(ctx, [[1, 1], [-4, 9], [7, 1]]);
-      inked(ctx, '#4f9a3a', 1.6);
-      ctx.beginPath();
-      ctx.moveTo(-15, -4);
-      ctx.quadraticCurveTo(3, -9, 21, 4);
-      ctx.quadraticCurveTo(2, 1, -15, 3);
-      ctx.closePath();
-      inked(ctx, '#5aa843', 2);
-      poly(ctx, [[10, -1.5], [21, 4], [10, 1.5]]);
-      inked(ctx, '#8a3f78', 1.2);
-      ctx.beginPath();
-      ctx.ellipse(-16, -3, 6, 3.2, 0.5 + Math.sin(t * 14 + p.id) * 0.35, 0, Math.PI * 2);
-      inked(ctx, '#8fd06a', 1.4);
+      roseLeaf(ctx, -9, -1, Math.PI + 0.6 + Math.sin(t * 14 + p.id) * 0.3, 0.9);
+      prickle(ctx, -4, -1, -1, 1, 1.15);
+      prickle(ctx, 4, 1, 1, 1, 1.15);
+      roseStem(ctx, [[-12, -1], [-5, -2], [3, 0], [10, 1]]);
+      poly(ctx, [[9, -1.6], [20, 3], [9, 2.8]]);
+      inked(ctx, '#b0493c', 1.1, '#3a1612');
       break;
+    }
     case 'ember':
     case 'fire':
       ctx.rotate(a + Math.PI / 2);

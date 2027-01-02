@@ -86,37 +86,85 @@ function ship(ctx, t, p) {
   }
 }
 
+/** One rose prickle: a hooked spur on the stem at (x, y), curving back the way it grew. */
+export function prickle(ctx, x, y, side, way = 1, size = 1) {
+  const k = way * size;
+  ctx.beginPath();
+  ctx.moveTo(x + 3.5 * k, y + side * 1.4 * size);
+  ctx.quadraticCurveTo(x + 0.5 * k, y + side * 5.5 * size, x - 4.5 * k, y + side * 8 * size);
+  ctx.quadraticCurveTo(x - 2 * k, y + side * 4.5 * size, x - 3.5 * k, y + side * 1.4 * size);
+  ctx.closePath();
+  inked(ctx, '#b0493c', 1.1, '#3a1612');
+}
+
+/** A rose leaf: pointed, toothed along its edges, on a short stalk. */
+export function roseLeaf(ctx, x, y, angle, size = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(size, size);
+  stroke(ctx, [[0, 0], [4, 0]], 1.4, '#2c5a2a');
+  poly(ctx, [[3, 0], [6, -3], [8, -2.6], [9.5, -5], [11.5, -3.8], [13.5, -4.4], [15, -2.4], [19, 0],
+    [15, 2.4], [13.5, 4.4], [11.5, 3.8], [9.5, 5], [8, 2.6], [6, 3]]);
+  inked(ctx, '#4c8f3c', 1.2, '#1d3a1b');
+  stroke(ctx, [[4, 0], [17, 0]], 0.9, '#a5cf7c');
+  ctx.restore();
+}
+
+/** A thin dark-green rose stem through these points, with a light along its upper side. */
+export function roseStem(ctx, points, width = 1) {
+  stroke(ctx, points, 6 * width, '#172a17');
+  stroke(ctx, points, 3.6 * width, '#3a7233');
+  stroke(ctx, points.map(([x, y]) => [x, y - 0.8 * width]), 1 * width, '#93bf6c');
+}
+
+/** The stem laid across their floor, from `lo` to `hi` of the way from one wall to the other. */
 function thorn(ctx, t, p) {
-  const length = clamp(p.grown, 0, p.path.length - 1);
-  const first = p.path[0];
-  const from = p.path.length > 1 ? Math.sign(p.path[1].x - first.x) || 1 : 1;
-  const points = [[first.x - from * 44, first.y + 8]];
-  for (let i = 0; i <= Math.floor(length); i++) points.push([p.path[i].x, p.path[i].y + (i % 2 ? -7 : 7)]);
-  const whole = Math.floor(length);
-  if (whole < p.path.length - 1) {
-    const a = points[points.length - 1];
-    const next = p.path[whole + 1];
-    const k = length - whole;
-    points.push([a[0] + (next.x - a[0]) * k, a[1] + (next.y - a[1]) * k]);
+  const { a, b, length, lo, hi } = p;
+  if (hi - lo < 3) return;
+  const ux = (b.x - a.x) / length;
+  const uy = (b.y - a.y) / length;
+  const way = ux < 0 ? -1 : 1;
+  // It meanders a little, the same at every spot however far it has been drawn back.
+  const at = (s) => {
+    const off = Math.sin(s / 19) * 4 + Math.sin(s / 7.7) * 1.1;
+    return [a.x + ux * s - uy * off, a.y + uy * s + ux * off];
+  };
+  for (let n = 0, s = 30; s < length - 12; n++, s += 47) {
+    if (s < lo + 2 || s > hi - 8) continue;
+    const side = n % 2 ? -1 : 1;
+    const [x, y] = at(s);
+    roseLeaf(ctx, x, y, (way > 0 ? 0 : Math.PI) + side * way * 1.05, 0.9);
   }
-  stroke(ctx, points, 11, INK);
-  stroke(ctx, points, 7, '#4f9a3d');
-  for (let i = 1; i < points.length; i++) {
-    const [ax, ay] = points[i - 1];
-    const [bx, by] = points[i];
-    for (const [k, side] of [[0.33, -1], [0.72, 1]]) {
-      const x = ax + (bx - ax) * k;
-      const y = ay + (by - ay) * k;
-      poly(ctx, [[x - 4, y + side * 2], [x + 2, y + side * 13], [x + 5, y + side * 2]]);
-      inked(ctx, '#d8e89a', 1.5);
-    }
+  const points = [];
+  for (let s = lo; s < hi; s += 4) points.push(at(s));
+  points.push(at(hi));
+  for (let n = 0, s = 10; s < length - 4; n++, s += 14) {
+    if (s < lo + 3 || s > hi - 5) continue;
+    const [x, y] = at(s);
+    prickle(ctx, x, y, n % 2 ? -1 : 1, way);
   }
-  // Buds swell where it is about to burst.
-  for (const index of p.order.slice(p.done)) {
-    const at = p.path.find((q) => q.index === index);
-    if (!at || (at.x - points[points.length - 1][0]) * from > 12) continue;
-    circle(ctx, at.x, at.y, 8 + Math.sin(t * 18 + index) * 1.6);
-    inked(ctx, '#e0527a', 2);
+  roseStem(ctx, points);
+  // Each free end comes to a hooked point.
+  for (const [s, out] of [[hi, 1], [lo, -1]]) {
+    if (out < 0 && lo <= 0.5) continue; // still rooted in the wall it came in by
+    const [x, y] = at(s);
+    const k = way * out;
+    ctx.beginPath();
+    ctx.moveTo(x - 1 * k, y - 2.6);
+    ctx.quadraticCurveTo(x + 8 * k, y - 2, x + 11 * k, y + 4);
+    ctx.quadraticCurveTo(x + 5 * k, y + 1.5, x - 1 * k, y + 2.6);
+    ctx.closePath();
+    inked(ctx, '#b0493c', 1.1, '#3a1612');
+  }
+  // The room about to go off shivers with a sickly light at that end of the stem.
+  const next = p.order[p.done];
+  if (next && p.held > 0) {
+    const [x, y] = at(next.end ? hi : lo > 0 ? lo : Math.min(next.at, hi));
+    ctx.save();
+    ctx.translate(x, y);
+    halo(ctx, 11 + Math.sin(t * 30) * 2.5, 'rgba(214,255,120,0.9)', 'rgba(120,200,60,0)');
+    ctx.restore();
   }
 }
 

@@ -2,7 +2,7 @@
 // any other, with a step of its own, so the camera, the computer and online play follow
 // it without knowing what it is.
 import { DT, CELL_W, clamp } from './config.js';
-import { cellCentre, heroPos, castleHeight, keepSpan, toLocal, cellRect } from './castle.js';
+import { cellCentre, heroPos, castleHeight, keepSpan, toLocal, toWorld, cellRect } from './castle.js';
 import { damageCell, damageHero, explode, strikeRoom, popBalloons } from './damage.js';
 import { heightAt, carve } from './terrain.js';
 import { cover } from './walls.js';
@@ -12,8 +12,10 @@ import { noHealing } from './verdict.js';
 import { int } from './rng.js';
 
 const FALL_PACE = 0.24; // seconds the wrecking ball takes from floor to floor
-const GROW_PACE = 0.13; // seconds a thorn takes to cross a room
-const BURST_PACE = 0.24;
+const GROW_SPEED = 440; // how fast a thorn creeps across a floor
+const THORN_HOLD = 0.35; // stretched out from wall to wall, before it draws back
+const BURST_PACE = 0.36;
+const DRAW_BACK = 260; // how fast its ends pull in
 const TWIST_SPEED = 260;
 const BORE_STEP = 40; // how far the drill gets between two bites
 const BORE_SPEED = 250;
@@ -78,43 +80,68 @@ function stepWreck(state, p, events) {
 
 // ---- The thorn ----
 
-/** From one wall to the other along the floor it struck, then bursting inwards from both ends. */
+/**
+ * A rose stem grows across the floor it struck, from the wall it came in by to the wall at
+ * the far side. Then it draws back towards the middle from both ends, going off at one end
+ * and then the other. `lo` and `hi` say how much of it, from `a` towards `b`, is still there.
+ */
 export function startThorn(state, p, host, index, events) {
   const { castle } = state.sides[host];
   const row = Math.floor(index / castle.cols);
   const line = castle.cells.map((_, i) => i)
     .filter((i) => Math.floor(i / castle.cols) === row && !castle.cells[i].void);
-  // It starts at the wall it came in by.
-  if (p.vx < 0) line.reverse();
+  if (!line.length) return;
+  const first = cellRect(castle, castle.cells[line[0]]);
+  const last = cellRect(castle, castle.cells[line[line.length - 1]]);
+  const back = p.vx < 0;
+  const y = (first.y0 + first.y1) / 2;
+  const a = toWorld(castle, back ? last.x1 : first.x0, y);
+  const b = toWorld(castle, back ? first.x0 : last.x1, y);
+  if (back) line.reverse();
+  // One end, then the other, a room further in each time.
   const standing = line.filter((i) => castle.cells[i].hp > 0);
   const order = [];
-  for (let a = 0, b = standing.length - 1; a <= b; a++, b--) {
-    order.push(standing[a]);
-    if (b !== a) order.push(standing[b]);
+  for (let lo = 0, hi = standing.length - 1; lo <= hi; lo++, hi--) {
+    order.push({ index: standing[lo], end: 0 });
+    if (hi !== lo) order.push({ index: standing[hi], end: 1 });
   }
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const along = (i) => Math.abs(cellCentre(castle, i).x - a.x);
   const thorn = spawn(state, p, {
-    kind: 'thorn', host, order: order.slice(0, Math.round(p.bursts)), path: line.map((i) => ({ index: i, ...cellCentre(castle, i) })), grown: 0, done: 0,
+    kind: 'thorn', host, a, b, length, lo: 0, hi: 0, loTo: 0, hiTo: length, done: 0, held: 0, x: a.x, y: a.y,
+    order: order.slice(0, Math.round(p.bursts)).map((o) => ({ ...o, at: along(o.index) })),
   });
   if (thorn) events.push({ type: 'vine', x: p.x, y: p.y });
 }
 
 function stepThorn(state, p, events) {
   p.age += DT;
-  const across = p.path.length * GROW_PACE;
-  p.grown = Math.min(p.path.length, p.age / GROW_PACE);
-  const last = p.path.length - 1;
-  const at = p.path[Math.min(last, Math.floor(p.grown))];
-  const next = p.path[Math.min(last, Math.floor(p.grown) + 1)];
-  const k = p.grown % 1;
-  Object.assign(p, { x: at.x + (next.x - at.x) * k, y: at.y + (next.y - at.y) * k });
-  const due = (p.age - across - 0.2) / BURST_PACE;
-  if (p.done < p.order.length && due >= p.done) {
-    const index = p.order[p.done++];
-    const at = cellCentre(state.sides[p.host].castle, index);
-    events.push({ type: 'explosion', x: at.x, y: at.y, radius: 28, kind: 'thorn' });
-    strikeRoom(state, p.host, index, p.dmg, p.charDmg, p.side, events, 'thorn');
+  const grown = p.held > 0 || p.hi >= p.length;
+  if (!grown) {
+    p.hi = Math.min(p.length, p.hi + GROW_SPEED * DT);
+  } else {
+    p.held += DT;
+    p.lo += clamp(p.loTo - p.lo, 0, DRAW_BACK * DT);
+    p.hi -= clamp(p.hi - p.hiTo, 0, DRAW_BACK * DT);
+    const due = (p.held - THORN_HOLD) / BURST_PACE;
+    if (p.done < p.order.length && due >= p.done) {
+      const { index, end, at } = p.order[p.done++];
+      const centre = cellCentre(state.sides[p.host].castle, index);
+      events.push({ type: 'explosion', x: centre.x, y: centre.y, radius: 28, kind: 'thorn' });
+      strikeRoom(state, p.host, index, p.dmg, p.charDmg, p.side, events, 'thorn');
+      // That end pulls back to where it will go off next, or to the middle if this was its last.
+      const next = p.order.slice(p.done).find((o) => o.end === end);
+      const middle = (p.loTo + p.hiTo) / 2;
+      if (end === 0) p.loTo = next ? next.at : Math.max(p.loTo, Math.min(at + CELL_W / 2, p.hiTo));
+      else p.hiTo = next ? next.at : Math.min(p.hiTo, Math.max(at - CELL_W / 2, p.loTo));
+      if (p.done === p.order.length) p.loTo = p.hiTo = clamp(middle, p.loTo, p.hiTo);
+    }
+    if (due >= p.order.length + 0.8) p.dead = true;
   }
-  if (due >= p.order.length + 0.5) p.dead = true;
+  // The camera rides the growing tip, then rests on the middle of what is left.
+  const s = grown ? (p.lo + p.hi) / 2 : p.hi;
+  p.x = p.a.x + ((p.b.x - p.a.x) * s) / p.length;
+  p.y = p.a.y + ((p.b.y - p.a.y) * s) / p.length;
 }
 
 // ---- The whirlwind ----

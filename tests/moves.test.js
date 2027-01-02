@@ -63,6 +63,27 @@ test('a thorn grows along the floor it hits and bursts inwards from both ends', 
   assert.ok((d - c) * way > 0);
 });
 
+test('a thorn reaches from the outer wall on one side to the outer wall on the other, then draws back', () => {
+  const { move } = find('druid', (e) => blasts(e, 'thorn').length === 4, 700, 4);
+  const st = range('druid', 700, 4);
+  const seen = [];
+  let row = null;
+  play(st, move, (s) => {
+    const vine = s.projectiles.find((p) => p.kind === 'thorn');
+    if (!vine) return;
+    row ??= { a: { ...vine.a }, b: { ...vine.b } };
+    seen.push([vine.lo, vine.hi, vine.length]);
+  });
+  const { castle } = st.sides[1];
+  const walls = [castle.x - 2 * CELL_W, castle.x + 2 * CELL_W];
+  assert.deepEqual([row.a.x, row.b.x].sort((m, n) => m - n).map(Math.round), walls.map(Math.round));
+  const length = seen[0][2];
+  assert.ok(seen.some(([lo, hi]) => lo === 0 && hi === length), 'all the way across before anything goes off');
+  const [lo, hi] = seen.at(-1);
+  assert.ok(lo > 0 && hi < length && hi - lo < 1, 'and in the end drawn back from both sides to the middle');
+  assert.ok(seen.every(([l, h], i) => !i || (l >= seen[i - 1][0] && (h <= seen[i - 1][1] || seen[i - 1][1] < length))));
+});
+
 test('a broken bottle raises a galleon that fires three cannons downwards', () => {
   const { events, st } = find('otter', (e, s) => count(e, 'broadside') === 3 && roomsHurt(s.sides[1]) >= 3);
   const guns = events.filter((e) => e.type === 'broadside').map((e) => e.x).sort((a, b) => a - b);
