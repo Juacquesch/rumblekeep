@@ -34,10 +34,13 @@ function field(type, setup) {
   return st;
 }
 
-/** A lantern is sent down whichever column pays best, by a hand that is a little early or late. */
-function timed(base, elevation, power) {
+/**
+ * A lantern is sent down whichever column pays best, and a pufferfish puffed up over it,
+ * by a hand that is a little early or late. The fish may also be left alone.
+ */
+function timed(base, elevation, power, alone) {
   const { castle } = base.sides[1];
-  let best = null;
+  let best = alone ? shoot(base, elevation, power) : null;
   for (let col = 0; col < castle.cols; col++) {
     const x = castle.x + (col - (castle.cols - 1) / 2) * CELL_W;
     const tries = [-22, 0, 22].map((slip) => shoot(base, elevation, power, x + slip));
@@ -70,7 +73,8 @@ function measure(def) {
   for (const setup of SETUPS) {
     const base = field(def.id, setup);
     const angles = def.shot.kind === 'beam' ? STRAIGHT : ARC;
-    const grid = angles.map((a) => POWERS.map((p) => (def.shot.kind === 'lantern' ? timed(base, a, p) : shoot(base, a, p))));
+    const word = def.shot.kind === 'lantern' || def.shot.puffs;
+    const grid = angles.map((a) => POWERS.map((p) => (word ? timed(base, a, p, !!def.shot.puffs) : shoot(base, a, p))));
     let best = { score: -1 };
     for (let i = 1; i < angles.length - 1; i++) {
       for (let j = 1; j < POWERS.length - 1; j++) {

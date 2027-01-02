@@ -16,7 +16,7 @@ import {
 } from './castle.js';
 import { newTally, damageCell, damageHero, settleCastle, mendCell } from './damage.js';
 import { makeProjectile, stepProjectile, stepDelayed, tickHazards } from './projectiles.js';
-import { flightOf, fly, touchGround, rollStep, burrowStep, hatches, glide, splits, LANTERN_SETTLE, PUFF_SOONEST } from './flight.js';
+import { flightOf, fly, touchGround, rollStep, burrowStep, hatches, glide, splits, unfly, LANTERN_SETTLE, PUFF_SOONEST } from './flight.js';
 import { refreshRings, offerSigils, syncSigils, clearSpent } from './rings.js';
 import { cleanMode } from './data/modes.js';
 import { standing, noHealing, poolOf } from './verdict.js';
@@ -697,6 +697,8 @@ export function strikeNow(state, at, id) {
     // The same word tells a pufferfish to puff up.
     if (p.puffs && !p.dead && p.markAt === undefined && (id === undefined || p.id === id)
       && (at !== undefined || p.age > PUFF_SOONEST)) {
+      // Heard late: back along its arc to where it was when the word was given.
+      while (at !== undefined && p.age > at + DT / 2) unfly(state, p);
       p.markAt = at ?? p.age;
       heard = true;
     }

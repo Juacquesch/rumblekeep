@@ -80,7 +80,7 @@ export const HEROES = [
   {
     id: 'pyromancer', name: 'Ignatius', title: 'Imp Pyromancer', rarity: 'epic', role: 'Siege',
     desc: 'Three fireballs that twine round one another. Their fires climb, and if all three strike the same room it flashes over, setting the rooms around it ablaze.',
-    shot: { kind: 'fire', count: 3, spread: 0, speed: 1600, gravity: 0.75, wind: 1.0, preview: 0.34, dmg: 16, charDmg: 15, radius: 40, crater: 10, burn: 1, wildfire: 1, braid: 30, flash: 1 },
+    shot: { kind: 'fire', count: 3, spread: 0, speed: 1600, gravity: 0.75, wind: 1.0, preview: 0.34, dmg: 14, charDmg: 13, radius: 40, crater: 10, burn: 1, wildfire: 1, braid: 30, flash: 1 },
   },
   {
     id: 'frostweaver', name: 'Yrsa', title: 'Yeti Frostweaver', rarity: 'epic', role: 'Trickster',
@@ -95,7 +95,7 @@ export const HEROES = [
   {
     id: 'starcaller', name: 'Mirela', title: 'Star Cat', rarity: 'epic', role: 'Siege',
     desc: 'A star that stops in mid air, crouches, and pounces on the nearest hero it can see, or else the nearest room. Then it bats about from room to room.',
-    shot: { kind: 'pinball', count: 1, spread: 0, speed: 1560, gravity: 0.95, wind: 0.5, preview: 0.34, dmg: 27, charDmg: 21, radius: 30, crater: 8, bursts: 5, lands: 4, pounce: 1 },
+    shot: { kind: 'pinball', count: 1, spread: 0, speed: 1560, gravity: 0.95, wind: 0.5, preview: 0.34, dmg: 25, charDmg: 20, radius: 30, crater: 8, bursts: 5, lands: 4, pounce: 1 },
   },
   {
     id: 'drakekeeper', name: 'Kaz', title: 'Drake Whelp', rarity: 'legendary', role: 'Siege',
@@ -105,7 +105,7 @@ export const HEROES = [
   {
     id: 'stormcaller', name: 'Thora', title: 'Storm Unicorn', rarity: 'legendary', role: 'Siege',
     desc: 'A storm orb that zigzags over and calls lightning down through three floors. Its thundercloud stays, and strikes their tallest tower on your next turn.',
-    shot: { kind: 'storm', count: 1, spread: 0, speed: 1560, gravity: 0.95, wind: 0.5, preview: 0.34, dmg: 45, charDmg: 35, radius: 32, crater: 14, zigzag: 24, cloud: 0.6 },
+    shot: { kind: 'storm', count: 1, spread: 0, speed: 1560, gravity: 0.95, wind: 0.5, preview: 0.34, dmg: 32, charDmg: 24, radius: 32, crater: 14, zigzag: 24, cloud: 0.55 },
   },
   {
     id: 'phoenix', name: 'Ember', title: 'Little Phoenix', rarity: 'legendary', role: 'Siege',
@@ -143,7 +143,7 @@ HEROES.push(
     { kind: 'worm', speed: 1350, gravity: 1.1, wind: 0.4, preview: 0.3, dmg: 62, charDmg: 41, radius: 58, crater: 14, tunnel: 480 }),
   hero('porcupine', 'Quill', 'Porcupine', 'rare', 'Marksman',
     'Seven quills flicked down the very same path, and after them one great barbed quill that drives on through the walls the others opened.',
-    { kind: 'quill', count: 8, stream: 0.065, speed: 1650, gravity: 0.75, wind: 1.0, preview: 0.36, dmg: 10, charDmg: 12, radius: 18, crater: 9, barb: 3 }),
+    { kind: 'quill', count: 8, stream: 0.065, speed: 1650, gravity: 0.75, wind: 1.0, preview: 0.36, dmg: 10, charDmg: 12, radius: 18, crater: 9, barb: 1.6 }),
   hero('ghost', 'Wisp', 'Little Ghost', 'epic', 'Marksman',
     'Blinks in and out, drifting through walls until it finds someone hiding. Little harm to stone, plenty to heroes, and those nearby flee to the most broken room.',
     { kind: 'phantom', speed: 1250, gravity: 0.35, wind: 0.6, preview: 0.34, dmg: 47, charDmg: 96, radius: 30, crater: 0, blink: 0.1, fright: 1 }),
@@ -158,7 +158,7 @@ HEROES.push(
     { kind: 'saw', speed: 1400, gravity: 1.1, wind: 0.3, preview: 0.3, dmg: 50, charDmg: 36, radius: 30, crater: 4, lands: 2.5 }),
   hero('myconid', 'Morel', 'Mushroom Witch', 'epic', 'Trickster',
     'A puffball that drifts down like a leaf. Toadstools take root where it lands, bite on their turn and creep into one more room. Repairs clear them.',
-    { kind: 'spore', speed: 1400, gravity: 0.95, wind: 0.8, preview: 0.32, dmg: 17, charDmg: 18, radius: 80, crater: 0, lands: 2.5, leaf: 34, fungus: 3 }),
+    { kind: 'spore', speed: 1400, gravity: 0.95, wind: 0.8, preview: 0.32, dmg: 13, charDmg: 13, radius: 80, crater: 0, lands: 2.5, leaf: 34, fungus: 3 }),
   hero('stargazer', 'Oona', 'Comet Owl', 'legendary', 'Siege',
     'A comet that glides like an owl and then stoops. Meteors pour down around the flare, and a last one goes for the nearest hero, straight through the roof.',
     { kind: 'comet', speed: 1620, gravity: 1.0, wind: 0.5, preview: 0.32, dmg: 11, charDmg: 9, radius: 48, crater: 22, bursts: 6, burn: 1, lands: 3, stoop: 1, seeker: 260 }),
@@ -274,11 +274,11 @@ for (const def of HEROES) def.pick = PICKS[def.id];
 const RATING = {
   cannoneer: [123, 35], bowyer: [130, 23], fox: [113, 44], joey: [162, 32], bunny: [183, 18],
   raccoon: [116, 10], sharpshooter: [274, 46], bombardier: [71, 16], tinker: [154, 34], alchemist: [160, 34],
-  druid: [123, 49], penguin: [88, 11], beekeeper: [74, 7], puffer: [130, 18], squirrel: [171, 30],
-  crab: [178, 27], bat: [80, 14], worm: [132, 50], mason: [153, 42], pyromancer: [179, 8],
-  frostweaver: [96, 12], gale: [132, 19], starcaller: [154, 43], ghost: [85, 88], eel: [82, 37],
-  turtle: [114, 18], beaver: [141, 50], myconid: [130, 51], drakekeeper: [96, 1], stormcaller: [140, 65],
-  phoenix: [193, 17], stargazer: [100, 3], voidjelly: [146, 16], porcupine: [142, 38],
+  druid: [123, 49], penguin: [102, 31], beekeeper: [74, 7], puffer: [155, 14], squirrel: [160, 37],
+  crab: [153, 23], bat: [80, 14], worm: [132, 50], mason: [147, 44], pyromancer: [198, 14],
+  frostweaver: [96, 12], gale: [132, 19], starcaller: [141, 50], ghost: [68, 84], eel: [89, 37],
+  turtle: [100, 18], beaver: [141, 50], myconid: [108, 56], drakekeeper: [165, 1], stormcaller: [146, 61],
+  phoenix: [193, 17], stargazer: [148, 20], voidjelly: [148, 16], porcupine: [155, 43],
   otter: [170, 21], anteater: [121, 22], firefly: [121, 61],
 };
 export const RATING_LEVEL = 3;

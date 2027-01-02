@@ -1,5 +1,38 @@
 # Release notes
 
+## 1.17.0
+
+No two heroes play alike
+- Wren's pixie dust lights what it touches with faerie fire: it takes a third more harm on your next turn.
+- Ignatius's three fireballs twine round one another, and all three into one room make it flash over.
+- Bandit's fireworks pick their pocket of Royal Fury.
+- Mortimer's wet cement builds the room of yours it lands on a whole material stronger.
+- Pim's snowball throws the keep into the air: every ground-floor room and every hero takes the landing.
+- Bloop drifts until you click, or press Space, then puffs up and drops. Whoever it poisons does half as much on their next turn.
+- Nutmeg's acorn comes apart into three at the top of its arc.
+- Pinch's anchor is reeled back up through the floors.
+- Quill's volley ends in one great barbed quill that drives through.
+- Mirela's star stops in mid air, crouches and pounces.
+- Wisp blinks on its way, and frightens heroes into the most broken room.
+- Zizi wriggles over, and each jump of its spark hits harder.
+- Shelby's bubble, burst on their keep, floats home and shields yours.
+- Morel's puffball drifts like a leaf and plants toadstools that creep from room to room until you repair them.
+- Kaz's dragonfire melts walls down a material.
+- Thora's orb zigzags, and leaves a thundercloud that strikes again on your next turn.
+- Ember rises from its ashes once a battle.
+- Oona's comet glides and stoops like an owl, and one meteor goes for the nearest hero.
+- Nox pulses over like a jellyfish and swallows shields and guards.
+
+Ivy
+- The rose thorn is thinner and better coloured, and grows from one outer wall to the other.
+- It draws back towards the middle from both ends, bursting on the left and the right in turn.
+
+Also
+- Hemlock's acid splashes into the rooms either side. (This came in with 1.16.0, but was left out of its notes.)
+- The aim dots follow the new flight paths, and the computer plays every new move.
+
+Online play needs this version on both Macs.
+
 ## 1.16.0
 
 Every hero has their own move

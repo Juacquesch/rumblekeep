@@ -109,6 +109,22 @@ test('a pufferfish puffs up when told and drops straight down, and its venom hal
   assert.equal(weak * 2, shotSpec(st, 1, poisoned, false).dmg);
 });
 
+test('a friend’s screen that hears late still drops the fish in the same place', () => {
+  // Told while it is still well on its way.
+  const early = (st) => { if (st.projectiles.some((p) => p.puffs && p.age > 0.5)) strikeNow(st); };
+  const { move, events } = find('puffer', has('puff'), {}, early);
+  const puff = events.find((e) => e.type === 'puff');
+  for (const late of [-0.3, 0, 0.12]) {
+    const theirs = range('puffer');
+    let told = false;
+    const seen = play(theirs, move, (st, now) => {
+      if (!told && now >= puff.at + late) told = strikeNow(st, puff.at, puff.id);
+    });
+    const echo = seen.find((e) => e.type === 'puff');
+    assert.ok(echo && Math.hypot(echo.x - puff.x, echo.y - puff.y) < 0.01, `heard ${late}s off`);
+  }
+});
+
 test('an acorn comes apart into three that all wait for your next turn', () => {
   const { st } = find('squirrel', (e) => count(e, 'stuck') === 3);
   assert.equal(st.hazards.filter((z) => z.type === 'acorn').length, 3);
@@ -126,7 +142,7 @@ test('the last of Quill’s volley is the great barbed one', () => {
   assert.equal(volley.length, 8);
   assert.ok(volley.slice(0, 7).every((p) => !p.pierce && p.dmg === volley[0].dmg));
   assert.equal(volley[7].pierce, 2);
-  assert.ok(volley[7].dmg > volley[0].dmg * 2 && volley[7].size > volley[0].size);
+  assert.ok(volley[7].dmg > volley[0].dmg * 1.5 && volley[7].size > volley[0].size);
 });
 
 test('a star stops, crouches and pounces', () => {

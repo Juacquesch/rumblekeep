@@ -89,6 +89,15 @@ export function pounceAt({ castle, crew }, from) {
     || near(castle.cells.map((c, i) => (c.hp > 0 ? cellCentre(castle, i) : null)).filter(Boolean));
 }
 
+/** Takes back one frame of a plain arc, for a word that arrives late from a friend's screen. */
+export function unfly(state, p) {
+  p.x -= p.vx * DT;
+  p.y -= p.vy * DT;
+  p.vx -= p.pull * DT + state.wind * p.windMult * DT;
+  p.vy -= GRAVITY * state.gravityMult * p.gravity * DT;
+  p.age -= DT;
+}
+
 /** A pufferfish told to puff up stops dead in the air and drops like a stone. */
 export function puffUp(p) {
   Object.assign(p, { puffed: true, puffs: 0, vx: 0, vy: 150, gravity: 2.4, windMult: 0, drag: 0 });
@@ -116,7 +125,8 @@ export function fly(state, p) {
   p.age += DT;
   if (p.fuse > 0) p.fuse -= DT;
   if (p.resting) return;
-  if (p.puffs && ((p.markAt !== undefined && p.age >= p.markAt)
+  // (The first frame after the word, on whichever screen it is heard.)
+  if (p.puffs && ((p.markAt !== undefined && p.age > p.markAt + DT / 2)
     || (p.markX !== undefined && (p.x - p.markX) * p.dir >= 0))) puffUp(p);
   if (p.pounce && pounce(state, p)) return;
   if (p.stoop === 2) {
